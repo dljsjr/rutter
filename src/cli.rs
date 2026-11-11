@@ -13,6 +13,10 @@ pub enum Command {
     Search {
         #[arg(long, value_parser = parse_keyword)]
         keyword: String,
+        #[arg(long, value_delimiter = ',')]
+        include: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        exclude: Vec<String>,
         #[arg(long, default_value_t = 20, value_parser = parse_limit)]
         limit: usize,
     },
@@ -38,4 +42,37 @@ fn parse_keyword(value: &str) -> Result<String, &'static str> {
     } else {
         Ok(value.to_owned())
     }
+}
+
+pub fn searched_kinds(
+    include: &[String],
+    exclude: &[String],
+) -> Result<Vec<crate::block::Kind>, String> {
+    use crate::block::Kind;
+    let parse = |name: &str, option: &str| -> Result<Kind, String> {
+        name.parse().map_err(|_| format!("invalid {option} kind '{name}'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message{}", if option == "--include" { ", all" } else { "" }))
+    };
+    let mut selected = if include.is_empty() {
+        vec![Kind::User, Kind::Assistant]
+    } else {
+        Vec::new()
+    };
+    for name in include {
+        if name == "all" {
+            selected.extend(Kind::ALL);
+        } else {
+            selected.push(parse(name, "--include")?);
+        }
+    }
+    for name in exclude {
+        let kind = parse(name, "--exclude")?;
+        selected.retain(|selected| *selected != kind);
+    }
+    if selected.is_empty() {
+        return Err("selection must include at least one kind".into());
+    }
+    Ok(crate::block::Kind::ALL
+        .into_iter()
+        .filter(|kind| selected.contains(kind))
+        .collect())
 }

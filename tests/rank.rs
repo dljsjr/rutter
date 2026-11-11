@@ -71,3 +71,45 @@ fn rank_returns_empty_for_no_blocks_no_matches_or_no_terms() {
     assert!(rank(&terms("cat"), &["dog".into()]).is_empty());
     assert!(rank(&[], &["cat".into()]).is_empty());
 }
+
+#[test]
+fn count_block_with_every_term() {
+    assert_eq!(
+        rutter::rank::count_matches(&terms("alpha beta"), &["alpha beta".into()]),
+        1
+    );
+}
+
+#[test]
+fn count_rejects_block_with_only_some_terms() {
+    assert_eq!(
+        rutter::rank::count_matches(&terms("alpha beta"), &["alpha".into()]),
+        0
+    );
+}
+
+#[test]
+fn count_term_inside_longer_word() {
+    assert_eq!(
+        rutter::rank::count_matches(&terms("cat"), &["scatter".into()]),
+        1
+    );
+}
+
+#[test]
+fn count_several_matching_blocks() {
+    assert_eq!(
+        rutter::rank::count_matches(&terms("cat"), &["cat".into(), "dog".into(), "cats".into()]),
+        2
+    );
+}
+
+#[test]
+fn count_no_blocks_is_zero() {
+    assert_eq!(rutter::rank::count_matches(&terms("cat"), &[]), 0);
+}
+
+#[test]
+fn count_no_terms_is_zero() {
+    assert_eq!(rutter::rank::count_matches(&[], &["cat".into()]), 0);
+}

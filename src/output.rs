@@ -1,4 +1,4 @@
-use crate::block::TextBlock;
+use crate::block::{Kind, TextBlock};
 use std::fmt::Write;
 
 pub fn snippet(text: &str, terms: &[String]) -> String {
@@ -48,7 +48,12 @@ pub struct Hit<'a> {
     pub snippet: String,
 }
 
-pub fn render(hits: &[Hit], total: usize) -> String {
+pub fn render(
+    hits: &[Hit],
+    total: usize,
+    searched: &[Kind],
+    not_searched: &[(Kind, usize)],
+) -> String {
     let mut output = String::new();
     for (index, hit) in hits.iter().enumerate() {
         let block = hit.block;
@@ -64,19 +69,38 @@ pub fn render(hits: &[Hit], total: usize) -> String {
             hit.snippet
         );
     }
+    let kinds = Kind::ALL
+        .into_iter()
+        .filter(|kind| searched.contains(kind))
+        .map(|kind| kind.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
     if total == 0 {
-        output.push_str("No matches in user, assistant.\n");
+        let _ = writeln!(output, "No matches in {kinds}.");
     } else if hits.len() < total {
         let _ = writeln!(
             output,
-            "Showing {} of {} matches in user, assistant.",
+            "Showing {} of {} matches in {kinds}.",
             hits.len(),
             total
         );
     } else if total == 1 {
-        output.push_str("1 match in user, assistant.\n");
+        let _ = writeln!(output, "1 match in {kinds}.");
     } else {
-        let _ = writeln!(output, "{} matches in user, assistant.", total);
+        let _ = writeln!(output, "{} matches in {kinds}.", total);
+    }
+    if !not_searched.is_empty() {
+        let entries = Kind::ALL
+            .into_iter()
+            .flat_map(|kind| {
+                not_searched
+                    .iter()
+                    .filter(move |(entry_kind, _)| *entry_kind == kind)
+            })
+            .map(|(kind, count)| format!("{kind} {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(output, "Not searched: {entries}.");
     }
     output
 }

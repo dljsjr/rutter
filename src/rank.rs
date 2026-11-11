@@ -14,6 +14,21 @@ pub fn terms(keyword: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn count_matches(terms: &[String], normalized: &[String]) -> usize {
+    if terms.is_empty() {
+        return 0;
+    }
+    let finders: Vec<_> = terms.iter().map(Finder::new).collect();
+    normalized
+        .iter()
+        .filter(|text| {
+            finders
+                .iter()
+                .all(|finder| finder.find(text.as_bytes()).is_some())
+        })
+        .count()
+}
+
 pub struct Match {
     pub index: usize,
     pub score: f64,

@@ -4,6 +4,32 @@ use std::fmt;
 pub enum Kind {
     User,
     Assistant,
+    Thinking,
+    ToolCall,
+    ToolResult,
+    CustomMessage,
+}
+
+impl Kind {
+    pub const ALL: [Self; 6] = [
+        Self::User,
+        Self::Assistant,
+        Self::Thinking,
+        Self::ToolCall,
+        Self::ToolResult,
+        Self::CustomMessage,
+    ];
+}
+
+impl std::str::FromStr for Kind {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.to_string() == value)
+            .ok_or_else(|| format!("invalid kind: {value}"))
+    }
 }
 
 impl fmt::Display for Kind {
@@ -11,6 +37,10 @@ impl fmt::Display for Kind {
         f.write_str(match self {
             Self::User => "user",
             Self::Assistant => "assistant",
+            Self::Thinking => "thinking",
+            Self::ToolCall => "tool_call",
+            Self::ToolResult => "tool_result",
+            Self::CustomMessage => "custom_message",
         })
     }
 }

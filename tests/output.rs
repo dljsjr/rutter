@@ -40,7 +40,7 @@ fn one_hit_renders_exactly() {
         snippet: "hello".into(),
     }];
     assert_eq!(
-        render(&hits, 1),
+        render(&hits, 1, &[Kind::User, Kind::Assistant], &[]),
         "1. 2026-01-01  assistant  session s1  entry e1  score 1.88
     hello
 
@@ -123,7 +123,12 @@ fn expanding_lowercase_before_term_preserves_character_position() {
 #[test]
 fn no_hits_and_no_matches_renders_only_summary() {
     assert_eq!(
-        rutter::output::render(&[], 0),
+        rutter::output::render(
+            &[],
+            0,
+            &[rutter::block::Kind::User, rutter::block::Kind::Assistant],
+            &[]
+        ),
         "No matches in user, assistant.\n"
     );
 }
@@ -152,11 +157,11 @@ fn multiple_hits_have_ranks_and_plural_summary() {
         },
     ];
     assert_eq!(
-        render(&hits, 2),
+        render(&hits, 2, &[Kind::User, Kind::Assistant], &[]),
         "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\n2 matches in user, assistant.\n"
     );
     assert_eq!(
-        render(&hits, 5),
+        render(&hits, 5, &[Kind::User, Kind::Assistant], &[]),
         "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\nShowing 2 of 5 matches in user, assistant.\n"
     );
 }
@@ -167,5 +172,204 @@ fn match_inside_expanded_lowercase_maps_to_original_character() {
     assert_eq!(
         snippet(&text, &["\u{0307}".into()]),
         format!("…{}İ!", "x".repeat(60))
+    );
+}
+
+#[test]
+fn summary_names_searched_kinds_in_canonical_order_in_every_form() {
+    use rutter::{
+        block::{Kind, TextBlock},
+        output::{Hit, render},
+    };
+    let block = TextBlock {
+        session_id: "s".into(),
+        entry_id: "e".into(),
+        timestamp: "t".into(),
+        kind: Kind::User,
+        text: "x".into(),
+    };
+    let hits = [Hit {
+        block: &block,
+        score: 1.0,
+        snippet: "x".into(),
+    }];
+    let searched = [Kind::Thinking, Kind::User];
+    assert_eq!(
+        render(&[], 0, &searched, &[]),
+        "No matches in user, thinking.
+"
+    );
+    assert!(render(&hits, 1, &searched, &[]).ends_with(
+        "1 match in user, thinking.
+"
+    ));
+    assert!(render(&hits, 2, &searched, &[]).ends_with(
+        "Showing 1 of 2 matches in user, thinking.
+"
+    ));
+    assert!(render(&hits, 1, &[Kind::User], &[]).ends_with(
+        "1 match in user.
+"
+    ));
+    let hits = [
+        Hit {
+            block: &block,
+            score: 1.0,
+            snippet: "x".into(),
+        },
+        Hit {
+            block: &block,
+            score: 1.0,
+            snippet: "x".into(),
+        },
+    ];
+    assert!(render(&hits, 2, &searched, &[]).ends_with(
+        "2 matches in user, thinking.
+"
+    ));
+}
+
+#[test]
+fn empty_not_searched_adds_no_line() {
+    use rutter::{block::Kind, output::render};
+    assert_eq!(
+        render(&[], 0, &[Kind::User], &[]),
+        "No matches in user.
+"
+    );
+}
+
+#[test]
+fn one_unsearched_kind_is_printed() {
+    use rutter::{block::Kind, output::render};
+    assert_eq!(
+        render(&[], 0, &[Kind::User], &[(Kind::Thinking, 1)]),
+        "No matches in user.
+Not searched: thinking 1.
+"
+    );
+}
+
+#[test]
+fn unsearched_kinds_are_in_canonical_order() {
+    use rutter::{block::Kind, output::render};
+    assert_eq!(
+        render(
+            &[],
+            0,
+            &[Kind::User],
+            &[(Kind::ToolResult, 2), (Kind::Thinking, 1)]
+        ),
+        "No matches in user.
+Not searched: thinking 1, tool_result 2.
+"
+    );
+}
+
+#[test]
+fn unsearched_zero_count_is_printed() {
+    use rutter::{block::Kind, output::render};
+    assert_eq!(
+        render(&[], 0, &[Kind::User], &[(Kind::Assistant, 0)]),
+        "No matches in user.
+Not searched: assistant 0.
+"
+    );
+}
+
+#[test]
+fn not_searched_follows_single_match_summary() {
+    use rutter::{
+        block::{Kind, TextBlock},
+        output::{Hit, render},
+    };
+    let block = TextBlock {
+        session_id: "s".into(),
+        entry_id: "e".into(),
+        timestamp: "t".into(),
+        kind: Kind::User,
+        text: "x".into(),
+    };
+    let hit = Hit {
+        block: &block,
+        score: 1.0,
+        snippet: "x".into(),
+    };
+    assert_eq!(
+        render(&[hit], 1, &[Kind::User], &[(Kind::Thinking, 1)]),
+        "1. t  user  session s  entry e  score 1.00
+    x
+
+1 match in user.
+Not searched: thinking 1.
+"
+    );
+}
+
+#[test]
+fn not_searched_follows_plural_match_summary() {
+    use rutter::{
+        block::{Kind, TextBlock},
+        output::{Hit, render},
+    };
+    let block = TextBlock {
+        session_id: "s".into(),
+        entry_id: "e".into(),
+        timestamp: "t".into(),
+        kind: Kind::User,
+        text: "x".into(),
+    };
+    let hits = [
+        Hit {
+            block: &block,
+            score: 1.0,
+            snippet: "x".into(),
+        },
+        Hit {
+            block: &block,
+            score: 1.0,
+            snippet: "x".into(),
+        },
+    ];
+    assert_eq!(
+        render(&hits, 2, &[Kind::User], &[(Kind::Thinking, 1)]),
+        "1. t  user  session s  entry e  score 1.00
+    x
+
+2. t  user  session s  entry e  score 1.00
+    x
+
+2 matches in user.
+Not searched: thinking 1.
+"
+    );
+}
+
+#[test]
+fn not_searched_follows_limited_match_summary() {
+    use rutter::{
+        block::{Kind, TextBlock},
+        output::{Hit, render},
+    };
+    let block = TextBlock {
+        session_id: "s".into(),
+        entry_id: "e".into(),
+        timestamp: "t".into(),
+        kind: Kind::User,
+        text: "x".into(),
+    };
+    let hit = Hit {
+        block: &block,
+        score: 1.0,
+        snippet: "x".into(),
+    };
+    assert_eq!(
+        render(&[hit], 2, &[Kind::User], &[(Kind::Thinking, 1)]),
+        "1. t  user  session s  entry e  score 1.00
+    x
+
+Showing 1 of 2 matches in user.
+Not searched: thinking 1.
+"
     );
 }

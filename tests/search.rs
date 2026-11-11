@@ -12,6 +12,220 @@ fn search(keyword: &str) -> String {
 }
 
 #[test]
+fn default_beacon_reports_matches_in_unsearched_kinds() {
+    assert_eq!(
+        search("beacon"),
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 2, custom_message 0.\n"
+    );
+}
+
+#[test]
+fn default_harbor_reports_three_hits_and_unsearched_counts() {
+    let output = search("harbor");
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .count(),
+        3
+    );
+    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.\n"));
+}
+
+#[test]
+fn included_tool_results_report_beacon_hits_and_other_counts() {
+    let output = search_keyword_with_options("beacon", &["--include", "tool_result"]);
+    let hits: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("  entry "))
+        .collect();
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|line| line.contains("  tool_result  ")));
+    assert!(output.ends_with("2 matches in tool_result.\nNot searched: user 0, assistant 0, thinking 0, tool_call 1, custom_message 0.\n"));
+}
+
+#[test]
+fn all_kinds_harbor_reports_seven_hits_without_unsearched_line() {
+    let output = search_keyword_with_options("harbor", &["--include", "all"]);
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .count(),
+        7
+    );
+    assert!(output.ends_with(
+        "7 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+    ));
+    assert!(!output.contains("Not searched:"));
+}
+
+#[test]
+fn all_except_tools_harbor_reports_five_hits_and_tool_counts() {
+    let output = search_keyword_with_options(
+        "harbor",
+        &["--include", "all", "--exclude", "tool_call,tool_result"],
+    );
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .count(),
+        5
+    );
+    assert!(output.ends_with("5 matches in user, assistant, thinking, custom_message.\nNot searched: tool_call 1, tool_result 1.\n"));
+}
+
+#[test]
+fn one_excluded_kind_is_reported_on_its_own() {
+    let output =
+        search_keyword_with_options("harbor", &["--include", "all", "--exclude", "thinking"]);
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .count(),
+        6
+    );
+    assert!(output.ends_with("6 matches in user, assistant, tool_call, tool_result, custom_message.\nNot searched: thinking 1.\n"));
+}
+
+#[test]
+fn unsearched_count_requires_every_term_in_one_block() {
+    assert_eq!(
+        search("harbor beacon"),
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 1, custom_message 0.\n"
+    );
+}
+
+#[test]
+fn unsearched_counts_normalize_uppercase_query() {
+    assert_eq!(search("HARBOR"), search("harbor"));
+}
+
+#[test]
+fn each_new_kind_is_individually_searchable() {
+    for (kind, marker) in [
+        ("thinking", "markerthinking"),
+        ("tool_call", "markertoolcall"),
+        ("tool_result", "markertoolresult"),
+        ("custom_message", "markercustommessage"),
+    ] {
+        let output = search_keyword_with_options(marker, &["--include", kind]);
+        let hits: Vec<_> = output
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .collect();
+        assert_eq!(hits.len(), 1, "{kind}: {output}");
+        assert!(hits[0].contains(&format!("  {kind}  ")), "{output}");
+        assert_eq!(output.lines().next(), Some(hits[0]));
+    }
+}
+
+#[test]
+fn tool_call_snippet_shows_name_and_json_arguments() {
+    let output = search_keyword_with_options("markertoolcall", &["--include", "tool_call"]);
+    assert!(
+        output.contains("\n    read {\"path\":\"markertoolcall\"}\n"),
+        "{output}"
+    );
+}
+
+#[test]
+fn all_does_not_search_opt_in_kinds_or_subagent_transcripts() {
+    for marker in [
+        "markersystem",
+        "markerbash",
+        "markercompaction",
+        "markerbranchsummary",
+        "markersubagent",
+        "markeroldsubagent",
+    ] {
+        assert_eq!(
+            search_keyword_with_options(marker, &["--include", "all"]),
+            "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n",
+            "{marker}"
+        );
+    }
+}
+
+#[test]
+fn custom_marker_only_matches_conversation_custom_message() {
+    let output = search_keyword_with_options("markercustom", &["--include", "all"]);
+    let hits: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("  entry "))
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].contains("  custom_message  "));
+    assert!(hits[0].contains("  entry a9  "));
+    assert!(!output.contains("  entry a10  "));
+    assert!(output.ends_with(
+        "1 match in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+    ));
+}
+
+#[test]
+fn default_search_counts_an_unsearched_conversation_marker() {
+    assert_eq!(
+        search("markertoolresult"),
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n"
+    );
+}
+
+#[test]
+fn unsearched_counts_normalize_block_text_with_nfkc_and_lowercase() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("project");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("session.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"ＨＡＲＢＯＲ\"}}\n").unwrap();
+    let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .arg("--dir")
+        .arg(root.path())
+        .args(["search", "--keyword", "harbor"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n"
+    );
+}
+
+#[test]
+fn unsearched_blocks_do_not_change_rank_statistics() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("project");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("session.jsonl");
+    let user = "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"harbor\"}}\n";
+    let tool = "{\"type\":\"message\",\"id\":\"b\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"harbor harbor harbor and much more text\"}}\n";
+    let run = || {
+        let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .arg("--dir")
+            .arg(root.path())
+            .args(["search", "--keyword", "harbor"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(output).unwrap()
+    };
+    std::fs::write(&file, user).unwrap();
+    let before = run();
+    std::fs::write(&file, format!("{user}{tool}")).unwrap();
+    let after = run();
+    assert_eq!(before.lines().next(), after.lines().next());
+    assert!(
+        after
+            .ends_with("Not searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n")
+    );
+}
+
+#[test]
 fn limit_keeps_two_hits_and_reports_the_total() {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .args([
@@ -35,7 +249,7 @@ fn limit_keeps_two_hits_and_reports_the_total() {
             .count(),
         2
     );
-    assert!(text.ends_with("Showing 2 of 4 matches in user, assistant.\n"));
+    assert!(text.ends_with("Showing 2 of 4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
 }
 
 #[test]
@@ -49,7 +263,7 @@ fn every_query_term_must_match_the_same_block() {
         1
     );
     assert!(output.contains("  entry a2  "));
-    assert!(output.ends_with("1 match in user, assistant.\n"));
+    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
 }
 
 #[test]
@@ -141,22 +355,55 @@ fn long_lighthouse_snippet_has_ellipses_at_both_ends() {
 
 #[test]
 fn excluded_marker_words_produce_no_matches() {
-    for marker in [
-        "markertoolresult",
-        "markerthinking",
-        "markertoolcall",
-        "markersystem",
-        "markerbash",
-        "markercustommessage",
-        "markercustom",
-        "markercompaction",
-        "markerbranchsummary",
-        "markersubagent",
-        "markeroldsubagent",
+    for (marker, counts) in [
+        (
+            "markertoolresult",
+            "thinking 0, tool_call 0, tool_result 1, custom_message 0",
+        ),
+        (
+            "markerthinking",
+            "thinking 1, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markertoolcall",
+            "thinking 0, tool_call 1, tool_result 0, custom_message 0",
+        ),
+        (
+            "markercustommessage",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 1",
+        ),
+        (
+            "markersystem",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markerbash",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markercustom",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 1",
+        ),
+        (
+            "markercompaction",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markerbranchsummary",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markersubagent",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
+        (
+            "markeroldsubagent",
+            "thinking 0, tool_call 0, tool_result 0, custom_message 0",
+        ),
     ] {
         assert_eq!(
             search(marker),
-            "No matches in user, assistant.\n",
+            format!("No matches in user, assistant.\nNot searched: {counts}.\n"),
             "{marker}"
         );
     }
@@ -273,5 +520,141 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
     for (line, entry) in entries.iter().zip(["a4", "a2", "a3", "a1"]) {
         assert!(line.contains(&format!("  entry {entry}  ")), "{line}");
     }
-    assert!(output.ends_with("4 matches in user, assistant.\n"));
+    assert!(output.ends_with("4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+}
+
+#[test]
+fn search_filters_blocks_before_ranking() {
+    use rutter::block::Kind;
+    let root = std::path::Path::new("fixtures/sessions");
+    let output = rutter::search::search(root, "garden", &[Kind::User], 20).unwrap();
+    assert!(output.contains("  user  "));
+    assert!(!output.contains("  assistant  "));
+}
+
+fn search_with_options(options: &[&str]) -> String {
+    search_keyword_with_options("garden", options)
+}
+
+fn search_keyword_with_options(keyword: &str, options: &[&str]) -> String {
+    let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
+        .args(options)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn include_user_prints_only_user_garden_hits() {
+    let output = search_with_options(&["--include", "user"]);
+    assert!(output.contains("  entry a1  ") && output.contains("  entry a2  "));
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  user  "))
+            .count(),
+        2
+    );
+    assert!(!output.contains("  assistant  "));
+    assert!(output.ends_with("2 matches in user.\nNot searched: assistant 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+}
+
+#[test]
+fn exclude_user_prints_only_assistant_garden_hits() {
+    let output = search_with_options(&["--exclude", "user"]);
+    assert!(output.contains("  entry a3  ") && output.contains("  entry a4  "));
+    assert_eq!(
+        output
+            .lines()
+            .filter(|line| line.contains("  assistant  "))
+            .count(),
+        2
+    );
+    assert!(!output.contains("  user  "));
+    assert!(output.ends_with("2 matches in assistant.\nNot searched: user 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+}
+
+#[test]
+fn include_all_keeps_default_hits_and_names_all_kinds() {
+    let output = search_with_options(&["--include", "all"]);
+    let hits: Vec<_> = output
+        .lines()
+        .filter(|line| line.contains("  entry "))
+        .map(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            (fields[2], fields[4], fields[6])
+        })
+        .collect();
+    let session = "aaaaaaaa-0000-4000-8000-000000000001";
+    assert_eq!(
+        hits,
+        [
+            ("assistant", session, "a4"),
+            ("user", session, "a2"),
+            ("assistant", session, "a3"),
+            ("user", session, "a1"),
+        ]
+    );
+    assert!(output.ends_with(
+        "4 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+    ));
+}
+
+#[test]
+fn include_thinking_has_no_matches_yet() {
+    assert_eq!(
+        search_with_options(&["--include", "thinking"]),
+        "No matches in thinking.\nNot searched: user 2, assistant 2, tool_call 0, tool_result 0, custom_message 0.\n"
+    );
+}
+
+#[test]
+fn repeated_comma_separated_includes_match_default() {
+    assert_eq!(
+        search_with_options(&["--include", "user,assistant", "--include", "user"]),
+        search("garden")
+    );
+}
+
+#[test]
+fn user_only_search_changes_user_garden_scores() {
+    let default = search("garden");
+    let user = search_with_options(&["--include", "user"]);
+    for entry in ["a1", "a2"] {
+        let score = |text: &str| {
+            text.lines()
+                .find(|line| line.contains(&format!("  entry {entry}  ")))
+                .unwrap()
+                .split("  score ")
+                .nth(1)
+                .unwrap()
+                .to_owned()
+        };
+        assert_ne!(score(&default), score(&user));
+    }
+}
+
+#[test]
+fn invalid_selections_are_usage_errors_in_search() {
+    for options in [
+        vec!["--include", "user", "--exclude", "user"],
+        vec!["--include", "nonsense"],
+        vec!["--exclude", "all"],
+    ] {
+        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .args([
+                "--dir",
+                "fixtures/sessions",
+                "search",
+                "--keyword",
+                "garden",
+            ])
+            .args(options)
+            .assert()
+            .code(2);
+    }
 }

@@ -12,6 +12,13 @@ use crate::duckdb;
 enum Role {
     User,
     Assistant,
+    #[serde(rename = "toolResult")]
+    ToolResult,
+    #[serde(rename = "custom_message")]
+    CustomMessage,
+    Thinking,
+    #[serde(rename = "tool_call")]
+    ToolCall,
 }
 
 #[derive(Deserialize)]
@@ -59,19 +66,31 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
     let sql = format!(
         r#"
         SELECT filename, id, timestamp, role, text FROM (
-            SELECT filename, id, timestamp, message.role AS role,
-                   unnest(CASE json_type(message.content)
-                       WHEN 'VARCHAR' THEN [json_extract_string(message.content, '$')]
-                       WHEN 'ARRAY' THEN list_transform(
-                           list_filter(json_extract(message.content, '$[*]'),
-                                       lambda b: json_extract_string(b, '$.type') = 'text'),
-                           lambda b: json_extract_string(b, '$.text'))
-                       ELSE []::VARCHAR[] END) AS text
-            FROM read_json('{pattern}', columns = {{type: 'VARCHAR', id: 'VARCHAR',
-                 timestamp: 'VARCHAR', message: 'STRUCT(role VARCHAR, content JSON)'}},
-                 format = 'newline_delimited', ignore_errors = true,
-                 maximum_object_size = 67108864, filename = true)
-            WHERE type = 'message' AND message.role IN ('user', 'assistant')
+            SELECT filename, id, timestamp,
+                   CASE WHEN role = 'assistant' AND b.type = 'thinking' THEN 'thinking'
+                        WHEN role = 'assistant' AND b.type = 'toolCall' THEN 'tool_call' ELSE role END AS role,
+                   CASE WHEN b.type = 'thinking' THEN b.thinking
+                        WHEN b.type = 'toolCall' THEN b.name || coalesce(' ' || CAST(b.arguments AS VARCHAR), '')
+                        ELSE b.text END AS text
+            FROM (
+                SELECT filename, id, timestamp, role,
+                       unnest(CASE json_type(content)
+                           WHEN 'VARCHAR' THEN [{{'type': 'text', 'text': json_extract_string(content, '$'), 'thinking': NULL, 'name': NULL, 'arguments': NULL::JSON}}]
+                           WHEN 'ARRAY' THEN json_transform(content, '[{{"type":"VARCHAR","text":"VARCHAR","thinking":"VARCHAR","name":"VARCHAR","arguments":"JSON"}}]')
+                           ELSE [] END) AS b
+                FROM (
+                SELECT filename, id, timestamp,
+                       CASE WHEN type = 'custom_message' THEN 'custom_message' ELSE message.role END AS role,
+                       CASE WHEN type = 'custom_message' THEN content ELSE message.content END AS content
+                FROM read_json('{pattern}', columns = {{type: 'VARCHAR', id: 'VARCHAR',
+                     timestamp: 'VARCHAR', content: 'JSON', message: 'STRUCT(role VARCHAR, content JSON)'}},
+                     format = 'newline_delimited', ignore_errors = true,
+                     maximum_object_size = 67108864, filename = true)
+                WHERE (type = 'message' AND message.role IN ('user', 'assistant', 'toolResult'))
+                   OR type = 'custom_message'
+                )
+            )
+            WHERE b.type = 'text' OR (role = 'assistant' AND b.type IN ('thinking', 'toolCall'))
         ) WHERE text <> ''
     "#
     );
@@ -94,6 +113,10 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
                 kind: match row.role {
                     Role::User => Kind::User,
                     Role::Assistant => Kind::Assistant,
+                    Role::ToolResult => Kind::ToolResult,
+                    Role::CustomMessage => Kind::CustomMessage,
+                    Role::Thinking => Kind::Thinking,
+                    Role::ToolCall => Kind::ToolCall,
                 },
                 text: row.text,
             }
