@@ -1,16 +1,14 @@
-use std::path::Path;
-
 use crate::{block::Kind, extract, normalize, output, rank, scope};
 
 pub fn search(
-    root: &Path,
+    source: &scope::Source,
     terms: &rank::Terms,
     searched: &[crate::block::Kind],
     limit: usize,
     scope: &scope::Scope,
     range: &crate::time::TimeRange,
 ) -> anyhow::Result<String> {
-    let selection = scope::select(scope::discover(root)?, scope)?;
+    let selection = scope::select(scope::discover(source)?, scope)?;
     let blocks = extract::text_blocks(&selection.files, range)?;
     let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
     let normalized = normalize::normalize_all(&texts);

@@ -1,6 +1,22 @@
 use rutter::block::Kind;
 use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
-use rutter::session::context;
+use rutter::scope::Source;
+
+fn context(
+    root: &std::path::Path,
+    session_id: &str,
+    anchor_id: &str,
+    before: usize,
+    after: usize,
+) -> anyhow::Result<ContextWindow> {
+    rutter::session::context(
+        &Source::Root(root.to_path_buf()),
+        session_id,
+        anchor_id,
+        before,
+        after,
+    )
+}
 
 fn session(lines: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
@@ -578,5 +594,42 @@ fn zero_window_returns_the_complete_string_anchor() {
             }],
             fork: None,
         }
+    );
+}
+
+#[test]
+fn session_directory_finds_files_directly_inside_and_names_the_directory_when_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("time_session.jsonl"),
+        r#"{"type":"label","id":"a","timestamp":"2026-01-01T09:00:00.000Z"}"#,
+    )
+    .unwrap();
+    let source = Source::SessionDir(dir.path().to_path_buf());
+    assert_eq!(
+        rutter::session::context(&source, "session", "a", 0, 0)
+            .unwrap()
+            .entries[0]
+            .id,
+        "a"
+    );
+    let error = rutter::session::context(&source, "other", "a", 0, 0)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        format!("session other not found under {}", dir.path().display())
+    );
+}
+
+#[test]
+fn missing_session_names_the_root_even_when_the_root_exists() {
+    let root = session(r#"{"type":"label","id":"a","timestamp":"2026-01-01T09:00:00.000Z"}"#);
+    let error = context(root.path(), "other", "a", 0, 0)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        format!("session other not found under {}", root.path().display())
     );
 }

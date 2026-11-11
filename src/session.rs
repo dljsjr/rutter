@@ -1,10 +1,10 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
 use crate::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
 use crate::duckdb;
+use crate::scope::{self, Source};
 
 #[derive(Deserialize)]
 struct Row {
@@ -22,49 +22,30 @@ struct Block {
     text: String,
 }
 
-fn selected_file(root: &Path, session_id: &str) -> anyhow::Result<PathBuf> {
-    let mut selected = None;
-    let directories = match fs::read_dir(root) {
-        Ok(directories) => directories,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            anyhow::bail!("session {session_id} not found under {}", root.display());
+fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<PathBuf> {
+    let mut matching = scope::list(source)?
+        .into_iter()
+        .filter(|file| file.session_id == session_id);
+    match (matching.next(), matching.next()) {
+        (Some(file), None) => Ok(file.path),
+        (Some(_), Some(_)) => {
+            anyhow::bail!("ambiguous session {session_id}: multiple matching files")
         }
-        Err(error) => return Err(error.into()),
-    };
-    for directory in directories {
-        let directory = directory?.path();
-        if !directory.is_dir() {
-            continue;
-        }
-        for file in fs::read_dir(directory)? {
-            let file = file?.path();
-            if file
-                .extension()
-                .is_some_and(|extension| extension == "jsonl")
-                && file.is_file()
-            {
-                let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-                let id = stem.split_once('_').map_or(stem.as_ref(), |(_, id)| id);
-                if id == session_id {
-                    if selected.is_some() {
-                        anyhow::bail!("ambiguous session {session_id}: multiple matching files");
-                    }
-                    selected = Some(file);
-                }
-            }
-        }
+        (None, _) => anyhow::bail!(
+            "session {session_id} not found under {}",
+            source.path().display()
+        ),
     }
-    selected.ok_or_else(|| anyhow::anyhow!("session {session_id} not found"))
 }
 
 pub fn context(
-    root: &Path,
+    source: &Source,
     session_id: &str,
     anchor_id: &str,
     before: usize,
     after: usize,
 ) -> anyhow::Result<ContextWindow> {
-    let file = selected_file(root, session_id)?;
+    let file = selected_file(source, session_id)?;
     let path = file
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("session path is not valid UTF-8: {}", file.display()))?

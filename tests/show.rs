@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use assert_cmd::Command;
+use rutter::scope::Source;
 use rutter::show::show;
 use serde_json::json;
 
@@ -8,7 +9,7 @@ use serde_json::json;
 fn public_show_returns_the_complete_anchor_without_search_output() {
     assert_eq!(
         show(
-            Path::new("fixtures/sessions"),
+            &Source::Root(Path::new("fixtures/sessions").to_path_buf()),
             "aaaaaaaa-0000-4000-8000-000000000001",
             "a5",
             0,
@@ -42,7 +43,7 @@ fn session(entries: &[serde_json::Value]) -> tempfile::TempDir {
 
 fn command(root: &Path) -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    command.arg("--dir").arg(root);
+    command.arg("--root").arg(root);
     command
 }
 
@@ -196,9 +197,15 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
         json!({"type":"message","id":"anchor","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"anchor"}}),
     ]);
     for (session_id, anchor_id) in [("missing-session", "anchor"), ("session", "missing-anchor")] {
-        let error = show(root.path(), session_id, anchor_id, 0, 0)
-            .unwrap_err()
-            .to_string();
+        let error = show(
+            &Source::Root(root.path().to_path_buf()),
+            session_id,
+            anchor_id,
+            0,
+            0,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(error.contains(session_id), "{error}");
         if session_id == "session" {
             assert!(error.contains(anchor_id), "{error}");

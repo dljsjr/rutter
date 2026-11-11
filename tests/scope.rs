@@ -1,4 +1,4 @@
-use rutter::scope::{SessionFile, discover};
+use rutter::scope::{SessionFile, Source, discover};
 use std::fs;
 use std::path::Path;
 
@@ -14,24 +14,24 @@ fn files_are_sorted_by_path_with_id_and_project_directory() {
     touch(root.path(), "b-dir/2026_two.jsonl");
     touch(root.path(), "a-dir/2026_one.jsonl");
     touch(root.path(), "a-dir/2025_zero.jsonl");
-    let files = discover(root.path()).unwrap();
+    let files = discover(&Source::Root(root.path().to_path_buf())).unwrap();
     assert_eq!(
         files,
         vec![
             SessionFile {
                 path: root.path().join("a-dir/2025_zero.jsonl"),
                 session_id: "zero".into(),
-                project_dir: "a-dir".into()
+                project_dir: Some("a-dir".into())
             },
             SessionFile {
                 path: root.path().join("a-dir/2026_one.jsonl"),
                 session_id: "one".into(),
-                project_dir: "a-dir".into()
+                project_dir: Some("a-dir".into())
             },
             SessionFile {
                 path: root.path().join("b-dir/2026_two.jsonl"),
                 session_id: "two".into(),
-                project_dir: "b-dir".into()
+                project_dir: Some("b-dir".into())
             },
         ]
     );
@@ -41,14 +41,20 @@ fn files_are_sorted_by_path_with_id_and_project_directory() {
 fn session_id_is_the_part_after_the_first_underscore() {
     let root = tempfile::tempdir().unwrap();
     touch(root.path(), "p/stamp_id_with_more.jsonl");
-    assert_eq!(discover(root.path()).unwrap()[0].session_id, "id_with_more");
+    assert_eq!(
+        discover(&Source::Root(root.path().to_path_buf())).unwrap()[0].session_id,
+        "id_with_more"
+    );
 }
 
 #[test]
 fn session_id_is_the_whole_name_without_underscore() {
     let root = tempfile::tempdir().unwrap();
     touch(root.path(), "p/whole-name.jsonl");
-    assert_eq!(discover(root.path()).unwrap()[0].session_id, "whole-name");
+    assert_eq!(
+        discover(&Source::Root(root.path().to_path_buf())).unwrap()[0].session_id,
+        "whole-name"
+    );
 }
 
 #[test]
@@ -58,7 +64,7 @@ fn deeper_files_and_other_extensions_are_left_out() {
     touch(root.path(), "p/sub/deep.jsonl");
     touch(root.path(), "p/notes.txt");
     touch(root.path(), "top.jsonl");
-    let files = discover(root.path()).unwrap();
+    let files = discover(&Source::Root(root.path().to_path_buf())).unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].session_id, "keep");
 }
@@ -67,14 +73,18 @@ fn deeper_files_and_other_extensions_are_left_out() {
 fn missing_root_fails_naming_the_root() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("missing");
-    let error = discover(&root).unwrap_err().to_string();
+    let error = discover(&Source::Root(root.clone()))
+        .unwrap_err()
+        .to_string();
     assert_eq!(error, format!("no session files under {}", root.display()));
 }
 
 #[test]
 fn empty_root_fails_naming_the_root() {
     let root = tempfile::tempdir().unwrap();
-    let error = discover(root.path()).unwrap_err().to_string();
+    let error = discover(&Source::Root(root.path().to_path_buf()))
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         error,
         format!("no session files under {}", root.path().display())
@@ -89,7 +99,7 @@ mod selection {
         SessionFile {
             path: PathBuf::from(format!("/root/{project_dir}/2026_{id}.jsonl")),
             session_id: id.to_owned(),
-            project_dir: project_dir.to_owned(),
+            project_dir: Some(project_dir.to_owned()),
         }
     }
 
@@ -144,6 +154,21 @@ mod selection {
         };
         let selection = select(files(), &scope).unwrap();
         assert!(selection.files.is_empty());
+    }
+
+    #[test]
+    fn project_target_selects_no_file_from_a_session_directory() {
+        let mut orphan = file("--a--", "s9");
+        orphan.project_dir = None;
+        let scope = Scope {
+            target: Target::Project(Project {
+                path: PathBuf::from("/a"),
+                dir_name: "--a--".into(),
+            }),
+            active: None,
+        };
+        let selection = select(vec![orphan, file("--a--", "s1")], &scope).unwrap();
+        assert_eq!(ids(&selection.files), ["s1"]);
     }
 
     #[test]
@@ -255,5 +280,75 @@ mod selection {
     fn colon_and_backslash_become_dashes() {
         let resolved = project("/c:/a\\b");
         assert_eq!(resolved.dir_name, "--c--a-b--");
+    }
+}
+
+mod session_directory {
+    use super::touch;
+    use rutter::scope::{SessionFile, Source, discover, list};
+
+    #[test]
+    fn files_directly_inside_have_no_project_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "2026_two.jsonl");
+        touch(dir.path(), "2025_one.jsonl");
+        let files = list(&Source::SessionDir(dir.path().to_path_buf())).unwrap();
+        assert_eq!(
+            files,
+            vec![
+                SessionFile {
+                    path: dir.path().join("2025_one.jsonl"),
+                    session_id: "one".into(),
+                    project_dir: None
+                },
+                SessionFile {
+                    path: dir.path().join("2026_two.jsonl"),
+                    session_id: "two".into(),
+                    project_dir: None
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn deeper_files_backups_and_other_extensions_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "keep.jsonl");
+        touch(dir.path(), "keep.jsonl.bak-20260723-151303");
+        touch(dir.path(), "notes.txt");
+        touch(dir.path(), "subagents/worker/deep.jsonl");
+        touch(dir.path(), "folder/deep.jsonl");
+        let files = discover(&Source::SessionDir(dir.path().to_path_buf())).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].session_id, "keep");
+    }
+
+    #[test]
+    fn missing_directory_lists_nothing_and_discover_names_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let source = Source::SessionDir(parent.path().join("missing"));
+        assert!(list(&source).unwrap().is_empty());
+        assert_eq!(
+            discover(&source).unwrap_err().to_string(),
+            format!("no session files under {}", source.path().display())
+        );
+    }
+
+    #[test]
+    fn empty_directory_fails_naming_the_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Source::SessionDir(dir.path().to_path_buf());
+        assert_eq!(
+            discover(&source).unwrap_err().to_string(),
+            format!("no session files under {}", dir.path().display())
+        );
+    }
+
+    #[test]
+    fn root_files_keep_their_project_directory() {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "a-dir/x.jsonl");
+        let files = list(&Source::Root(root.path().to_path_buf())).unwrap();
+        assert_eq!(files[0].project_dir.as_deref(), Some("a-dir"));
     }
 }

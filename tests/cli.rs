@@ -5,7 +5,7 @@ use predicates::prelude::*;
 fn show_prints_context_without_search_output() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "show",
             "aaaaaaaa-0000-4000-8000-000000000001",
@@ -32,7 +32,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
     use clap::Parser;
     let cli = rutter::cli::Cli::try_parse_from([
         "rutter",
-        "--dir",
+        "--root",
         "fixtures/sessions",
         "show",
         "aaaaaaaa-0000-4000-8000-000000000001",
@@ -60,7 +60,7 @@ fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
         for (session, entry) in [(blank, "a5"), ("session", blank)] {
             Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
                 .args([
-                    "--dir",
+                    "--root",
                     "fixtures/sessions",
                     "show",
                     session,
@@ -84,7 +84,7 @@ fn show_requires_both_session_and_anchor_ids() {
         vec!["show", "session", "--around"],
     ] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
-            .args(["--dir", "fixtures/sessions"])
+            .args(["--root", "fixtures/sessions"])
             .args(args)
             .assert()
             .code(2)
@@ -104,7 +104,7 @@ fn show_accepts_custom_and_zero_window_counts() {
     ] {
         let cli = rutter::cli::Cli::try_parse_from([
             "rutter",
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "show",
             "session",
@@ -130,7 +130,7 @@ fn show_rejects_negative_invalid_and_overflowing_counts_as_usage_errors() {
         for value in ["-1", "not-a-number", overflow.as_str()] {
             Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
                 .args([
-                    "--dir",
+                    "--root",
                     "fixtures/sessions",
                     "show",
                     "session",
@@ -147,12 +147,12 @@ fn show_rejects_negative_invalid_and_overflowing_counts_as_usage_errors() {
 }
 
 #[test]
-fn show_accepts_dir_before_and_after_subcommand() {
+fn show_accepts_root_before_and_after_subcommand() {
     use clap::Parser;
     for args in [
         [
             "rutter",
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "show",
             "session",
@@ -165,12 +165,12 @@ fn show_accepts_dir_before_and_after_subcommand() {
             "session",
             "--around",
             "anchor",
-            "--dir",
+            "--root",
             "fixtures/sessions",
         ],
     ] {
         let cli = rutter::cli::Cli::try_parse_from(args).unwrap();
-        assert_eq!(cli.dir, std::path::Path::new("fixtures/sessions"));
+        assert_eq!(cli.root, std::path::Path::new("fixtures/sessions"));
         assert!(matches!(cli.command, rutter::cli::Command::Show { .. }));
     }
 }
@@ -178,7 +178,7 @@ fn show_accepts_dir_before_and_after_subcommand() {
 #[test]
 fn show_help_lists_required_ids_and_window_options() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
-        .args(["--dir", "fixtures/sessions", "show", "--help"])
+        .args(["--root", "fixtures/sessions", "show", "--help"])
         .assert()
         .success()
         .stdout(
@@ -201,7 +201,7 @@ fn help_lists_search() {
 #[test]
 fn search_requires_keyword() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
-        .args(["--dir", "fixtures/sessions", "search"])
+        .args(["--root", "fixtures/sessions", "search"])
         .assert()
         .code(2);
 }
@@ -210,7 +210,13 @@ fn search_requires_keyword() {
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
-            .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
+            .args([
+                "--root",
+                "fixtures/sessions",
+                "search",
+                "--keyword",
+                keyword,
+            ])
             .assert()
             .code(2)
             .stderr(predicate::str::contains("keyword must contain a term"));
@@ -222,7 +228,7 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
     use clap::Parser;
     let cli = rutter::cli::Cli::try_parse_from([
         "rutter",
-        "--dir",
+        "--root",
         "fixtures/sessions",
         "search",
         "--keyword",
@@ -239,7 +245,7 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
 fn search_rejects_zero_limit() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -253,10 +259,22 @@ fn search_rejects_zero_limit() {
 }
 
 #[test]
-fn search_accepts_dir_before_and_after_subcommand() {
+fn search_accepts_root_before_and_after_subcommand() {
     for args in [
-        ["--dir", "fixtures/sessions", "search", "--keyword", "hello"],
-        ["search", "--keyword", "hello", "--dir", "fixtures/sessions"],
+        [
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "hello",
+        ],
+        [
+            "search",
+            "--keyword",
+            "hello",
+            "--root",
+            "fixtures/sessions",
+        ],
     ] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .args(args)
@@ -270,7 +288,7 @@ fn search_defaults_to_home_session_directory_and_twenty_hits() {
     use clap::Parser;
     let cli = rutter::cli::Cli::try_parse_from(["rutter", "search", "--keyword", "hello"]).unwrap();
     assert_eq!(
-        cli.dir,
+        cli.root,
         std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
             .join(".sandpiper/agent/sessions")
     );
@@ -392,7 +410,7 @@ fn invalid_kind_selections_exit_with_usage_error() {
     ] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .args([
-                "--dir",
+                "--root",
                 "fixtures/sessions",
                 "search",
                 "--keyword",
@@ -457,7 +475,7 @@ fn scope_resolves_projects_and_preserves_session_ids() {
 fn project_and_session_options_conflict() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -483,7 +501,7 @@ fn search_rejects_blank_session_and_empty_project_values() {
     ] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .args([
-                "--dir",
+                "--root",
                 "fixtures/sessions",
                 "search",
                 "--keyword",
@@ -505,7 +523,7 @@ fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
             Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
                 .env("TZ", "America/Chicago")
                 .args([
-                    "--dir",
+                    "--root",
                     "fixtures/sessions",
                     "search",
                     "--keyword",
@@ -536,4 +554,274 @@ fn search_help_names_scope_options_and_their_values() {
                 .and(predicate::str::contains("--until <TIME>"))
                 .and(predicate::str::contains("--include-active")),
         );
+}
+
+mod session_dir {
+    use assert_cmd::Command;
+    use predicates::prelude::*;
+
+    const PROJECT_B: &str = "fixtures/sessions/--Users-me-proj-b--";
+    const SESSION_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+    fn rutter() -> Command {
+        let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+        command.env_remove("SANDPIPER_SESSION_ID");
+        command
+    }
+
+    #[test]
+    fn search_reads_session_files_directly_inside_the_directory() {
+        rutter()
+            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+            .assert()
+            .success()
+            .stdout(
+                predicate::str::contains("Scope: 1 session.\n")
+                    .and(predicate::str::contains("2 matches")),
+            );
+    }
+
+    #[test]
+    fn show_reads_the_session_from_the_directory_without_deeper_files() {
+        rutter()
+            .args([
+                "--session-dir",
+                PROJECT_B,
+                "show",
+                SESSION_B,
+                "--around",
+                "b5",
+                "--before",
+                "1",
+                "--after",
+                "1",
+            ])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("lighthouse"))
+            .stderr(predicate::str::is_empty());
+    }
+
+    #[test]
+    fn root_and_session_dir_together_are_a_usage_error() {
+        rutter()
+            .args([
+                "--root",
+                "fixtures/sessions",
+                "--session-dir",
+                PROJECT_B,
+                "search",
+                "--keyword",
+                "harbor",
+            ])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains(
+                "the argument '--root <ROOT>' cannot be used with '--session-dir <SESSION_DIR>'",
+            ));
+    }
+
+    #[test]
+    fn project_and_session_dir_together_are_a_usage_error_in_either_order() {
+        for args in [
+            [
+                "--session-dir",
+                PROJECT_B,
+                "search",
+                "--keyword",
+                "harbor",
+                "--project",
+                "/x",
+            ],
+            [
+                "search",
+                "--keyword",
+                "harbor",
+                "--project",
+                "/x",
+                "--session-dir",
+                PROJECT_B,
+            ],
+        ] {
+            rutter()
+                .args(args)
+                .assert()
+                .code(2)
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::str::contains(
+                    "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'",
+                ));
+        }
+    }
+
+    fn write_session(path: &std::path::Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let line = serde_json::json!({"type":"message","id":"m1","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":text}});
+        std::fs::write(path, line.to_string()).unwrap();
+    }
+
+    #[test]
+    fn backups_and_nested_transcripts_are_not_searched() {
+        let dir = tempfile::tempdir().unwrap();
+        write_session(&dir.path().join("t_real.jsonl"), "zebra kept");
+        write_session(
+            &dir.path().join("t_real.jsonl.bak-20260723-151303"),
+            "zebra backup",
+        );
+        write_session(
+            &dir.path().join("subagents/worker/t_deep.jsonl"),
+            "zebra deep",
+        );
+        rutter()
+            .arg("--session-dir")
+            .arg(dir.path())
+            .args(["search", "--keyword", "zebra"])
+            .assert()
+            .success()
+            .stdout(
+                predicate::str::contains("1 match")
+                    .and(predicate::str::contains("Scope: 1 session.\n"))
+                    .and(predicate::str::contains(dir.path().to_str().unwrap()).not()),
+            );
+    }
+
+    #[test]
+    fn missing_and_empty_directories_fail_naming_the_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let missing = parent.path().join("missing");
+        let empty = parent.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        for dir in [missing, empty] {
+            rutter()
+                .arg("--session-dir")
+                .arg(&dir)
+                .args(["search", "--keyword", "zebra"])
+                .assert()
+                .code(1)
+                .stdout(predicate::str::is_empty())
+                .stderr(format!("no session files under {}\n", dir.display()));
+        }
+    }
+
+    #[test]
+    fn session_option_narrows_a_session_directory() {
+        rutter()
+            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+            .args(["--session", SESSION_B])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Scope: 1 session"));
+        rutter()
+            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+            .args(["--session", "nope"])
+            .assert()
+            .code(1)
+            .stderr("session nope not found\n");
+    }
+
+    #[test]
+    fn time_bounds_apply_in_a_session_directory() {
+        rutter()
+            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+            .args(["--since", "2999-01-01"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("No matches in user, assistant."));
+    }
+
+    #[test]
+    fn the_active_session_is_left_out_of_a_session_directory_unless_included() {
+        let run = |extra: &[&str]| {
+            rutter()
+                .env("SANDPIPER_SESSION_ID", SESSION_B)
+                .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+                .args(extra)
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone()
+        };
+        let excluded = String::from_utf8(run(&[])).unwrap();
+        assert!(excluded.contains("Scope: 0 sessions"), "{excluded}");
+        let included = String::from_utf8(run(&["--include-active"])).unwrap();
+        assert!(included.contains("Scope: 1 session."), "{included}");
+    }
+
+    #[test]
+    fn session_dir_is_accepted_before_and_after_the_subcommand() {
+        for args in [
+            ["--session-dir", PROJECT_B, "search", "--keyword", "harbor"],
+            ["search", "--keyword", "harbor", "--session-dir", PROJECT_B],
+        ] {
+            rutter()
+                .args(args)
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("Scope: 1 session.\n"));
+        }
+        rutter()
+            .args([
+                "show",
+                SESSION_B,
+                "--around",
+                "b5",
+                "--session-dir",
+                PROJECT_B,
+            ])
+            .assert()
+            .success();
+    }
+
+    #[test]
+    fn show_names_the_directory_when_the_session_has_no_file() {
+        for option in ["--root", "--session-dir"] {
+            rutter()
+                .args([option, PROJECT_B, "show", "nope", "--around", "b5"])
+                .assert()
+                .code(1)
+                .stderr(format!("session nope not found under {PROJECT_B}\n"));
+        }
+    }
+
+    #[test]
+    fn source_is_the_session_directory_when_one_is_given() {
+        use rutter::scope::Source;
+        assert_eq!(
+            rutter::cli::source("root".into(), Some("sessions".into())),
+            Source::SessionDir("sessions".into())
+        );
+        assert_eq!(
+            rutter::cli::source("root".into(), None),
+            Source::Root("root".into())
+        );
+    }
+}
+
+#[test]
+fn root_option_names_the_session_root_and_dir_is_not_an_option() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::ends_with("Scope: 2 sessions.\n"));
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--dir"));
 }

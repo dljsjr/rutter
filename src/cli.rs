@@ -2,8 +2,10 @@ use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 pub struct Cli {
-    #[arg(long, global = true, default_value_os_t = default_dir())]
-    pub dir: std::path::PathBuf,
+    #[arg(long, global = true, default_value_os_t = default_root())]
+    pub root: std::path::PathBuf,
+    #[arg(long, global = true, conflicts_with = "root")]
+    pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -42,7 +44,17 @@ pub enum Command {
     },
 }
 
-fn default_dir() -> std::path::PathBuf {
+pub fn source(
+    root: std::path::PathBuf,
+    session_dir: Option<std::path::PathBuf>,
+) -> crate::scope::Source {
+    match session_dir {
+        Some(session_dir) => crate::scope::Source::SessionDir(session_dir),
+        None => crate::scope::Source::Root(root),
+    }
+}
+
+fn default_root() -> std::path::PathBuf {
     std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default()

@@ -15,10 +15,10 @@ cargo build --release
 ./target/release/rutter search --keyword 'compaction threshold' --limit 5
 ```
 
-The default session root is `$HOME/.sandpiper/agent/sessions`. To search the included fixtures instead:
+The default session root is `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
 
 ```sh
-./target/release/rutter --dir fixtures/sessions search --keyword harbor
+./target/release/rutter --root fixtures/sessions search --keyword harbor
 ```
 
 This prints three hits, followed by:
@@ -28,6 +28,17 @@ This prints three hits, followed by:
 Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
 Scope: 2 sessions.
 ```
+
+## Search an isolated session store
+
+A root has one folder for each working directory. Some agents keep their session files directly in one directory instead, as Pi's own `--session-dir` option writes them. Name such a directory with `--session-dir`:
+
+```sh
+rutter --session-dir ~/agent-sessions search --keyword 'compaction threshold'
+rutter --session-dir ~/agent-sessions show <SESSION_ID> --around <ENTRY_ID>
+```
+
+`--session-dir` works with both commands. It cannot be used with `--root` or with `--project`.
 
 ## Search scope
 
@@ -45,8 +56,8 @@ Search defaults to visible user and assistant text. Each whitespace-separated ke
 | `custom_message` | Extension message content   |
 
 ```sh
-./target/release/rutter --dir fixtures/sessions search --keyword beacon --include tool_result
-./target/release/rutter --dir fixtures/sessions search --keyword harbor --include all --exclude thinking
+./target/release/rutter --root fixtures/sessions search --keyword beacon --include tool_result
+./target/release/rutter --root fixtures/sessions search --keyword harbor --include all --exclude thinking
 ```
 
 `all` includes these six kinds. Each search counts matching blocks in conversation kinds outside its selection. It omits the `Not searched` line when all six kinds are searched.
@@ -86,7 +97,7 @@ Scope: 1 session; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; acti
 Use the complete session id and entry id from a search hit:
 
 ```sh
-./target/release/rutter --dir fixtures/sessions show bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 1 --after 1
+./target/release/rutter --root fixtures/sessions show bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 1 --after 1
 ```
 
 This shows the full lighthouse paragraph, with the adjacent tool-call and user entries. The `>` marker identifies the requested entry.

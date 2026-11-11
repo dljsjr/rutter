@@ -3,7 +3,13 @@ use assert_cmd::Command;
 fn search(keyword: &str) -> String {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
-        .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            keyword,
+        ])
         .assert()
         .success()
         .get_output()
@@ -182,7 +188,7 @@ fn unsearched_counts_normalize_block_text_with_nfkc_and_lowercase() {
     std::fs::write(folder.join("session.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"ＨＡＲＢＯＲ\"}}\n").unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
-        .arg("--dir")
+        .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "harbor"])
         .assert()
@@ -207,7 +213,7 @@ fn unsearched_blocks_do_not_change_rank_statistics() {
     let run = || {
         let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .env_remove("SANDPIPER_SESSION_ID")
-            .arg("--dir")
+            .arg("--root")
             .arg(root.path())
             .args(["search", "--keyword", "harbor"])
             .assert()
@@ -233,7 +239,7 @@ fn limit_keeps_two_hits_and_reports_the_total() {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -429,7 +435,7 @@ fn empty_root_reports_the_directory_and_exits_one() {
     let root = tempfile::tempdir().unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
-        .arg("--dir")
+        .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "garden"])
         .assert()
@@ -451,7 +457,7 @@ fn missing_duckdb_reports_path_and_exits_one() {
         .env_remove("SANDPIPER_SESSION_ID")
         .env("PATH", empty_path.path())
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -479,7 +485,7 @@ fn failing_duckdb_reports_its_stderr_and_exits_one() {
         .env_remove("SANDPIPER_SESSION_ID")
         .env("PATH", directory.path())
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -501,7 +507,7 @@ fn equal_hits_in_one_session_are_ordered_by_entry_id() {
     )).unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
-        .arg("--dir")
+        .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "same"])
         .assert()
@@ -536,14 +542,14 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
 #[test]
 fn search_filters_blocks_before_ranking() {
     use rutter::block::Kind;
-    let root = std::path::Path::new("fixtures/sessions");
+    let root = rutter::scope::Source::Root("fixtures/sessions".into());
     let terms = rutter::rank::terms("garden").unwrap();
     let scope = rutter::scope::Scope {
         target: rutter::scope::Target::All,
         active: None,
     };
     let output = rutter::search::search(
-        root,
+        &root,
         &terms,
         &[Kind::User],
         20,
@@ -562,7 +568,13 @@ fn search_with_options(options: &[&str]) -> String {
 fn search_keyword_with_options(keyword: &str, options: &[&str]) -> String {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
-        .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            keyword,
+        ])
         .args(options)
         .assert()
         .success()
@@ -672,7 +684,7 @@ fn invalid_selections_are_usage_errors_in_search() {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .env_remove("SANDPIPER_SESSION_ID")
             .args([
-                "--dir",
+                "--root",
                 "fixtures/sessions",
                 "search",
                 "--keyword",
@@ -717,7 +729,7 @@ fn active_session_is_excluded_by_default_and_reported() {
             "bbbbbbbb-0000-4000-8000-000000000002",
         )
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -742,7 +754,7 @@ fn include_active_searches_the_active_session_without_an_exclusion_clause() {
             "bbbbbbbb-0000-4000-8000-000000000002",
         )
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -767,7 +779,7 @@ fn naming_the_active_session_searches_it_without_an_exclusion_clause() {
             "aaaaaaaa-0000-4000-8000-000000000001",
         )
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -793,7 +805,7 @@ fn project_without_sessions_succeeds_without_duckdb_and_reports_zero_counts() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
         .env("PATH", empty_path.path())
-        .args(["--dir", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/no-sessions"])
+        .args(["--root", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/no-sessions"])
         .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; project /no-sessions.\n")).stderr(predicate::str::is_empty());
 }
 
@@ -803,7 +815,7 @@ fn missing_session_is_a_runtime_error_without_stdout() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -838,7 +850,7 @@ fn relative_project_uses_the_binary_working_directory() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID")
         .current_dir(&cwd)
-        .arg("--dir")
+        .arg("--root")
         .arg(root.path())
         .args([
             "search",
@@ -874,7 +886,7 @@ fn until_date_uses_the_system_zone_and_the_next_local_midnight() {
         .env_remove("SANDPIPER_SESSION_ID")
         .env("TZ", "America/Chicago")
         .args([
-            "--dir",
+            "--root",
             "fixtures/sessions",
             "search",
             "--keyword",
@@ -915,7 +927,7 @@ fn same_local_date_bounds_cover_exactly_that_day() {
     use predicates::prelude::*;
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env_remove("SANDPIPER_SESSION_ID").env("TZ", "America/Chicago")
-        .args(["--dir", "fixtures/sessions", "search", "--keyword", "garden", "--since", "2026-01-01", "--until", "2026-01-01"])
+        .args(["--root", "fixtures/sessions", "search", "--keyword", "garden", "--since", "2026-01-01", "--until", "2026-01-01"])
         .assert().success().stdout(predicate::str::contains("4 matches in user, assistant.\n").and(predicate::str::ends_with("Scope: 2 sessions; since 2026-01-01T06:00:00.000Z; until 2026-01-02T06:00:00.000Z.\n")));
 }
 
@@ -942,6 +954,6 @@ fn project_time_and_active_scope_clauses_are_reported_together() {
     let empty_path = tempfile::tempdir().unwrap();
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .env("SANDPIPER_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002").env("PATH", empty_path.path())
-        .args(["--dir", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/Users/me/proj-b", "--since", "2026-01-02T00:00:00Z", "--until", "2026-01-03T00:00:00Z"])
+        .args(["--root", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/Users/me/proj-b", "--since", "2026-01-02T00:00:00Z", "--until", "2026-01-03T00:00:00Z"])
         .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; project /Users/me/proj-b; since 2026-01-02T00:00:00.000Z; until 2026-01-03T00:00:00.000Z; active session excluded.\n"));
 }

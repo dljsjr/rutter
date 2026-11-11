@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 pub struct SessionFile {
     pub path: PathBuf,
     pub session_id: String,
-    pub project_dir: String,
+    pub project_dir: Option<String>,
 }
 
 fn read_dir_or_empty(path: &Path) -> io::Result<Vec<PathBuf>> {
@@ -20,41 +20,72 @@ fn read_dir_or_empty(path: &Path) -> io::Result<Vec<PathBuf>> {
         .collect()
 }
 
-pub fn discover(root: &Path) -> anyhow::Result<Vec<SessionFile>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Root(PathBuf),
+    SessionDir(PathBuf),
+}
+
+impl Source {
+    pub fn path(&self) -> &Path {
+        match self {
+            Source::Root(path) | Source::SessionDir(path) => path,
+        }
+    }
+}
+
+fn session_files(directory: &Path, project_dir: Option<&str>) -> anyhow::Result<Vec<SessionFile>> {
     let mut files = Vec::new();
-    for directory in read_dir_or_empty(root)? {
-        if !directory.is_dir() {
+    for path in read_dir_or_empty(directory)? {
+        if path
+            .extension()
+            .is_none_or(|extension| extension != "jsonl")
+            || !path.is_file()
+        {
             continue;
         }
-        let project_dir = directory
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        for path in read_dir_or_empty(&directory)? {
-            if path
-                .extension()
-                .is_none_or(|extension| extension != "jsonl")
-                || !path.is_file()
-            {
-                continue;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let session_id = stem
+            .split_once('_')
+            .map_or(stem.as_ref(), |(_, id)| id)
+            .to_owned();
+        files.push(SessionFile {
+            path,
+            session_id,
+            project_dir: project_dir.map(str::to_owned),
+        });
+    }
+    Ok(files)
+}
+
+pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    let mut files = match source {
+        Source::SessionDir(directory) => session_files(directory, None)?,
+        Source::Root(root) => {
+            let mut files = Vec::new();
+            for directory in read_dir_or_empty(root)? {
+                if !directory.is_dir() {
+                    continue;
+                }
+                let project_dir = directory
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                files.extend(session_files(&directory, Some(&project_dir))?);
             }
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let session_id = stem
-                .split_once('_')
-                .map_or(stem.as_ref(), |(_, id)| id)
-                .to_owned();
-            files.push(SessionFile {
-                path,
-                session_id,
-                project_dir: project_dir.clone(),
-            });
+            files
         }
-    }
-    if files.is_empty() {
-        anyhow::bail!("no session files under {}", root.display());
-    }
+    };
     files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+pub fn discover(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    let files = list(source)?;
+    if files.is_empty() {
+        anyhow::bail!("no session files under {}", source.path().display());
+    }
     Ok(files)
 }
 
@@ -110,7 +141,7 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
         Target::All => files,
         Target::Project(project) => files
             .into_iter()
-            .filter(|file| file.project_dir == project.dir_name)
+            .filter(|file| file.project_dir.as_deref() == Some(project.dir_name.as_str()))
             .collect(),
         Target::Session(id) => {
             let chosen: Vec<SessionFile> = files

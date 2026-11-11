@@ -1,10 +1,13 @@
 use rutter::block::{Kind, TextBlock};
-use rutter::scope::{SessionFile, discover};
+use rutter::scope::{SessionFile, Source, discover};
 use rutter::time::{self, TimeRange};
 use std::path::Path;
 
 fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
-    rutter::extract::text_blocks(&discover(root)?, &TimeRange::default())
+    rutter::extract::text_blocks(
+        &discover(&Source::Root(root.to_path_buf()))?,
+        &TimeRange::default(),
+    )
 }
 
 fn sorted(mut blocks: Vec<TextBlock>) -> Vec<TextBlock> {
@@ -570,8 +573,13 @@ fn since_keeps_entries_on_the_bound_and_after_it() {
         since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: None,
     };
-    let blocks =
-        sorted(rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap());
+    let blocks = sorted(
+        rutter::extract::text_blocks(
+            &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+            &range,
+        )
+        .unwrap(),
+    );
     let ids: Vec<_> = blocks.iter().map(|block| block.entry_id.as_str()).collect();
     assert_eq!(ids, ["after", "on", "on", "on"]);
 }
@@ -583,7 +591,11 @@ fn until_drops_entries_on_the_bound_and_after_it() {
         since: None,
         until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let blocks = rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap();
+    let blocks = rutter::extract::text_blocks(
+        &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+        &range,
+    )
+    .unwrap();
     let ids: Vec<_> = blocks.iter().map(|block| block.entry_id.as_str()).collect();
     assert_eq!(ids, ["before"]);
 }
@@ -595,7 +607,11 @@ fn both_bounds_keep_only_blocks_in_the_half_open_interval() {
         since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: Some(time::until("2026-01-01T09:00:03Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let blocks = rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap();
+    let blocks = rutter::extract::text_blocks(
+        &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+        &range,
+    )
+    .unwrap();
     assert_eq!(blocks.len(), 3);
     assert!(blocks.iter().all(|block| block.entry_id == "on"));
 }
@@ -609,9 +625,12 @@ fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
             until: Some(time::until(until, &jiff::tz::TimeZone::UTC).unwrap()),
         };
         assert!(
-            rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range)
-                .unwrap()
-                .is_empty()
+            rutter::extract::text_blocks(
+                &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+                &range
+            )
+            .unwrap()
+            .is_empty()
         );
     }
 }
@@ -634,7 +653,7 @@ fn quote_in_a_listed_path_does_not_alter_the_sql() {
     let file = SessionFile {
         path,
         session_id: "quoted-id".into(),
-        project_dir: "it's ') broken".into(),
+        project_dir: Some("it's ') broken".into()),
     };
     let blocks = rutter::extract::text_blocks(&[file], &TimeRange::default()).unwrap();
     assert_eq!(blocks.len(), 1);

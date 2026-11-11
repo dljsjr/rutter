@@ -6,6 +6,21 @@ use rutter::cli::{Cli, Command};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if matches!(
+        &cli.command,
+        Command::Search {
+            project: Some(_),
+            ..
+        }
+    ) && cli.session_dir.is_some()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
+        );
+        return ExitCode::from(2);
+    }
+    let source = rutter::cli::source(cli.root, cli.session_dir);
     let result = match cli.command {
         Command::Search {
             keyword,
@@ -59,7 +74,7 @@ fn main() -> ExitCode {
                         std::env::var("SANDPIPER_SESSION_ID").ok(),
                         &cwd,
                     );
-                    rutter::search::search(&cli.dir, &keyword, &searched, limit, &scope, &range)
+                    rutter::search::search(&source, &keyword, &searched, limit, &scope, &range)
                 })
         }
         Command::Show {
@@ -67,7 +82,7 @@ fn main() -> ExitCode {
             around,
             before,
             after,
-        } => rutter::show::show(&cli.dir, &session_id, &around, before, after),
+        } => rutter::show::show(&source, &session_id, &around, before, after),
     }
     .and_then(|output| {
         std::io::stdout()
