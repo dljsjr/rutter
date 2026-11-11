@@ -4,21 +4,32 @@ use memchr::memmem::Finder;
 
 use crate::normalize::normalize;
 
-pub fn terms(keyword: &str) -> Vec<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Terms(Vec<String>);
+
+impl Terms {
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
+pub fn terms(keyword: &str) -> Result<Terms, &'static str> {
     let normalized = normalize(keyword);
     let mut seen = HashSet::new();
-    normalized
+    let terms: Vec<_> = normalized
         .split_whitespace()
         .filter(|term| seen.insert(*term))
         .map(str::to_owned)
-        .collect()
+        .collect();
+    if terms.is_empty() {
+        Err("keyword must contain a term")
+    } else {
+        Ok(Terms(terms))
+    }
 }
 
-pub fn count_matches(terms: &[String], normalized: &[String]) -> usize {
-    if terms.is_empty() {
-        return 0;
-    }
-    let finders: Vec<_> = terms.iter().map(Finder::new).collect();
+pub fn count_matches(terms: &Terms, normalized: &[&str]) -> usize {
+    let finders: Vec<_> = terms.as_slice().iter().map(Finder::new).collect();
     normalized
         .iter()
         .filter(|text| {
@@ -34,15 +45,12 @@ pub struct Match {
     pub score: f64,
 }
 
-pub fn rank(terms: &[String], normalized: &[String]) -> Vec<Match> {
-    if terms.is_empty() || normalized.is_empty() {
-        return Vec::new();
-    }
+pub fn rank(terms: &Terms, normalized: &[&str]) -> Vec<Match> {
     let n = normalized.len() as f64;
     let avgdl = normalized.iter().map(|text| text.len() as f64).sum::<f64>() / n;
     let mut scores = vec![0.0; normalized.len()];
     let mut matched = vec![0usize; normalized.len()];
-    for term in terms {
+    for term in terms.as_slice() {
         let finder = Finder::new(term);
         let counts: Vec<_> = normalized
             .iter()
@@ -59,11 +67,7 @@ pub fn rank(terms: &[String], normalized: &[String]) -> Vec<Match> {
             if count > 0 {
                 *matches += 1;
                 let tf = count as f64;
-                let length_ratio = if avgdl == 0.0 {
-                    0.0
-                } else {
-                    text.len() as f64 / avgdl
-                };
+                let length_ratio = text.len() as f64 / avgdl;
                 *score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length_ratio));
             }
         }
@@ -72,7 +76,7 @@ pub fn rank(terms: &[String], normalized: &[String]) -> Vec<Match> {
         .into_iter()
         .zip(matched)
         .enumerate()
-        .filter(|(_, (_, count))| *count == terms.len())
+        .filter(|(_, (_, count))| *count == terms.as_slice().len())
         .map(|(index, (score, _))| Match { index, score })
         .collect()
 }

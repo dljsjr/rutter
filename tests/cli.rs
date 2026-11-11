@@ -208,12 +208,31 @@ fn search_requires_keyword() {
 
 #[test]
 fn search_rejects_empty_and_whitespace_keywords() {
-    for keyword in ["", "  \t  "] {
+    for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
             .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
             .assert()
-            .code(2);
+            .code(2)
+            .stderr(predicate::str::contains("keyword must contain a term"));
     }
+}
+
+#[test]
+fn search_parses_keyword_into_normalized_deduplicated_terms() {
+    use clap::Parser;
+    let cli = rutter::cli::Cli::try_parse_from([
+        "rutter",
+        "--dir",
+        "fixtures/sessions",
+        "search",
+        "--keyword",
+        " ＦＯＯ\tÉCOLE foo école ",
+    ])
+    .unwrap();
+    let rutter::cli::Command::Search { keyword, .. } = cli.command else {
+        panic!("expected search command");
+    };
+    assert_eq!(keyword.as_slice(), ["foo", "école"]);
 }
 
 #[test]

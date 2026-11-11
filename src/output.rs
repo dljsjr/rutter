@@ -69,9 +69,8 @@ pub fn render(
             hit.snippet
         );
     }
-    let kinds = Kind::ALL
-        .into_iter()
-        .filter(|kind| searched.contains(kind))
+    let kinds = searched
+        .iter()
         .map(|kind| kind.to_string())
         .collect::<Vec<_>>()
         .join(", ");
@@ -90,13 +89,8 @@ pub fn render(
         let _ = writeln!(output, "{} matches in {kinds}.", total);
     }
     if !not_searched.is_empty() {
-        let entries = Kind::ALL
-            .into_iter()
-            .flat_map(|kind| {
-                not_searched
-                    .iter()
-                    .filter(move |(entry_kind, _)| *entry_kind == kind)
-            })
+        let entries = not_searched
+            .iter()
             .map(|(kind, count)| format!("{kind} {count}"))
             .collect::<Vec<_>>()
             .join(", ");

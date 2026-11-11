@@ -176,7 +176,7 @@ fn match_inside_expanded_lowercase_maps_to_original_character() {
 }
 
 #[test]
-fn summary_names_searched_kinds_in_canonical_order_in_every_form() {
+fn summary_names_searched_kinds_in_every_form() {
     use rutter::{
         block::{Kind, TextBlock},
         output::{Hit, render},
@@ -193,7 +193,7 @@ fn summary_names_searched_kinds_in_canonical_order_in_every_form() {
         score: 1.0,
         snippet: "x".into(),
     }];
-    let searched = [Kind::Thinking, Kind::User];
+    let searched = [Kind::User, Kind::Thinking];
     assert_eq!(
         render(&[], 0, &searched, &[]),
         "No matches in user, thinking.
@@ -251,14 +251,14 @@ Not searched: thinking 1.
 }
 
 #[test]
-fn unsearched_kinds_are_in_canonical_order() {
+fn multiple_unsearched_kinds_and_counts_are_printed() {
     use rutter::{block::Kind, output::render};
     assert_eq!(
         render(
             &[],
             0,
             &[Kind::User],
-            &[(Kind::ToolResult, 2), (Kind::Thinking, 1)]
+            &[(Kind::Thinking, 1), (Kind::ToolResult, 2)]
         ),
         "No matches in user.
 Not searched: thinking 1, tool_result 2.

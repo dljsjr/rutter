@@ -52,7 +52,11 @@ When sub-agents implement a sprint:
 
 ## Rust Code
 
-The product is the `rutter` crate. Check it with all three commands before every commit. Each must pass with no warnings.
+The product is the `rutter` crate.
+
+Use real producer contracts to establish invariants. Check external inputs once at the boundary. Do not add downstream guards for impossible states fabricated by tests.
+
+Check the crate with all three commands before every commit. Each must pass with no warnings.
 
 ```sh
 cargo fmt --check

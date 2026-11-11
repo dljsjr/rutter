@@ -3,33 +3,37 @@ use rutter::rank::{rank, terms};
 #[test]
 fn terms_split_whitespace_and_collapse_repeats_in_order() {
     assert_eq!(
-        terms(" beta\talpha\nbeta  gamma "),
+        terms(" beta\talpha\nbeta  gamma ").unwrap().as_slice(),
         ["beta", "alpha", "gamma"]
     );
 }
 
 #[test]
 fn terms_normalize_and_collapse_equivalent_terms() {
-    assert_eq!(terms("ÉCOLE école ＦＯＯ"), ["école", "foo"]);
+    assert_eq!(
+        terms("ÉCOLE école ＦＯＯ").unwrap().as_slice(),
+        ["école", "foo"]
+    );
 }
 
 #[test]
-fn terms_return_empty_for_empty_or_whitespace_keyword() {
-    assert!(terms("").is_empty());
-    assert!(terms(" \t\n").is_empty());
+fn terms_reject_empty_or_whitespace_keywords() {
+    for keyword in ["", " \t\n", "\u{2003}", "\u{3000}"] {
+        assert_eq!(terms(keyword).unwrap_err(), "keyword must contain a term");
+    }
 }
 
 #[test]
 fn rank_matches_every_term_as_substrings_in_index_order() {
-    let blocks = ["alpha alone", "alphabet soup beta", "beta", "beta alpha"].map(String::from);
-    let matches = rank(&terms("alpha beta"), &blocks);
+    let blocks = ["alpha alone", "alphabet soup beta", "beta", "beta alpha"];
+    let matches = rank(&terms("alpha beta").unwrap(), &blocks);
     assert_eq!(matches.iter().map(|m| m.index).collect::<Vec<_>>(), [1, 3]);
 }
 
 #[test]
 fn rank_scores_non_overlapping_occurrences_with_corpus_lengths() {
-    let blocks = ["aaaa", "a", "zzzzzz"].map(String::from);
-    let hits = rank(&terms("aa"), &blocks);
+    let blocks = ["aaaa", "a", "zzzzzz"];
+    let hits = rank(&terms("aa").unwrap(), &blocks);
     let n = 3.0_f64;
     let df = 1.0;
     let tf = 2.0;
@@ -45,8 +49,8 @@ fn rank_scores_non_overlapping_occurrences_with_corpus_lengths() {
 
 #[test]
 fn rank_sums_two_term_scores_using_all_blocks_for_document_frequency() {
-    let blocks = ["cat cat dog", "cat", "dog dog", "neither"].map(String::from);
-    let hits = rank(&terms("cat dog"), &blocks);
+    let blocks = ["cat cat dog", "cat", "dog dog", "neither"];
+    let hits = rank(&terms("cat dog").unwrap(), &blocks);
     let n = 4.0_f64;
     let cat_df = 2.0;
     let dog_df = 2.0;
@@ -66,16 +70,15 @@ fn rank_sums_two_term_scores_using_all_blocks_for_document_frequency() {
 }
 
 #[test]
-fn rank_returns_empty_for_no_blocks_no_matches_or_no_terms() {
-    assert!(rank(&terms("cat"), &[]).is_empty());
-    assert!(rank(&terms("cat"), &["dog".into()]).is_empty());
-    assert!(rank(&[], &["cat".into()]).is_empty());
+fn rank_returns_empty_for_no_blocks_or_no_matches() {
+    assert!(rank(&terms("cat").unwrap(), &[]).is_empty());
+    assert!(rank(&terms("cat").unwrap(), &["dog"]).is_empty());
 }
 
 #[test]
 fn count_block_with_every_term() {
     assert_eq!(
-        rutter::rank::count_matches(&terms("alpha beta"), &["alpha beta".into()]),
+        rutter::rank::count_matches(&terms("alpha beta").unwrap(), &["alpha beta"]),
         1
     );
 }
@@ -83,7 +86,7 @@ fn count_block_with_every_term() {
 #[test]
 fn count_rejects_block_with_only_some_terms() {
     assert_eq!(
-        rutter::rank::count_matches(&terms("alpha beta"), &["alpha".into()]),
+        rutter::rank::count_matches(&terms("alpha beta").unwrap(), &["alpha"]),
         0
     );
 }
@@ -91,7 +94,7 @@ fn count_rejects_block_with_only_some_terms() {
 #[test]
 fn count_term_inside_longer_word() {
     assert_eq!(
-        rutter::rank::count_matches(&terms("cat"), &["scatter".into()]),
+        rutter::rank::count_matches(&terms("cat").unwrap(), &["scatter"]),
         1
     );
 }
@@ -99,17 +102,12 @@ fn count_term_inside_longer_word() {
 #[test]
 fn count_several_matching_blocks() {
     assert_eq!(
-        rutter::rank::count_matches(&terms("cat"), &["cat".into(), "dog".into(), "cats".into()]),
+        rutter::rank::count_matches(&terms("cat").unwrap(), &["cat", "dog", "cats"]),
         2
     );
 }
 
 #[test]
 fn count_no_blocks_is_zero() {
-    assert_eq!(rutter::rank::count_matches(&terms("cat"), &[]), 0);
-}
-
-#[test]
-fn count_no_terms_is_zero() {
-    assert_eq!(rutter::rank::count_matches(&[], &["cat".into()]), 0);
+    assert_eq!(rutter::rank::count_matches(&terms("cat").unwrap(), &[]), 0);
 }

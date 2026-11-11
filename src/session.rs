@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,14 +9,11 @@ use crate::duckdb;
 #[derive(Deserialize)]
 struct Row {
     id: String,
-    timestamp: Option<String>,
+    timestamp: String,
     blocks: Option<Vec<Block>>,
-    cycle: bool,
-    path: Vec<String>,
     children: Vec<String>,
     forked: bool,
     included: bool,
-    direction: i8,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +79,7 @@ pub fn context(
                         WHEN type = 'message' THEN message.role END AS role,
                    CASE WHEN type = 'custom_message' THEN content ELSE message.content END AS content
             FROM read_json('{path}', columns = {{type:'VARCHAR', id:'VARCHAR', parentId:'VARCHAR', timestamp:'VARCHAR', content:'JSON', message:'STRUCT(role VARCHAR, content JSON)'}},  format='newline_delimited', ignore_errors=true, maximum_object_size=67108864)
-            WHERE id IS NOT NULL AND type <> 'session'
+            WHERE type <> 'session'
         ), pieces AS (
             SELECT source.id, j.id AS ordinal,
                    CASE WHEN role = 'assistant' AND j.value->>'type' = 'thinking' THEN 'thinking'
@@ -106,43 +102,25 @@ pub fn context(
             SELECT source.id, source.parentId, timestamp, blocks, coalesce(children, []) AS children
             FROM source LEFT JOIN grouped USING (id) LEFT JOIN child_ids ON source.id = child_ids.parentId
         ), walk AS (
-            SELECT e.*, 0::BIGINT AS depth, 0::UBIGINT AS collected, [id] AS path, false AS cycle,
+            SELECT e.*, 0::BIGINT AS depth, 0::UBIGINT AS collected,
                    direction, requested
             FROM entries e, (VALUES (-1, {before}::UBIGINT), (1, {after}::UBIGINT)) limits(direction, requested)
             WHERE id = '{anchor}'
             UNION ALL
             SELECT e.*, w.depth + 1, w.collected + CASE WHEN e.blocks IS NULL THEN 0 ELSE 1 END,
-                   list_append(w.path, e.id), list_contains(w.path, e.id), w.direction, w.requested
+                   w.direction, w.requested
             FROM walk w JOIN entries e ON (w.direction = -1 AND e.id = w.parentId)
                                       OR (w.direction = 1 AND len(w.children) = 1 AND e.parentId = w.id)
-            WHERE w.collected < w.requested AND NOT w.cycle
+            WHERE w.collected < w.requested
         )
         SELECT *, direction = 1 AND collected < requested AND len(children) > 1 AS forked,
                   (depth = 0 AND direction = -1) OR (depth > 0 AND blocks IS NOT NULL) AS included
-        FROM walk WHERE included OR cycle OR forked
+        FROM walk WHERE included OR forked
         ORDER BY direction, depth * direction
     "#
     ))?;
     if rows.is_empty() {
         anyhow::bail!("entry {anchor_id} not found in session {session_id}");
-    }
-    if let Some(row) = rows.iter().find(|row| row.cycle) {
-        anyhow::bail!("cycle in session {session_id}: {}", row.path.join(" -> "));
-    }
-    let ancestors: HashSet<_> = rows
-        .iter()
-        .filter(|row| row.direction == -1)
-        .flat_map(|row| row.path.iter().skip(1))
-        .collect();
-    if let Some(row) = rows
-        .iter()
-        .filter(|row| row.direction == 1)
-        .find(|row| row.path.iter().skip(1).any(|id| ancestors.contains(id)))
-    {
-        anyhow::bail!(
-            "cycle in session {session_id}: overlapping context paths at {}",
-            row.path.join(" -> ")
-        );
     }
     let fork = rows.iter().find(|row| row.forked).map(|row| Fork {
         entry_id: row.id.clone(),
@@ -154,7 +132,7 @@ pub fn context(
         .map(|row| {
             Ok(ContextEntry {
                 id: row.id,
-                timestamp: row.timestamp.unwrap_or_default(),
+                timestamp: row.timestamp,
                 blocks: row
                     .blocks
                     .unwrap_or_default()

@@ -24,8 +24,8 @@ enum Role {
 #[derive(Deserialize)]
 struct Row {
     filename: String,
-    id: Option<String>,
-    timestamp: Option<String>,
+    id: String,
+    timestamp: String,
     role: Role,
     text: String,
 }
@@ -108,8 +108,8 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
                 .to_owned();
             TextBlock {
                 session_id,
-                entry_id: row.id.unwrap_or_default(),
-                timestamp: row.timestamp.unwrap_or_default(),
+                entry_id: row.id,
+                timestamp: row.timestamp,
                 kind: match row.role {
                     Role::User => Kind::User,
                     Role::Assistant => Kind::Assistant,

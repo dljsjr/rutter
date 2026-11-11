@@ -397,9 +397,9 @@ fn non_assistant_messages_only_extract_text_elements() {
     std::fs::write(
         dir.join("session.jsonl"),
         concat!(
-            r#"{"type":"message","id":"u","message":{"role":"user","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"user text"}]}}"#, "\n",
-            r#"{"type":"message","id":"r","message":{"role":"toolResult","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"result text"}]}}"#, "\n",
-            r#"{"type":"custom_message","id":"c","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"custom text"}]}"#, "\n"
+            r#"{"type":"message","id":"u","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"user text"}]}}"#, "\n",
+            r#"{"type":"message","id":"r","timestamp":"2026-01-01T09:00:01.000Z","message":{"role":"toolResult","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"result text"}]}}"#, "\n",
+            r#"{"type":"custom_message","id":"c","timestamp":"2026-01-01T09:00:02.000Z","content":[{"type":"thinking","thinking":"secret"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"custom text"}]}"#, "\n"
         ),
     ).unwrap();
     let blocks = text_blocks(root.path()).unwrap();
@@ -426,9 +426,9 @@ fn system_messages_with_string_or_list_content_produce_no_blocks() {
     std::fs::write(
         dir.join("session.jsonl"),
         concat!(
-            r#"{"type":"message","id":"s1","message":{"role":"system","content":"system string"}}"#, "\n",
-            r#"{"type":"message","id":"s2","message":{"role":"system","content":[{"type":"text","text":"system list"}]}}"#, "\n",
-            r#"{"type":"message","id":"u","message":{"role":"user","content":"user text"}}"#, "\n"
+            r#"{"type":"message","id":"s1","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"system","content":"system string"}}"#, "\n",
+            r#"{"type":"message","id":"s2","timestamp":"2026-01-01T09:00:01.000Z","message":{"role":"system","content":[{"type":"text","text":"system list"}]}}"#, "\n",
+            r#"{"type":"message","id":"u","timestamp":"2026-01-01T09:00:02.000Z","message":{"role":"user","content":"user text"}}"#, "\n"
         ),
     ).unwrap();
     let blocks = text_blocks(root.path()).unwrap();
@@ -439,25 +439,36 @@ fn system_messages_with_string_or_list_content_produce_no_blocks() {
 }
 
 #[test]
-fn missing_entry_id_or_timestamp_becomes_an_empty_string() {
+fn missing_entry_id_is_rejected_at_the_decoding_boundary() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("project");
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(
         dir.join("session.jsonl"),
-        concat!(
-            "{\"type\":\"message\",\"timestamp\":\"time\",\"message\":{\"role\":\"user\",\"content\":\"no id\"}}\n",
-            "{\"type\":\"message\",\"id\":\"entry\",\"message\":{\"role\":\"assistant\",\"content\":\"no time\"}}\n"
-        ),
+        r#"{"type":"message","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"no id"}}"#,
     ).unwrap();
-    let blocks = text_blocks(root.path()).unwrap();
-    assert_eq!(blocks.len(), 2);
-    assert!(blocks.iter().any(|block| block.text == "no id"
-        && block.entry_id.is_empty()
-        && block.timestamp == "time"));
-    assert!(blocks.iter().any(|block| block.text == "no time"
-        && block.entry_id == "entry"
-        && block.timestamp.is_empty()));
+    let error = text_blocks(root.path()).unwrap_err();
+    assert!(
+        error.downcast_ref::<serde_json::Error>().is_some(),
+        "{error}"
+    );
+}
+
+#[test]
+fn missing_timestamp_is_rejected_at_the_decoding_boundary() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(
+        dir.join("session.jsonl"),
+        r#"{"type":"message","id":"entry","message":{"role":"assistant","content":"no time"}}"#,
+    )
+    .unwrap();
+    let error = text_blocks(root.path()).unwrap_err();
+    assert!(
+        error.downcast_ref::<serde_json::Error>().is_some(),
+        "{error}"
+    );
 }
 
 #[test]

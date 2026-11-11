@@ -245,31 +245,3 @@ fn text_longer_than_a_search_snippet_is_rendered_in_full() {
         )
     );
 }
-
-#[test]
-fn missing_timestamps_leave_empty_fields_for_anchor_and_other_entries() {
-    let window = ContextWindow {
-        session_id: "s".into(),
-        anchor_id: "anchor".into(),
-        entries: vec![
-            ContextEntry {
-                id: "before".into(),
-                timestamp: String::new(),
-                blocks: vec![ContextBlock {
-                    kind: Kind::User,
-                    text: "Before.".into(),
-                }],
-            },
-            ContextEntry {
-                id: "anchor".into(),
-                timestamp: String::new(),
-                blocks: vec![],
-            },
-        ],
-        fork: None,
-    };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n    entry before\n    user\n    Before.\n\n>   entry anchor\n    [No conversation text.]\n\n"
-    );
-}

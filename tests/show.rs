@@ -51,9 +51,9 @@ fn search_coordinates_show_complete_multiline_text_with_a_zero_window_without_ch
     let long_line = "long text 🦊 ".repeat(80);
     let text = format!("  École\r\n\r\n{long_line}\nlighthouse  \n");
     let root = session(&[
-        json!({"type":"message","id":"before","message":{"role":"user","content":"before"}}),
+        json!({"type":"message","id":"before","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"before"}}),
         json!({"type":"message","id":"anchor","parentId":"before","timestamp":"time","message":{"role":"assistant","content":text}}),
-        json!({"type":"message","id":"after","parentId":"anchor","message":{"role":"user","content":"after"}}),
+        json!({"type":"message","id":"after","parentId":"anchor","timestamp":"2026-01-01T09:00:02.000Z","message":{"role":"user","content":"after"}}),
     ]);
     let file = root.path().join("project/time_session.jsonl");
     let original = std::fs::read(&file).unwrap();
@@ -171,12 +171,12 @@ fn custom_window_skips_metadata_but_keeps_an_empty_anchor() {
 #[test]
 fn forward_window_reports_sorted_immediate_fork_ids_only_if_more_context_is_needed() {
     let root = session(&[
-        json!({"type":"message","id":"anchor","message":{"role":"user","content":"anchor"}}),
-        json!({"type":"message","id":"next","parentId":"anchor","message":{"role":"assistant","content":"next"}}),
-        json!({"type":"label","id":"fork","parentId":"next"}),
-        json!({"type":"message","id":"z","parentId":"fork","message":{"role":"user","content":"never choose this branch"}}),
-        json!({"type":"label","id":"a","parentId":"fork"}),
-        json!({"type":"message","id":"deep","parentId":"a","message":{"role":"user","content":"never choose this descendant"}}),
+        json!({"type":"message","id":"anchor","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"anchor"}}),
+        json!({"type":"message","id":"next","parentId":"anchor","timestamp":"2026-01-01T09:00:01.000Z","message":{"role":"assistant","content":"next"}}),
+        json!({"type":"label","id":"fork","parentId":"next","timestamp":"2026-01-01T09:00:02.000Z"}),
+        json!({"type":"message","id":"z","parentId":"fork","timestamp":"2026-01-01T09:00:03.000Z","message":{"role":"user","content":"never choose this branch"}}),
+        json!({"type":"label","id":"a","parentId":"fork","timestamp":"2026-01-01T09:00:04.000Z"}),
+        json!({"type":"message","id":"deep","parentId":"a","timestamp":"2026-01-01T09:00:05.000Z","message":{"role":"user","content":"never choose this descendant"}}),
     ]);
     let anchor_only = show_text(root.path(), "anchor", &["--before", "0", "--after", "0"]);
     assert_eq!(entry_ids(&anchor_only), ["anchor"]);
@@ -193,7 +193,7 @@ fn forward_window_reports_sorted_immediate_fork_ids_only_if_more_context_is_need
 #[test]
 fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
     let root = session(&[
-        json!({"type":"message","id":"anchor","message":{"role":"user","content":"anchor"}}),
+        json!({"type":"message","id":"anchor","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"anchor"}}),
     ]);
     for (session_id, anchor_id) in [("missing-session", "anchor"), ("session", "missing-anchor")] {
         let error = show(root.path(), session_id, anchor_id, 0, 0)
@@ -211,32 +211,6 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
             .code(1)
             .stdout("")
             .stderr(format!("{error}\n"));
-    }
-}
-
-#[test]
-fn cycles_fail_without_partial_output_but_do_not_fail_completed_windows() {
-    use predicates::prelude::*;
-
-    let root = session(&[
-        json!({"type":"message","id":"anchor","parentId":"neighbor","message":{"role":"user","content":"anchor"}}),
-        json!({"type":"message","id":"neighbor","parentId":"anchor","message":{"role":"assistant","content":"neighbor"}}),
-    ]);
-    let completed = show_text(root.path(), "anchor", &["--before", "0", "--after", "1"]);
-    assert_eq!(entry_ids(&completed), ["anchor", "neighbor"]);
-    for (before, after) in [("1", "1"), ("0", "2")] {
-        command(root.path())
-            .args([
-                "show", "session", "--around", "anchor", "--before", before, "--after", after,
-            ])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(
-                predicate::str::contains("cycle")
-                    .and(predicate::str::contains("anchor"))
-                    .and(predicate::str::contains("neighbor")),
-            );
     }
 }
 

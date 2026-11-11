@@ -68,7 +68,7 @@ The window follows parent links and skips metadata without spending the count. A
 
 ## Current limits
 
-Search supports keywords only. Both commands produce plain text. rutter reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Search does not yet exclude the active session or filter by project or time.
+Search supports keywords only. Both commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Search does not yet exclude the active session or filter by project or time.
 
 Regex search, opt-in kinds, custom-type and tool-name filters, session listings and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 

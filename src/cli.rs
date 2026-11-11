@@ -22,7 +22,7 @@ pub enum Command {
     },
     Search {
         #[arg(long, value_parser = parse_keyword)]
-        keyword: String,
+        keyword: crate::rank::Terms,
         #[arg(long, value_delimiter = ',')]
         include: Vec<String>,
         #[arg(long, value_delimiter = ',')]
@@ -54,12 +54,8 @@ fn parse_limit(value: &str) -> Result<usize, &'static str> {
     }
 }
 
-fn parse_keyword(value: &str) -> Result<String, &'static str> {
-    if crate::rank::terms(value).is_empty() {
-        Err("keyword must contain a term")
-    } else {
-        Ok(value.to_owned())
-    }
+fn parse_keyword(value: &str) -> Result<crate::rank::Terms, &'static str> {
+    crate::rank::terms(value)
 }
 
 pub fn searched_kinds(

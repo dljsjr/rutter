@@ -527,7 +527,8 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
 fn search_filters_blocks_before_ranking() {
     use rutter::block::Kind;
     let root = std::path::Path::new("fixtures/sessions");
-    let output = rutter::search::search(root, "garden", &[Kind::User], 20).unwrap();
+    let terms = rutter::rank::terms("garden").unwrap();
+    let output = rutter::search::search(root, &terms, &[Kind::User], 20).unwrap();
     assert!(output.contains("  user  "));
     assert!(!output.contains("  assistant  "));
 }
