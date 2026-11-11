@@ -1,6 +1,11 @@
 use rutter::block::{Kind, TextBlock};
-use rutter::extract::text_blocks;
+use rutter::scope::{SessionFile, discover};
+use rutter::time::{self, TimeRange};
 use std::path::Path;
+
+fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
+    rutter::extract::text_blocks(&discover(root)?, &TimeRange::default())
+}
 
 fn sorted(mut blocks: Vec<TextBlock>) -> Vec<TextBlock> {
     blocks.sort_by(|a, b| {
@@ -544,4 +549,94 @@ fn extracts_string_form_content() {
             && b.kind == Kind::User
             && b.text == "Shared garden bridge.")
     );
+}
+
+fn timed_session() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("session.jsonl"), concat!(
+        r#"{"type":"message","id":"before","timestamp":"2026-01-01T09:00:01.000Z","message":{"role":"user","content":"one"}}"#, "\n",
+        r#"{"type":"message","id":"on","timestamp":"2026-01-01T09:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"two"},{"type":"thinking","thinking":"thought"},{"type":"toolCall","name":"read"}]}}"#, "\n",
+        r#"{"type":"custom_message","id":"after","timestamp":"2026-01-01T09:00:03.000Z","content":"three"}"#, "\n",
+    )).unwrap();
+    root
+}
+
+#[test]
+fn since_keeps_entries_on_the_bound_and_after_it() {
+    let root = timed_session();
+    let range = TimeRange {
+        since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: None,
+    };
+    let blocks =
+        sorted(rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap());
+    let ids: Vec<_> = blocks.iter().map(|block| block.entry_id.as_str()).collect();
+    assert_eq!(ids, ["after", "on", "on", "on"]);
+}
+
+#[test]
+fn until_drops_entries_on_the_bound_and_after_it() {
+    let root = timed_session();
+    let range = TimeRange {
+        since: None,
+        until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    let blocks = rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap();
+    let ids: Vec<_> = blocks.iter().map(|block| block.entry_id.as_str()).collect();
+    assert_eq!(ids, ["before"]);
+}
+
+#[test]
+fn both_bounds_keep_only_blocks_in_the_half_open_interval() {
+    let root = timed_session();
+    let range = TimeRange {
+        since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: Some(time::until("2026-01-01T09:00:03Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    let blocks = rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range).unwrap();
+    assert_eq!(blocks.len(), 3);
+    assert!(blocks.iter().all(|block| block.entry_id == "on"));
+}
+
+#[test]
+fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
+    let root = timed_session();
+    for until in ["2026-01-01T09:00:01Z", "2026-01-01T09:00:02Z"] {
+        let range = TimeRange {
+            since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+            until: Some(time::until(until, &jiff::tz::TimeZone::UTC).unwrap()),
+        };
+        assert!(
+            rutter::extract::text_blocks(&discover(root.path()).unwrap(), &range)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn empty_file_list_gives_no_blocks_without_running_duckdb() {
+    assert_eq!(
+        rutter::extract::text_blocks(&[], &TimeRange::default()).unwrap(),
+        vec![]
+    );
+}
+
+#[test]
+fn quote_in_a_listed_path_does_not_alter_the_sql() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("it's ') broken");
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("stamp_quoted-id.jsonl");
+    std::fs::write(&path, r#"{"type":"message","id":"x","timestamp":"t","message":{"role":"user","content":"hello"}}"#).unwrap();
+    let file = SessionFile {
+        path,
+        session_id: "quoted-id".into(),
+        project_dir: "it's ') broken".into(),
+    };
+    let blocks = rutter::extract::text_blocks(&[file], &TimeRange::default()).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].session_id, "quoted-id");
 }

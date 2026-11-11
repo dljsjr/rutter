@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use serde::de::DeserializeOwned;
 
@@ -8,9 +9,12 @@ pub fn query_with<T: DeserializeOwned>(
     select: &str,
 ) -> anyhow::Result<Vec<T>> {
     let sql = format!("SET preserve_insertion_order = false; {select};");
-    let output = Command::new(program)
-        .args(["-no-agent", "-no-init", "-jsonlines", "-c", &sql])
-        .output()
+    let mut child = Command::new(program)
+        .args(["-no-agent", "-no-init", "-jsonlines"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 anyhow::anyhow!("duckdb command not found on PATH: {error}")
@@ -18,6 +22,15 @@ pub fn query_with<T: DeserializeOwned>(
                 error.into()
             }
         })?;
+    let stdin = child.stdin.take();
+    let output = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            if let Some(mut stdin) = stdin {
+                let _ = stdin.write_all(sql.as_bytes());
+            }
+        });
+        child.wait_with_output()
+    })?;
     if !output.status.success() {
         anyhow::bail!("duckdb failed: {}", String::from_utf8_lossy(&output.stderr));
     }

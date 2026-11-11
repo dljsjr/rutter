@@ -404,3 +404,136 @@ fn invalid_kind_selections_exit_with_usage_error() {
             .stderr(predicate::str::is_empty().not());
     }
 }
+
+#[test]
+fn scope_defaults_to_all_sessions_without_an_active_id() {
+    use std::path::Path;
+    assert_eq!(
+        rutter::cli::scope(None, None, false, None, Path::new("/work")),
+        rutter::scope::Scope {
+            target: rutter::scope::Target::All,
+            active: None
+        }
+    );
+}
+
+#[test]
+fn scope_keeps_only_nonempty_active_ids_unless_included() {
+    use std::path::Path;
+    for (active, include, expected) in [
+        (None, false, None),
+        (Some(""), false, None),
+        (Some("active"), false, Some("active")),
+        (Some("active"), true, None),
+        (Some(" "), false, Some(" ")),
+    ] {
+        let scope = rutter::cli::scope(
+            None,
+            None,
+            include,
+            active.map(str::to_owned),
+            Path::new("/work"),
+        );
+        assert_eq!(scope.active.as_deref(), expected);
+    }
+}
+
+#[test]
+fn scope_resolves_projects_and_preserves_session_ids() {
+    use rutter::scope::{Project, Target};
+    use std::path::Path;
+    let cwd = Path::new("/work");
+    assert_eq!(
+        rutter::cli::scope(Some(Path::new("./project")), None, false, None, cwd).target,
+        Target::Project(Project::resolve(Path::new("project"), cwd))
+    );
+    assert_eq!(
+        rutter::cli::scope(None, Some(" id ".into()), false, None, cwd).target,
+        Target::Session(" id ".into())
+    );
+}
+
+#[test]
+fn project_and_session_options_conflict() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+            "--project",
+            "/Users/me/proj-b",
+            "--session",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+        ])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("cannot be used with"));
+}
+
+#[test]
+fn search_rejects_blank_session_and_empty_project_values() {
+    for (option, value) in [
+        ("--session", ""),
+        ("--session", " \t\n"),
+        ("--session", "\u{2003}"),
+        ("--project", ""),
+    ] {
+        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .args([
+                "--dir",
+                "fixtures/sessions",
+                "search",
+                "--keyword",
+                "harbor",
+                option,
+                value,
+            ])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("error:"));
+    }
+}
+
+#[test]
+fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
+    for option in ["--since", "--until"] {
+        for value in ["", "7d", "2026-01-01T09:00:00", "2026-02-30"] {
+            Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+                .env("TZ", "America/Chicago")
+                .args([
+                    "--dir",
+                    "fixtures/sessions",
+                    "search",
+                    "--keyword",
+                    "harbor",
+                    option,
+                    value,
+                ])
+                .assert()
+                .code(2)
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::eq(format!(
+                    "invalid {option} value '{value}'; use YYYY-MM-DD or an RFC 3339 timestamp\n"
+                )));
+        }
+    }
+}
+
+#[test]
+fn search_help_names_scope_options_and_their_values() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["search", "--help"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("--project <PATH>")
+                .and(predicate::str::contains("--session <SESSION_ID>"))
+                .and(predicate::str::contains("--since <TIME>"))
+                .and(predicate::str::contains("--until <TIME>"))
+                .and(predicate::str::contains("--include-active")),
+        );
+}

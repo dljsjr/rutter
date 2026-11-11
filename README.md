@@ -26,6 +26,7 @@ This prints three hits, followed by:
 ```text
 3 matches in user, assistant.
 Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
+Scope: 2 sessions.
 ```
 
 ## Search scope
@@ -52,6 +53,34 @@ Search defaults to visible user and assistant text. Each whitespace-separated ke
 
 Hits include a session id, entry id, timestamp, kind, score and snippet. `--limit` defaults to 20 and must be positive.
 
+## Limit a search to a project, a session or a time
+
+```sh
+rutter search --keyword 'compaction threshold' --project .
+rutter search --keyword 'compaction threshold' --project . --since 2026-11-10
+rutter search --keyword 'compaction threshold' --session <SESSION_ID>
+```
+
+| Option             | Effect                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `--project <PATH>` | Search the sessions that were started in that directory. It cannot be used with `--session` |
+| `--session <ID>`   | Search one session, by its complete id                                                      |
+| `--since <TIME>`   | Search entries at or after that time                                                        |
+| `--until <TIME>`   | Search entries before that time                                                             |
+| `--include-active` | Also search the session that the caller is running in                                       |
+
+`<TIME>` is a day, `YYYY-MM-DD`, or a timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day and `--until` runs to its end, so the same day in both options covers exactly that day.
+
+`--project` selects the folder that Pi made for exactly that directory. Sessions started in a subdirectory are in another folder and are not included. The path is not checked against the disk, and symbolic links are not resolved.
+
+Sandpiper sets `SANDPIPER_SESSION_ID` in every session. rutter leaves that session out of a search, so that an agent does not find its own questions. `--include-active` and `--session` turn this off.
+
+Every search ends with a `Scope` line. It gives the number of session files read, the filters as rutter understood them, and whether the active session was left out:
+
+```text
+Scope: 1 session; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
+```
+
 ## Read context around a hit
 
 Use the complete session id and entry id from a search hit:
@@ -68,7 +97,7 @@ The window follows parent links and skips metadata without spending the count. A
 
 ## Current limits
 
-Search supports keywords only. Both commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Search does not yet exclude the active session or filter by project or time.
+Search supports keywords only. Both commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
 
 Regex search, opt-in kinds, custom-type and tool-name filters, session listings and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 

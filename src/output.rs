@@ -98,3 +98,36 @@ pub fn render(
     }
     output
 }
+
+pub struct ScopeLine {
+    pub sessions: usize,
+    pub project: Option<String>,
+    pub session: Option<String>,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub active_excluded: bool,
+}
+
+pub fn scope_line(scope: &ScopeLine) -> String {
+    let mut line = if scope.sessions == 1 {
+        "Scope: 1 session".to_owned()
+    } else {
+        format!("Scope: {} sessions", scope.sessions)
+    };
+    let clauses = [
+        ("project", &scope.project),
+        ("session", &scope.session),
+        ("since", &scope.since),
+        ("until", &scope.until),
+    ];
+    for (name, value) in clauses {
+        if let Some(value) = value {
+            let _ = write!(line, "; {name} {value}");
+        }
+    }
+    if scope.active_excluded {
+        line.push_str("; active session excluded");
+    }
+    line.push_str(".\n");
+    line
+}

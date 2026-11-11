@@ -2,6 +2,7 @@ use assert_cmd::Command;
 
 fn search(keyword: &str) -> String {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
         .assert()
         .success()
@@ -15,7 +16,7 @@ fn search(keyword: &str) -> String {
 fn default_beacon_reports_matches_in_unsearched_kinds() {
     assert_eq!(
         search("beacon"),
-        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 2, custom_message 0.\n"
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 2, custom_message 0.\nScope: 2 sessions.\n"
     );
 }
 
@@ -29,7 +30,7 @@ fn default_harbor_reports_three_hits_and_unsearched_counts() {
             .count(),
         3
     );
-    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.\n"));
+    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -41,7 +42,7 @@ fn included_tool_results_report_beacon_hits_and_other_counts() {
         .collect();
     assert_eq!(hits.len(), 2);
     assert!(hits.iter().all(|line| line.contains("  tool_result  ")));
-    assert!(output.ends_with("2 matches in tool_result.\nNot searched: user 0, assistant 0, thinking 0, tool_call 1, custom_message 0.\n"));
+    assert!(output.ends_with("2 matches in tool_result.\nNot searched: user 0, assistant 0, thinking 0, tool_call 1, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -55,7 +56,7 @@ fn all_kinds_harbor_reports_seven_hits_without_unsearched_line() {
         7
     );
     assert!(output.ends_with(
-        "7 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+        "7 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n"
     ));
     assert!(!output.contains("Not searched:"));
 }
@@ -73,7 +74,7 @@ fn all_except_tools_harbor_reports_five_hits_and_tool_counts() {
             .count(),
         5
     );
-    assert!(output.ends_with("5 matches in user, assistant, thinking, custom_message.\nNot searched: tool_call 1, tool_result 1.\n"));
+    assert!(output.ends_with("5 matches in user, assistant, thinking, custom_message.\nNot searched: tool_call 1, tool_result 1.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -87,14 +88,14 @@ fn one_excluded_kind_is_reported_on_its_own() {
             .count(),
         6
     );
-    assert!(output.ends_with("6 matches in user, assistant, tool_call, tool_result, custom_message.\nNot searched: thinking 1.\n"));
+    assert!(output.ends_with("6 matches in user, assistant, tool_call, tool_result, custom_message.\nNot searched: thinking 1.\nScope: 2 sessions.\n"));
 }
 
 #[test]
 fn unsearched_count_requires_every_term_in_one_block() {
     assert_eq!(
         search("harbor beacon"),
-        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 1, custom_message 0.\n"
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 1, tool_result 1, custom_message 0.\nScope: 2 sessions.\n"
     );
 }
 
@@ -143,7 +144,7 @@ fn all_does_not_search_opt_in_kinds_or_subagent_transcripts() {
     ] {
         assert_eq!(
             search_keyword_with_options(marker, &["--include", "all"]),
-            "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n",
+            "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n",
             "{marker}"
         );
     }
@@ -161,7 +162,7 @@ fn custom_marker_only_matches_conversation_custom_message() {
     assert!(hits[0].contains("  entry a9  "));
     assert!(!output.contains("  entry a10  "));
     assert!(output.ends_with(
-        "1 match in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+        "1 match in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n"
     ));
 }
 
@@ -169,7 +170,7 @@ fn custom_marker_only_matches_conversation_custom_message() {
 fn default_search_counts_an_unsearched_conversation_marker() {
     assert_eq!(
         search("markertoolresult"),
-        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n"
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\nScope: 2 sessions.\n"
     );
 }
 
@@ -180,6 +181,7 @@ fn unsearched_counts_normalize_block_text_with_nfkc_and_lowercase() {
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("session.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"ＨＡＲＢＯＲ\"}}\n").unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .arg("--dir")
         .arg(root.path())
         .args(["search", "--keyword", "harbor"])
@@ -190,7 +192,7 @@ fn unsearched_counts_normalize_block_text_with_nfkc_and_lowercase() {
         .clone();
     assert_eq!(
         String::from_utf8(output).unwrap(),
-        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n"
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\nScope: 1 session.\n"
     );
 }
 
@@ -204,6 +206,7 @@ fn unsearched_blocks_do_not_change_rank_statistics() {
     let tool = "{\"type\":\"message\",\"id\":\"b\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"harbor harbor harbor and much more text\"}}\n";
     let run = || {
         let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .env_remove("SANDPIPER_SESSION_ID")
             .arg("--dir")
             .arg(root.path())
             .args(["search", "--keyword", "harbor"])
@@ -221,13 +224,14 @@ fn unsearched_blocks_do_not_change_rank_statistics() {
     assert_eq!(before.lines().next(), after.lines().next());
     assert!(
         after
-            .ends_with("Not searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\n")
+            .ends_with("Not searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\nScope: 1 session.\n")
     );
 }
 
 #[test]
 fn limit_keeps_two_hits_and_reports_the_total() {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .args([
             "--dir",
             "fixtures/sessions",
@@ -249,7 +253,7 @@ fn limit_keeps_two_hits_and_reports_the_total() {
             .count(),
         2
     );
-    assert!(text.ends_with("Showing 2 of 4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+    assert!(text.ends_with("Showing 2 of 4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -263,7 +267,7 @@ fn every_query_term_must_match_the_same_block() {
         1
     );
     assert!(output.contains("  entry a2  "));
-    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -403,7 +407,9 @@ fn excluded_marker_words_produce_no_matches() {
     ] {
         assert_eq!(
             search(marker),
-            format!("No matches in user, assistant.\nNot searched: {counts}.\n"),
+            format!(
+                "No matches in user, assistant.\nNot searched: {counts}.\nScope: 2 sessions.\n"
+            ),
             "{marker}"
         );
     }
@@ -422,6 +428,7 @@ fn first_hit_line_has_exact_fields_and_two_decimal_score() {
 fn empty_root_reports_the_directory_and_exits_one() {
     let root = tempfile::tempdir().unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .arg("--dir")
         .arg(root.path())
         .args(["search", "--keyword", "garden"])
@@ -441,6 +448,7 @@ fn missing_duckdb_reports_path_and_exits_one() {
     use predicates::prelude::*;
     let empty_path = tempfile::tempdir().unwrap();
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .env("PATH", empty_path.path())
         .args([
             "--dir",
@@ -468,6 +476,7 @@ fn failing_duckdb_reports_its_stderr_and_exits_one() {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .env("PATH", directory.path())
         .args([
             "--dir",
@@ -491,6 +500,7 @@ fn equal_hits_in_one_session_are_ordered_by_entry_id() {
         "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"same text\"}}\n"
     )).unwrap();
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .arg("--dir")
         .arg(root.path())
         .args(["search", "--keyword", "same"])
@@ -520,7 +530,7 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
     for (line, entry) in entries.iter().zip(["a4", "a2", "a3", "a1"]) {
         assert!(line.contains(&format!("  entry {entry}  ")), "{line}");
     }
-    assert!(output.ends_with("4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+    assert!(output.ends_with("4 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -528,7 +538,19 @@ fn search_filters_blocks_before_ranking() {
     use rutter::block::Kind;
     let root = std::path::Path::new("fixtures/sessions");
     let terms = rutter::rank::terms("garden").unwrap();
-    let output = rutter::search::search(root, &terms, &[Kind::User], 20).unwrap();
+    let scope = rutter::scope::Scope {
+        target: rutter::scope::Target::All,
+        active: None,
+    };
+    let output = rutter::search::search(
+        root,
+        &terms,
+        &[Kind::User],
+        20,
+        &scope,
+        &rutter::time::TimeRange::default(),
+    )
+    .unwrap();
     assert!(output.contains("  user  "));
     assert!(!output.contains("  assistant  "));
 }
@@ -539,6 +561,7 @@ fn search_with_options(options: &[&str]) -> String {
 
 fn search_keyword_with_options(keyword: &str, options: &[&str]) -> String {
     let output = Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
         .args(["--dir", "fixtures/sessions", "search", "--keyword", keyword])
         .args(options)
         .assert()
@@ -561,7 +584,7 @@ fn include_user_prints_only_user_garden_hits() {
         2
     );
     assert!(!output.contains("  assistant  "));
-    assert!(output.ends_with("2 matches in user.\nNot searched: assistant 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+    assert!(output.ends_with("2 matches in user.\nNot searched: assistant 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -576,7 +599,7 @@ fn exclude_user_prints_only_assistant_garden_hits() {
         2
     );
     assert!(!output.contains("  user  "));
-    assert!(output.ends_with("2 matches in assistant.\nNot searched: user 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\n"));
+    assert!(output.ends_with("2 matches in assistant.\nNot searched: user 2, thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"));
 }
 
 #[test]
@@ -601,7 +624,7 @@ fn include_all_keeps_default_hits_and_names_all_kinds() {
         ]
     );
     assert!(output.ends_with(
-        "4 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\n"
+        "4 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n"
     ));
 }
 
@@ -609,7 +632,7 @@ fn include_all_keeps_default_hits_and_names_all_kinds() {
 fn include_thinking_has_no_matches_yet() {
     assert_eq!(
         search_with_options(&["--include", "thinking"]),
-        "No matches in thinking.\nNot searched: user 2, assistant 2, tool_call 0, tool_result 0, custom_message 0.\n"
+        "No matches in thinking.\nNot searched: user 2, assistant 2, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"
     );
 }
 
@@ -647,6 +670,7 @@ fn invalid_selections_are_usage_errors_in_search() {
         vec!["--exclude", "all"],
     ] {
         Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .env_remove("SANDPIPER_SESSION_ID")
             .args([
                 "--dir",
                 "fixtures/sessions",
@@ -658,4 +682,266 @@ fn invalid_selections_are_usage_errors_in_search() {
             .assert()
             .code(2);
     }
+}
+
+#[test]
+fn search_ends_with_the_number_of_selected_sessions() {
+    assert!(search("harbor").ends_with("Scope: 2 sessions.\n"));
+}
+
+#[test]
+fn project_option_selects_its_sessions_and_states_the_absolute_path() {
+    let output = search_keyword_with_options("harbor", &["--project", "/Users/me/proj-b"]);
+    assert!(output.contains("2 matches in user, assistant.\n"));
+    assert!(output.ends_with("Scope: 1 session; project /Users/me/proj-b.\n"));
+    assert!(!output.contains("session aaaaaaaa-0000-4000-8000-000000000001  entry"));
+}
+
+#[test]
+fn session_option_selects_an_exact_id_and_states_it() {
+    let output = search_keyword_with_options(
+        "harbor",
+        &["--session", "aaaaaaaa-0000-4000-8000-000000000001"],
+    );
+    assert!(output.contains("1 match in user, assistant.\n"));
+    assert!(output.ends_with("Scope: 1 session; session aaaaaaaa-0000-4000-8000-000000000001.\n"));
+}
+
+#[test]
+fn active_session_is_excluded_by_default_and_reported() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env(
+            "SANDPIPER_SESSION_ID",
+            "bbbbbbbb-0000-4000-8000-000000000002",
+        )
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("1 match in user, assistant.\n").and(
+                predicate::str::ends_with("Scope: 1 session; active session excluded.\n"),
+            ),
+        );
+}
+
+#[test]
+fn include_active_searches_the_active_session_without_an_exclusion_clause() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env(
+            "SANDPIPER_SESSION_ID",
+            "bbbbbbbb-0000-4000-8000-000000000002",
+        )
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+            "--include-active",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("3 matches in user, assistant.\n")
+                .and(predicate::str::ends_with("Scope: 2 sessions.\n")),
+        );
+}
+
+#[test]
+fn naming_the_active_session_searches_it_without_an_exclusion_clause() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env(
+            "SANDPIPER_SESSION_ID",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+        )
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+            "--session",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("1 match in user, assistant.\n").and(
+                predicate::str::ends_with(
+                    "Scope: 1 session; session aaaaaaaa-0000-4000-8000-000000000001.\n",
+                ),
+            ),
+        );
+}
+
+#[test]
+fn project_without_sessions_succeeds_without_duckdb_and_reports_zero_counts() {
+    use predicates::prelude::*;
+    let empty_path = tempfile::tempdir().unwrap();
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env("PATH", empty_path.path())
+        .args(["--dir", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/no-sessions"])
+        .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; project /no-sessions.\n")).stderr(predicate::str::is_empty());
+}
+
+#[test]
+fn missing_session_is_a_runtime_error_without_stdout() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+            "--session",
+            "missing-id",
+        ])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::eq("session missing-id not found\n"));
+}
+
+#[test]
+fn relative_project_uses_the_binary_working_directory() {
+    use predicates::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let cwd = work.path().canonicalize().unwrap();
+    let project = cwd.join("project");
+    let name = format!(
+        "--{}--",
+        project
+            .to_str()
+            .unwrap()
+            .trim_start_matches('/')
+            .replace(['/', '\\', ':'], "-")
+    );
+    let folder = root.path().join(name);
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("relative.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"harbor\"}}\n").unwrap();
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .current_dir(&cwd)
+        .arg("--dir")
+        .arg(root.path())
+        .args([
+            "search",
+            "--keyword",
+            "harbor",
+            "--project",
+            "./other/../project",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("1 match in user, assistant.\n").and(
+                predicate::str::ends_with(format!(
+                    "Scope: 1 session; project {}.\n",
+                    project.display()
+                )),
+            ),
+        );
+}
+
+#[test]
+fn since_option_filters_entries_and_states_the_utc_bound() {
+    let output = search_keyword_with_options("harbor", &["--since", "2026-01-02T09:00:04Z"]);
+    assert!(output.contains("1 match in user, assistant.\n"));
+    assert!(output.contains("  entry b5  "));
+    assert!(output.ends_with("Scope: 2 sessions; since 2026-01-02T09:00:04.000Z.\n"));
+}
+
+#[test]
+fn until_date_uses_the_system_zone_and_the_next_local_midnight() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env("TZ", "America/Chicago")
+        .args([
+            "--dir",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "garden",
+            "--until",
+            "2026-01-01",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("4 matches in user, assistant.\n").and(
+                predicate::str::ends_with("Scope: 2 sessions; until 2026-01-02T06:00:00.000Z.\n"),
+            ),
+        );
+}
+
+#[test]
+fn both_time_bounds_limit_hits_and_unsearched_counts() {
+    let output = search_keyword_with_options(
+        "harbor",
+        &[
+            "--since",
+            "2026-01-02T09:00:03Z",
+            "--until",
+            "2026-01-02T09:00:07Z",
+        ],
+    );
+    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; since 2026-01-02T09:00:03.000Z; until 2026-01-02T09:00:07.000Z.\n"));
+    assert!(
+        output.contains("  entry a13  ")
+            && output.contains("  entry b3  ")
+            && output.contains("  entry b5  ")
+    );
+}
+
+#[test]
+fn same_local_date_bounds_cover_exactly_that_day() {
+    use predicates::prelude::*;
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env_remove("SANDPIPER_SESSION_ID").env("TZ", "America/Chicago")
+        .args(["--dir", "fixtures/sessions", "search", "--keyword", "garden", "--since", "2026-01-01", "--until", "2026-01-01"])
+        .assert().success().stdout(predicate::str::contains("4 matches in user, assistant.\n").and(predicate::str::ends_with("Scope: 2 sessions; since 2026-01-01T06:00:00.000Z; until 2026-01-02T06:00:00.000Z.\n")));
+}
+
+#[test]
+fn reversed_time_bounds_succeed_without_matches_but_keep_the_session_count() {
+    let output = search_keyword_with_options(
+        "harbor",
+        &[
+            "--since",
+            "2026-01-03T00:00:00Z",
+            "--until",
+            "2026-01-01T00:00:00Z",
+        ],
+    );
+    assert_eq!(
+        output,
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; since 2026-01-03T00:00:00.000Z; until 2026-01-01T00:00:00.000Z.\n"
+    );
+}
+
+#[test]
+fn project_time_and_active_scope_clauses_are_reported_together() {
+    use predicates::prelude::*;
+    let empty_path = tempfile::tempdir().unwrap();
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .env("SANDPIPER_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002").env("PATH", empty_path.path())
+        .args(["--dir", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/Users/me/proj-b", "--since", "2026-01-02T00:00:00Z", "--until", "2026-01-03T00:00:00Z"])
+        .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; project /Users/me/proj-b; since 2026-01-02T00:00:00.000Z; until 2026-01-03T00:00:00.000Z; active session excluded.\n"));
 }

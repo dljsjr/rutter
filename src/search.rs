@@ -1,14 +1,17 @@
 use std::path::Path;
 
-use crate::{block::Kind, extract, normalize, output, rank};
+use crate::{block::Kind, extract, normalize, output, rank, scope};
 
 pub fn search(
     root: &Path,
     terms: &rank::Terms,
     searched: &[crate::block::Kind],
     limit: usize,
+    scope: &scope::Scope,
+    range: &crate::time::TimeRange,
 ) -> anyhow::Result<String> {
-    let blocks = extract::text_blocks(root)?;
+    let selection = scope::select(scope::discover(root)?, scope)?;
+    let blocks = extract::text_blocks(&selection.files, range)?;
     let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
     let normalized = normalize::normalize_all(&texts);
     let (searched_blocks, searched_texts): (Vec<_>, Vec<_>) = blocks
@@ -54,5 +57,20 @@ pub fn search(
             snippet: output::snippet(&block.text, terms.as_slice()),
         })
         .collect();
-    Ok(output::render(&hits, total, searched, &not_searched))
+    let mut rendered = output::render(&hits, total, searched, &not_searched);
+    rendered.push_str(&output::scope_line(&output::ScopeLine {
+        sessions: selection.files.len(),
+        project: match &scope.target {
+            scope::Target::Project(project) => Some(project.path.to_string_lossy().into_owned()),
+            _ => None,
+        },
+        session: match &scope.target {
+            scope::Target::Session(id) => Some(id.clone()),
+            _ => None,
+        },
+        since: range.since.as_ref().map(ToString::to_string),
+        until: range.until.as_ref().map(ToString::to_string),
+        active_excluded: selection.active_excluded,
+    }));
+    Ok(rendered)
 }

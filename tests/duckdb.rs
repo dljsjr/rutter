@@ -57,3 +57,21 @@ fn query_returns_typed_rows_with_escaped_and_unicode_text() {
         }]
     );
 }
+
+#[test]
+fn sql_of_several_megabytes_is_accepted() {
+    let padding = "x".repeat(3_000_000);
+    let rows: Vec<Row> = query(&format!("SELECT 7 AS number, '{padding}' AS text")).unwrap();
+    assert_eq!(rows[0].number, 7);
+    assert_eq!(rows[0].text.len(), 3_000_000);
+}
+
+#[test]
+fn large_sql_and_large_output_do_not_deadlock() {
+    let padding = "y".repeat(3_000_000);
+    let rows: Vec<Row> = query(&format!(
+        "SELECT i AS number, repeat('z', 1000) AS text FROM range(20000) AS t(i) WHERE '{padding}' <> ''"
+    ))
+    .unwrap();
+    assert_eq!(rows.len(), 20000);
+}

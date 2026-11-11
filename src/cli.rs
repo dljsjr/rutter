@@ -29,6 +29,16 @@ pub enum Command {
         exclude: Vec<String>,
         #[arg(long, default_value_t = 20, value_parser = parse_limit)]
         limit: usize,
+        #[arg(long, value_name = "PATH", conflicts_with = "session")]
+        project: Option<std::path::PathBuf>,
+        #[arg(long, value_name = "SESSION_ID", value_parser = parse_id)]
+        session: Option<String>,
+        #[arg(long)]
+        include_active: bool,
+        #[arg(long, value_name = "TIME")]
+        since: Option<String>,
+        #[arg(long, value_name = "TIME")]
+        until: Option<String>,
     },
 }
 
@@ -89,4 +99,23 @@ pub fn searched_kinds(
         .into_iter()
         .filter(|kind| selected.contains(kind))
         .collect())
+}
+
+pub fn scope(
+    project: Option<&std::path::Path>,
+    session: Option<String>,
+    include_active: bool,
+    active: Option<String>,
+    cwd: &std::path::Path,
+) -> crate::scope::Scope {
+    use crate::scope::{Project, Scope, Target};
+    let target = match (project, session) {
+        (Some(path), _) => Target::Project(Project::resolve(path, cwd)),
+        (_, Some(id)) => Target::Session(id),
+        _ => Target::All,
+    };
+    Scope {
+        target,
+        active: active.filter(|id| !id.is_empty() && !include_active),
+    }
 }

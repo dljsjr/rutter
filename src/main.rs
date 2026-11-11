@@ -12,6 +12,11 @@ fn main() -> ExitCode {
             limit,
             include,
             exclude,
+            project,
+            session,
+            include_active,
+            since,
+            until,
         } => {
             let searched = match rutter::cli::searched_kinds(&include, &exclude) {
                 Ok(searched) => searched,
@@ -20,7 +25,42 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            rutter::search::search(&cli.dir, &keyword, &searched, limit)
+            let zone = jiff::tz::TimeZone::system();
+            let since = match since
+                .as_deref()
+                .map(|value| rutter::time::since(value, &zone))
+                .transpose()
+            {
+                Ok(bound) => bound,
+                Err(error) => {
+                    let _ = writeln!(std::io::stderr(), "{error}");
+                    return ExitCode::from(2);
+                }
+            };
+            let until = match until
+                .as_deref()
+                .map(|value| rutter::time::until(value, &zone))
+                .transpose()
+            {
+                Ok(bound) => bound,
+                Err(error) => {
+                    let _ = writeln!(std::io::stderr(), "{error}");
+                    return ExitCode::from(2);
+                }
+            };
+            let range = rutter::time::TimeRange { since, until };
+            std::env::current_dir()
+                .map_err(anyhow::Error::from)
+                .and_then(|cwd| {
+                    let scope = rutter::cli::scope(
+                        project.as_deref(),
+                        session,
+                        include_active,
+                        std::env::var("SANDPIPER_SESSION_ID").ok(),
+                        &cwd,
+                    );
+                    rutter::search::search(&cli.dir, &keyword, &searched, limit, &scope, &range)
+                })
         }
         Command::Show {
             session_id,

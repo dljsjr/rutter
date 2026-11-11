@@ -1,11 +1,11 @@
-use std::fs;
-use std::io;
-use std::path::Path;
+use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use crate::block::{Kind, TextBlock};
 use crate::duckdb;
+use crate::scope::SessionFile;
+use crate::time::TimeRange;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,39 +30,33 @@ struct Row {
     text: String,
 }
 
-fn has_session_file(root: &Path) -> io::Result<bool> {
-    let directories = match fs::read_dir(root) {
-        Ok(directories) => directories,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    for directory in directories {
-        let directory = directory?.path();
-        if !directory.is_dir() {
-            continue;
-        }
-        for file in fs::read_dir(directory)? {
-            let file = file?.path();
-            if file
-                .file_name()
-                .is_some_and(|name| name.as_encoded_bytes().ends_with(b".jsonl"))
-                && file.is_file()
-            {
-                return Ok(true);
-            }
-        }
+pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<Vec<TextBlock>> {
+    if files.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(false)
-}
-
-pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
-    if !has_session_file(root)? {
-        anyhow::bail!("no session files under {}", root.display());
-    }
-    let root = root.to_str().ok_or_else(|| {
-        anyhow::anyhow!("session directory is not valid UTF-8: {}", root.display())
-    })?;
-    let pattern = format!("{}/*/*.jsonl", root.trim_end_matches('/')).replace('\'', "''");
+    let paths: Vec<(&str, &str)> = files
+        .iter()
+        .map(|file| {
+            file.path
+                .to_str()
+                .map(|path| (path, file.session_id.as_str()))
+                .ok_or_else(|| {
+                    anyhow::anyhow!("session file is not valid UTF-8: {}", file.path.display())
+                })
+        })
+        .collect::<anyhow::Result<_>>()?;
+    let session_ids: HashMap<&str, &str> = paths.iter().copied().collect();
+    let list = paths
+        .iter()
+        .map(|(path, _)| format!("'{}'", path.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let since = range.since.as_ref().map_or_else(String::new, |bound| {
+        format!(" AND timestamp >= '{}'", bound.as_str())
+    });
+    let until = range.until.as_ref().map_or_else(String::new, |bound| {
+        format!(" AND timestamp < '{}'", bound.as_str())
+    });
     let sql = format!(
         r#"
         SELECT filename, id, timestamp, role, text FROM (
@@ -82,7 +76,7 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
                 SELECT filename, id, timestamp,
                        CASE WHEN type = 'custom_message' THEN 'custom_message' ELSE message.role END AS role,
                        CASE WHEN type = 'custom_message' THEN content ELSE message.content END AS content
-                FROM read_json('{pattern}', columns = {{type: 'VARCHAR', id: 'VARCHAR',
+                FROM read_json([{list}], columns = {{type: 'VARCHAR', id: 'VARCHAR',
                      timestamp: 'VARCHAR', content: 'JSON', message: 'STRUCT(role VARCHAR, content JSON)'}},
                      format = 'newline_delimited', ignore_errors = true,
                      maximum_object_size = 67108864, filename = true)
@@ -91,22 +85,17 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
                 )
             )
             WHERE b.type = 'text' OR (role = 'assistant' AND b.type IN ('thinking', 'toolCall'))
-        ) WHERE text <> ''
+        ) WHERE text <> ''{since}{until}
     "#
     );
     let rows: Vec<Row> = duckdb::query(&sql)?;
-    Ok(rows
-        .into_iter()
+    rows.into_iter()
         .map(|row| {
-            let stem = Path::new(&row.filename)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy();
-            let session_id = stem
-                .split_once('_')
-                .map_or(stem.as_ref(), |(_, id)| id)
-                .to_owned();
-            TextBlock {
+            let session_id = session_ids
+                .get(row.filename.as_str())
+                .map(|id| (*id).to_owned())
+                .ok_or_else(|| anyhow::anyhow!("duckdb returned unknown file {}", row.filename))?;
+            Ok(TextBlock {
                 session_id,
                 entry_id: row.id,
                 timestamp: row.timestamp,
@@ -119,7 +108,7 @@ pub fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
                     Role::ToolCall => Kind::ToolCall,
                 },
                 text: row.text,
-            }
+            })
         })
-        .collect())
+        .collect()
 }

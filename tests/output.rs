@@ -373,3 +373,106 @@ Not searched: thinking 1.
 "
     );
 }
+
+mod scope_line {
+    use rutter::output::{ScopeLine, scope_line};
+
+    fn base(sessions: usize) -> ScopeLine {
+        ScopeLine {
+            sessions,
+            project: None,
+            session: None,
+            since: None,
+            until: None,
+            active_excluded: false,
+        }
+    }
+
+    #[test]
+    fn zero_sessions_is_plural() {
+        assert_eq!(scope_line(&base(0)), "Scope: 0 sessions.\n");
+    }
+
+    #[test]
+    fn one_session_is_singular() {
+        assert_eq!(scope_line(&base(1)), "Scope: 1 session.\n");
+    }
+
+    #[test]
+    fn two_sessions_is_plural() {
+        assert_eq!(scope_line(&base(2)), "Scope: 2 sessions.\n");
+    }
+
+    #[test]
+    fn project_clause_alone() {
+        let line = ScopeLine {
+            project: Some("/Users/me/proj-b".into()),
+            ..base(1)
+        };
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 1 session; project /Users/me/proj-b.\n"
+        );
+    }
+
+    #[test]
+    fn session_clause_alone() {
+        let line = ScopeLine {
+            session: Some("abc".into()),
+            ..base(1)
+        };
+        assert_eq!(scope_line(&line), "Scope: 1 session; session abc.\n");
+    }
+
+    #[test]
+    fn since_clause_alone() {
+        let line = ScopeLine {
+            since: Some("2026-01-02T06:00:00.000Z".into()),
+            ..base(2)
+        };
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 2 sessions; since 2026-01-02T06:00:00.000Z.\n"
+        );
+    }
+
+    #[test]
+    fn until_clause_alone() {
+        let line = ScopeLine {
+            until: Some("2026-01-02T06:00:00.000Z".into()),
+            ..base(2)
+        };
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 2 sessions; until 2026-01-02T06:00:00.000Z.\n"
+        );
+    }
+
+    #[test]
+    fn active_excluded_clause_alone() {
+        let line = ScopeLine {
+            active_excluded: true,
+            ..base(1)
+        };
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 1 session; active session excluded.\n"
+        );
+    }
+
+    #[test]
+    fn all_clauses_appear_in_the_specified_order() {
+        let line = ScopeLine {
+            sessions: 3,
+            project: Some("/p".into()),
+            session: Some("s".into()),
+            since: Some("A".into()),
+            until: Some("B".into()),
+            active_excluded: true,
+        };
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 3 sessions; project /p; session s; since A; until B; active session excluded.\n"
+        );
+    }
+}
