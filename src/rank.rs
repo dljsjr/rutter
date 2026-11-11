@@ -1,0 +1,63 @@
+use std::collections::HashSet;
+
+use memchr::memmem::Finder;
+
+use crate::normalize::normalize;
+
+pub fn terms(keyword: &str) -> Vec<String> {
+    let normalized = normalize(keyword);
+    let mut seen = HashSet::new();
+    normalized
+        .split_whitespace()
+        .filter(|term| seen.insert(*term))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub struct Match {
+    pub index: usize,
+    pub score: f64,
+}
+
+pub fn rank(terms: &[String], normalized: &[String]) -> Vec<Match> {
+    if terms.is_empty() || normalized.is_empty() {
+        return Vec::new();
+    }
+    let n = normalized.len() as f64;
+    let avgdl = normalized.iter().map(|text| text.len() as f64).sum::<f64>() / n;
+    let mut scores = vec![0.0; normalized.len()];
+    let mut matched = vec![0usize; normalized.len()];
+    for term in terms {
+        let finder = Finder::new(term);
+        let counts: Vec<_> = normalized
+            .iter()
+            .map(|text| finder.find_iter(text.as_bytes()).count())
+            .collect();
+        let df = counts.iter().filter(|&&count| count > 0).count() as f64;
+        let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+        for (((score, matches), text), count) in scores
+            .iter_mut()
+            .zip(&mut matched)
+            .zip(normalized)
+            .zip(counts)
+        {
+            if count > 0 {
+                *matches += 1;
+                let tf = count as f64;
+                let length_ratio = if avgdl == 0.0 {
+                    0.0
+                } else {
+                    text.len() as f64 / avgdl
+                };
+                *score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length_ratio));
+            }
+        }
+    }
+    scores
+        .into_iter()
+        .zip(matched)
+        .enumerate()
+        .filter(|(_, (_, count))| *count == terms.len())
+        .map(|(index, (score, _))| Match { index, score })
+        .collect()
+}

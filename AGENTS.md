@@ -14,6 +14,7 @@ Boundary: rutter queries raw transcript history; a memory store keeps selected t
 | Implementation phases and acceptance gates | `.sandpiper/docs/work-plan.md` |
 | Search design direction, newer than the PRD: query-time filters, no cache, measurements | `.sandpiper/docs/research/search-design.md` |
 | Prior art: Codex history-notes extension | `.sandpiper/docs/research/codex-history-notes.md` |
+| Sprint documents: goal, behaviour, module design, test drive, results | `.sandpiper/docs/sprints/` (sprint 1 is `sprint-01.md`) |
 
 ## Product Invariants
 
@@ -38,6 +39,16 @@ This replaces the phase plan in `.sandpiper/docs/work-plan.md`.
 
 ## Repo State
 
-The CLI has not been started. `docs/prd.md`, `.sandpiper/docs/work-plan.md`, `README.md` and the DuckDB cache invariant above predate the design direction in `.sandpiper/docs/research/search-design.md` and have not been rewritten. Read that page before design or implementation work. It is the current statement of the design and marks what is settled.
+Sprint 1 built the first slice of the CLI as the `rutter` crate: `rutter search --keyword` over user and assistant text. It is done and accepted. `docs/prd.md`, `.sandpiper/docs/work-plan.md`, `README.md` and the DuckDB cache invariant above predate the design direction in `.sandpiper/docs/research/search-design.md` and have not been rewritten. Read that page before design or implementation work. It is the current statement of the design and marks what is settled.
+
+Check Rust code with all three commands before every commit. Each must pass with no warnings. The tests need the `duckdb` command, version 2.0 or later, on `PATH`.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo nextest run
+```
+
+Sprint tasks are implemented by sub-agents that use the `rutter-dev` definition in `.sandpiper/agents/`.
 
 Use `jj` for version control.

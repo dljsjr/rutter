@@ -1,0 +1,171 @@
+use rutter::output::snippet;
+
+#[test]
+fn whitespace_runs_become_one_space() {
+    assert_eq!(snippet("one\t\ntwo   three", &[]), "one two three");
+}
+
+#[test]
+fn long_text_with_early_term_has_trailing_ellipsis() {
+    let text = format!("term{}", "x".repeat(200));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("{}…", "term".to_owned() + &"x".repeat(156))
+    );
+}
+
+#[test]
+fn middle_term_has_sixty_characters_of_context_and_both_ellipses() {
+    let text = format!("{}term{}", "x".repeat(100), "y".repeat(150));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("…{}term{}…", "x".repeat(60), "y".repeat(96))
+    );
+}
+
+#[test]
+fn one_hit_renders_exactly() {
+    use rutter::block::{Kind, TextBlock};
+    use rutter::output::{Hit, render};
+    let block = TextBlock {
+        session_id: "s1".into(),
+        entry_id: "e1".into(),
+        timestamp: "2026-01-01".into(),
+        kind: Kind::Assistant,
+        text: "hello".into(),
+    };
+    let hits = [Hit {
+        block: &block,
+        score: 1.875,
+        snippet: "hello".into(),
+    }];
+    assert_eq!(
+        render(&hits, 1),
+        "1. 2026-01-01  assistant  session s1  entry e1  score 1.88
+    hello
+
+1 match in user, assistant.
+"
+    );
+}
+
+#[test]
+fn short_text_is_returned_whole() {
+    assert_eq!(snippet("short text", &["text".into()]), "short text");
+}
+
+#[test]
+fn term_near_end_has_only_leading_ellipsis() {
+    let text = format!("{}term!", "x".repeat(120));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("…{}term!", "x".repeat(60))
+    );
+}
+
+#[test]
+fn snippet_contains_at_most_160_text_characters() {
+    assert_eq!(snippet(&"x".repeat(160), &[]), "x".repeat(160));
+    assert_eq!(
+        snippet(&"x".repeat(161), &[]),
+        format!("{}…", "x".repeat(160))
+    );
+}
+
+#[test]
+fn earliest_of_multiple_terms_wins_regardless_of_order() {
+    let text = format!(
+        "{}first{}second{}",
+        "x".repeat(70),
+        "y".repeat(90),
+        "z".repeat(100)
+    );
+    assert_eq!(
+        snippet(&text, &["second".into(), "first".into()]),
+        format!("…{}first{}secon…", "x".repeat(60), "y".repeat(90))
+    );
+}
+
+#[test]
+fn term_matching_ignores_text_case() {
+    let text = format!("{}TeRm!", "x".repeat(100));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("…{}TeRm!", "x".repeat(60))
+    );
+}
+
+#[test]
+fn no_occurrence_starts_at_beginning() {
+    assert_eq!(
+        snippet(&"a".repeat(170), &["missing".into()]),
+        format!("{}…", "a".repeat(160))
+    );
+}
+
+#[test]
+fn multibyte_text_is_cut_at_character_boundaries() {
+    assert_eq!(
+        snippet(&"🦊".repeat(170), &[]),
+        format!("{}…", "🦊".repeat(160))
+    );
+}
+
+#[test]
+fn expanding_lowercase_before_term_preserves_character_position() {
+    let text = format!("İ{}term!", "x".repeat(90));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("…{}term!", "x".repeat(60))
+    );
+}
+
+#[test]
+fn no_hits_and_no_matches_renders_only_summary() {
+    assert_eq!(
+        rutter::output::render(&[], 0),
+        "No matches in user, assistant.\n"
+    );
+}
+
+#[test]
+fn multiple_hits_have_ranks_and_plural_summary() {
+    use rutter::block::{Kind, TextBlock};
+    use rutter::output::{Hit, render};
+    let block = TextBlock {
+        session_id: "s".into(),
+        entry_id: "e".into(),
+        timestamp: "t".into(),
+        kind: Kind::User,
+        text: "text".into(),
+    };
+    let hits = [
+        Hit {
+            block: &block,
+            score: 2.0,
+            snippet: "a".into(),
+        },
+        Hit {
+            block: &block,
+            score: 0.5,
+            snippet: "b".into(),
+        },
+    ];
+    assert_eq!(
+        render(&hits, 2),
+        "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\n2 matches in user, assistant.\n"
+    );
+    assert_eq!(
+        render(&hits, 5),
+        "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\nShowing 2 of 5 matches in user, assistant.\n"
+    );
+}
+
+#[test]
+fn match_inside_expanded_lowercase_maps_to_original_character() {
+    let text = format!("{}İ!", "x".repeat(80));
+    assert_eq!(
+        snippet(&text, &["\u{0307}".into()]),
+        format!("…{}İ!", "x".repeat(60))
+    );
+}
