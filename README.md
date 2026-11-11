@@ -52,11 +52,25 @@ Search defaults to visible user and assistant text. Each whitespace-separated ke
 
 Hits include a session id, entry id, timestamp, kind, score and snippet. `--limit` defaults to 20 and must be positive.
 
+## Read context around a hit
+
+Use the complete session id and entry id from a search hit:
+
+```sh
+./target/release/rutter --dir fixtures/sessions show bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 1 --after 1
+```
+
+This shows the full lighthouse paragraph, with the adjacent tool-call and user entries. The `>` marker identifies the requested entry.
+
+`show` defaults to five conversation entries before and after the anchor. Both counts accept zero. It prints the six conversation kinds in full, without truncating text or collapsing whitespace.
+
+The window follows parent links and skips metadata without spending the count. At a fork, it stops and prints continuation ids rather than choosing a branch. Stored state, system text, summaries, images and encrypted thinking are not printed.
+
 ## Current limits
 
-Only keyword search and plain-text output are implemented. rutter reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. It does not yet exclude the active session or filter by project or time.
+Search supports keywords only. Both commands produce plain text. rutter reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Search does not yet exclude the active session or filter by project or time.
 
-Regex search, context retrieval, opt-in kinds, custom-type and tool-name filters, session listings and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
+Regex search, opt-in kinds, custom-type and tool-name filters, session listings and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 
 ## Documentation
 

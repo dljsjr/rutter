@@ -10,6 +10,16 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    Show {
+        #[arg(value_parser = parse_id)]
+        session_id: String,
+        #[arg(long, value_parser = parse_id)]
+        around: String,
+        #[arg(long, default_value_t = 5)]
+        before: usize,
+        #[arg(long, default_value_t = 5)]
+        after: usize,
+    },
     Search {
         #[arg(long, value_parser = parse_keyword)]
         keyword: String,
@@ -27,6 +37,14 @@ fn default_dir() -> std::path::PathBuf {
         .map(std::path::PathBuf::from)
         .unwrap_or_default()
         .join(".sandpiper/agent/sessions")
+}
+
+fn parse_id(value: &str) -> Result<String, &'static str> {
+    if value.trim().is_empty() {
+        Err("id must not be empty or whitespace")
+    } else {
+        Ok(value.to_owned())
+    }
 }
 
 fn parse_limit(value: &str) -> Result<usize, &'static str> {

@@ -1,0 +1,666 @@
+use rutter::block::Kind;
+use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
+use rutter::session::context;
+
+fn session(lines: &str) -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("project")).unwrap();
+    std::fs::write(root.path().join("project/time_session.jsonl"), lines).unwrap();
+    root
+}
+
+#[test]
+fn image_blocks_with_text_fields_never_become_conversation_text() {
+    for (role, kind) in [
+        ("user", Kind::User),
+        ("assistant", Kind::Assistant),
+        ("toolResult", Kind::ToolResult),
+        ("custom_message", Kind::CustomMessage),
+    ] {
+        let content = serde_json::json!([
+            {"type":"image","text":"hidden image text","data":"opaque image"},
+            {"type":"text","text":"visible"}
+        ]);
+        let entry = if role == "custom_message" {
+            serde_json::json!({"type":"custom_message","id":"anchor","content":content})
+        } else {
+            serde_json::json!({"type":"message","id":"anchor","message":{"role":role,"content":content}})
+        };
+        let root = session(&entry.to_string());
+        assert_eq!(
+            context(root.path(), "session", "anchor", 0, 0)
+                .unwrap()
+                .entries[0]
+                .blocks,
+            [ContextBlock {
+                kind,
+                text: "visible".into(),
+            }],
+            "{role}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unrelated_session_files_are_not_read_by_duckdb() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root =
+        session(r#"{"type":"message","id":"a","message":{"role":"user","content":"anchor"}}"#);
+    let unrelated = root.path().join("project/time_unrelated.jsonl");
+    std::fs::write(
+        &unrelated,
+        r#"{"type":"message","id":"other","message":{"role":"user","content":"other"}}"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&unrelated, std::fs::Permissions::from_mode(0o0)).unwrap();
+    let window = context(root.path(), "session", "a", 0, 0).unwrap();
+    assert_eq!(window.entries[0].blocks[0].text, "anchor");
+}
+
+#[test]
+fn empty_anchor_is_kept_once_between_its_conversation_neighbors() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"before","message":{"role":"user","content":"before"}}"#,
+        "\n",
+        r#"{"type":"custom","id":"a","parentId":"before","data":"secret"}"#,
+        "\n",
+        r#"{"type":"custom_message","id":"after","parentId":"a","content":"after"}"#,
+        "\n",
+    ));
+    let window = context(root.path(), "session", "a", 1, 1).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["before", "a", "after"]
+    );
+    assert!(window.entries[1].blocks.is_empty());
+}
+
+#[test]
+fn stored_entries_cannot_expose_message_shaped_payloads() {
+    let root = session(
+        r#"{"type":"custom","id":"a","message":{"role":"user","content":"stored secret"}}"#,
+    );
+    assert!(
+        context(root.path(), "session", "a", 0, 0).unwrap().entries[0]
+            .blocks
+            .is_empty()
+    );
+}
+
+#[test]
+fn malformed_json_lines_are_skipped_without_breaking_linked_context() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"old","message":{"role":"user","content":"before"}}"#,
+        "\n",
+        r#"{"type":"message","id":"cut"#,
+        "\n",
+        r#"{"type":"message","id":"a","parentId":"old","message":{"role":"assistant","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"cutoff"#,
+    ));
+    assert_eq!(
+        context(root.path(), "session", "a", 1, 1)
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["old", "a"]
+    );
+    assert!(context(root.path(), "session", "cut", 0, 0).is_err());
+}
+
+#[test]
+fn quotes_in_paths_session_ids_and_entry_ids_remain_literal() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("session's root");
+    std::fs::create_dir_all(root.join("project's directory")).unwrap();
+    let session_id = "session' OR '1'='1";
+    let anchor_id = "anchor' OR '1'='1";
+    let lines = [
+        serde_json::json!({"type":"message","id":"parent'quoted","message":{"role":"user","content":"before"}}),
+        serde_json::json!({"type":"message","id":anchor_id,"parentId":"parent'quoted","message":{"role":"user","content":"anchor"}}),
+        serde_json::json!({"type":"message","id":"next'quoted","parentId":anchor_id,"message":{"role":"user","content":"after"}}),
+    ].into_iter().map(|line| line.to_string()).collect::<Vec<_>>().join("\n");
+    std::fs::write(
+        root.join("project's directory")
+            .join(format!("time_{session_id}.jsonl")),
+        lines,
+    )
+    .unwrap();
+    let window = context(&root, session_id, anchor_id, 1, 1).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["parent'quoted", anchor_id, "next'quoted"]
+    );
+    assert_eq!(window.session_id, session_id);
+}
+
+#[test]
+fn discovery_uses_complete_filename_ids_and_ignores_root_and_subagent_files() {
+    let root = session(r#"{"type":"label","id":"a"}"#);
+    let nested = root.path().join("project/subagents/worker");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        nested.join("time_session.jsonl"),
+        r#"{"type":"label","id":"other"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("time_session.jsonl"),
+        r#"{"type":"label","id":"other"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        context(root.path(), "session", "a", 0, 0).unwrap().entries[0].id,
+        "a"
+    );
+    for id in ["sess", "time_session", "project/time_session.jsonl"] {
+        let error = context(root.path(), id, "a", 0, 0).unwrap_err().to_string();
+        assert!(error.contains(id), "{error}");
+    }
+    std::fs::rename(
+        root.path().join("project/time_session.jsonl"),
+        root.path().join("project/whole-name.jsonl"),
+    )
+    .unwrap();
+    assert_eq!(
+        context(root.path(), "whole-name", "a", 0, 0)
+            .unwrap()
+            .session_id,
+        "whole-name"
+    );
+}
+
+#[test]
+fn tool_calls_keep_empty_arguments_and_use_name_alone_for_absent_or_null_arguments() {
+    let root = session(
+        r#"{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"toolCall","name":"empty","arguments":{}},{"type":"toolCall","name":"missing"},{"type":"toolCall","name":"null","arguments":null}]}}"#,
+    );
+    let window = context(root.path(), "session", "a", 0, 0).unwrap();
+    assert_eq!(
+        window.entries[0]
+            .blocks
+            .iter()
+            .map(|b| b.text.as_str())
+            .collect::<Vec<_>>(),
+        ["empty {}", "missing", "null"]
+    );
+}
+
+#[test]
+fn missing_root_reports_the_requested_session_as_not_found() {
+    let root = tempfile::tempdir().unwrap();
+    let error = context(&root.path().join("absent"), "requested-session", "a", 0, 0)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("requested-session") && error.contains("not found"),
+        "{error}"
+    );
+}
+
+#[test]
+fn session_header_and_entries_without_ids_do_not_enter_the_tree() {
+    let root = session(concat!(
+        r#"{"type":"session","id":"header","parentId":"a"}"#,
+        "\n",
+        r#"{"type":"message","parentId":"a","message":{"role":"user","content":"idless"}}"#,
+        "\n",
+        r#"{"type":"message","id":"a","parentId":"header","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+    ));
+    assert!(context(root.path(), "session", "header", 0, 0).is_err());
+    let window = context(root.path(), "session", "a", 1, 1).unwrap();
+    assert_eq!(window.entries.len(), 1);
+    assert_eq!(window.fork, None);
+}
+
+#[test]
+fn overlapping_before_and_after_paths_report_a_cycle_within_the_window() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","parentId":"b","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"neighbor"}}"#,
+        "\n",
+    ));
+    let error = context(root.path(), "session", "a", 1, 1)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cycle") && error.contains("a") && error.contains("b"),
+        "{error}"
+    );
+}
+
+#[test]
+fn matching_session_files_are_an_error_instead_of_choosing_one() {
+    let root = session(r#"{"type":"label","id":"a"}"#);
+    let other = root.path().join("other-project");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(
+        other.join("other-time_session.jsonl"),
+        r#"{"type":"label","id":"a"}"#,
+    )
+    .unwrap();
+    let error = context(root.path(), "session", "a", 0, 0)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("ambiguous") && error.contains("session"),
+        "{error}"
+    );
+}
+
+#[test]
+fn null_or_missing_parents_and_leaves_stop_short_windows() {
+    for parent in [serde_json::Value::Null, serde_json::json!("not-present")] {
+        let root = session(&serde_json::json!({"type":"message","id":"a","parentId":parent,"message":{"role":"user","content":"anchor"}}).to_string());
+        let window = context(root.path(), "session", "a", usize::MAX, usize::MAX).unwrap();
+        assert_eq!(window.entries.len(), 1);
+        assert_eq!(window.entries[0].id, "a");
+        assert_eq!(window.fork, None);
+    }
+}
+
+#[test]
+fn metadata_only_cycles_terminate_in_both_directions() {
+    let root = session(concat!(
+        r#"{"type":"label","id":"a","parentId":"b","label":"secret"}"#,
+        "\n",
+        r#"{"type":"label","id":"b","parentId":"a","label":"secret"}"#,
+        "\n",
+    ));
+    for (before, after) in [(1, 0), (0, 1)] {
+        let error = context(root.path(), "session", "a", before, after)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("cycle") && error.contains("a") && error.contains("b"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn forward_cycles_error_only_when_traversal_needs_to_revisit() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","parentId":"b","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"next"}}"#,
+        "\n",
+    ));
+    for after in [0, 1] {
+        assert_eq!(
+            context(root.path(), "session", "a", 0, after).unwrap().fork,
+            None
+        );
+    }
+    let error = context(root.path(), "session", "a", 0, 2)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cycle") && error.contains("a") && error.contains("b"),
+        "{error}"
+    );
+}
+
+#[test]
+fn metadata_fork_is_reported_only_when_more_forward_context_is_needed() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"next","parentId":"a","message":{"role":"user","content":"next"}}"#,
+        "\n",
+        r#"{"type":"label","id":"fork","parentId":"next","label":"hidden"}"#,
+        "\n",
+        r#"{"type":"label","id":"z","parentId":"fork","label":"hidden"}"#,
+        "\n",
+        r#"{"type":"label","id":"b","parentId":"fork","label":"hidden"}"#,
+        "\n",
+    ));
+    assert_eq!(
+        context(root.path(), "session", "a", 0, 1).unwrap().fork,
+        None
+    );
+    let window = context(root.path(), "session", "a", 0, 2).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "next"]
+    );
+    assert_eq!(
+        window.fork,
+        Some(Fork {
+            entry_id: "fork".into(),
+            children: vec!["b".into(), "z".into()]
+        })
+    );
+    assert_eq!(
+        context(root.path(), "session", "fork", 0, 0).unwrap().fork,
+        None
+    );
+}
+
+#[test]
+fn forward_traversal_skips_metadata_and_empty_entries_without_spending_count() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"custom","id":"state","parentId":"a","data":"secret"}"#,
+        "\n",
+        r#"{"type":"compaction","id":"summary","parentId":"state","summary":"secret"}"#,
+        "\n",
+        r#"{"type":"message","id":"empty","parentId":"summary","message":{"role":"assistant","content":[]}}"#,
+        "\n",
+        r#"{"type":"message","id":"next","parentId":"empty","message":{"role":"assistant","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]}}"#,
+        "\n",
+        r#"{"type":"message","id":"last","parentId":"next","message":{"role":"user","content":"last"}}"#,
+        "\n",
+    ));
+    let window = context(root.path(), "session", "a", 0, 1).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "next"]
+    );
+    assert_eq!(window.entries[1].blocks.len(), 2);
+}
+
+#[test]
+fn missing_anchor_error_names_both_entry_and_session() {
+    let root =
+        session(r#"{"type":"message","id":"present","message":{"role":"user","content":"text"}}"#);
+    let error = context(root.path(), "session", "missing-entry", 0, 0)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("missing-entry") && error.contains("session"),
+        "{error}"
+    );
+}
+
+#[test]
+fn forward_fork_stops_with_sorted_immediate_children_instead_of_a_branch() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"anchor","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"z","parentId":"anchor","message":{"role":"user","content":"branch"}}"#,
+        "\n",
+        r#"{"type":"label","id":"a","parentId":"anchor","label":"metadata child"}"#,
+        "\n",
+        r#"{"type":"message","id":"deep","parentId":"a","message":{"role":"user","content":"not immediate"}}"#,
+        "\n",
+    ));
+    let window = context(root.path(), "session", "anchor", 0, 1).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["anchor"]
+    );
+    assert_eq!(
+        window.fork,
+        Some(Fork {
+            entry_id: "anchor".into(),
+            children: vec!["a".into(), "z".into()]
+        })
+    );
+}
+
+#[test]
+fn following_entries_follow_child_links_and_never_include_siblings_or_roots() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"last","parentId":"next","timestamp":"0","message":{"role":"user","content":"last"}}"#,
+        "\n",
+        r#"{"type":"message","id":"a","parentId":"parent","timestamp":"2","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"sibling","parentId":"parent","timestamp":"3","message":{"role":"user","content":"sibling"}}"#,
+        "\n",
+        r#"{"type":"message","id":"root","timestamp":"3","message":{"role":"user","content":"root"}}"#,
+        "\n",
+        r#"{"type":"message","id":"next","parentId":"a","timestamp":"1","message":{"role":"assistant","content":"next"}}"#,
+        "\n",
+    ));
+    for (after, ids) in [
+        (1, vec!["a", "next"]),
+        (2, vec!["a", "next", "last"]),
+        (20, vec!["a", "next", "last"]),
+    ] {
+        assert_eq!(
+            context(root.path(), "session", "a", 0, after)
+                .unwrap()
+                .entries
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
+    }
+}
+
+#[test]
+fn ancestor_traversal_does_not_inspect_cycles_past_the_completed_window() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","parentId":"b","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"before"}}"#,
+        "\n",
+    ));
+    for (before, ids) in [(0, vec!["a"]), (1, vec!["b", "a"])] {
+        assert_eq!(
+            context(root.path(), "session", "a", before, 0)
+                .unwrap()
+                .entries
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
+    }
+}
+
+#[test]
+fn ancestor_revisit_errors_and_names_the_cycle() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","parentId":"b","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"before"}}"#,
+        "\n",
+    ));
+    let error = context(root.path(), "session", "a", 2, 0)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cycle") && error.contains("a") && error.contains("b"),
+        "{error}"
+    );
+}
+
+#[test]
+fn ancestors_skip_metadata_and_empty_entries_without_spending_count() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"old","message":{"role":"user","content":"old"}}"#,
+        "\n",
+        r#"{"type":"custom","id":"state","parentId":"old","data":"secret"}"#,
+        "\n",
+        r#"{"type":"message","id":"system","parentId":"state","message":{"role":"system","content":"secret"}}"#,
+        "\n",
+        r#"{"type":"message","id":"empty","parentId":"system","message":{"role":"assistant","content":[{"type":"text","text":""},{"type":"image","data":"secret"}]}}"#,
+        "\n",
+        r#"{"type":"message","id":"a","parentId":"empty","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+    ));
+    let window = context(root.path(), "session", "a", 1, 0).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["old", "a"]
+    );
+}
+
+#[test]
+fn ancestors_follow_links_instead_of_file_or_timestamp_order() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"a","parentId":"middle","timestamp":"1","message":{"role":"user","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"oldest","parentId":null,"timestamp":"3","message":{"role":"user","content":"oldest"}}"#,
+        "\n",
+        r#"{"type":"message","id":"unrelated","timestamp":"2","message":{"role":"user","content":"not linked"}}"#,
+        "\n",
+        r#"{"type":"message","id":"middle","parentId":"oldest","timestamp":"4","message":{"role":"assistant","content":"middle"}}"#,
+        "\n",
+    ));
+    let window = context(root.path(), "session", "a", 2, 0).unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["oldest", "middle", "a"]
+    );
+    assert_eq!(
+        context(root.path(), "session", "a", 1, 0)
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["middle", "a"]
+    );
+}
+
+#[test]
+fn nonconversation_anchors_keep_identity_without_exposing_payloads() {
+    for entry in [
+        serde_json::json!({"type":"message","message":{"role":"system","content":"secret"}}),
+        serde_json::json!({"type":"message","message":{"role":"bashExecution","content":"secret","command":"secret","output":"secret"}}),
+        serde_json::json!({"type":"custom","data":{"secret":"secret"},"content":"secret"}),
+        serde_json::json!({"type":"compaction","summary":"secret"}),
+        serde_json::json!({"type":"branch_summary","summary":"secret"}),
+        serde_json::json!({"type":"model_change","provider":"secret"}),
+        serde_json::json!({"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"","thinkingSignature":"secret"},{"type":"image","data":"secret"}]}}),
+        serde_json::json!({"type":"message","message":{"role":"user","content":""}}),
+    ] {
+        let mut entry = entry;
+        entry["id"] = "a".into();
+        let root = session(&entry.to_string());
+        assert_eq!(
+            context(root.path(), "session", "a", 0, 0).unwrap().entries,
+            [ContextEntry {
+                id: "a".into(),
+                timestamp: "".into(),
+                blocks: vec![]
+            }]
+        );
+    }
+}
+
+#[test]
+fn all_conversation_roles_support_string_and_list_text() {
+    for (role, kind) in [
+        ("user", Kind::User),
+        ("assistant", Kind::Assistant),
+        ("toolResult", Kind::ToolResult),
+        ("custom_message", Kind::CustomMessage),
+    ] {
+        for content in [
+            serde_json::json!("visible"),
+            serde_json::json!([{"type":"image","data":"secret"},{"type":"thinking","thinking":"not assistant"},{"type":"toolCall","name":"not assistant"},{"type":"text","text":"visible"}]),
+        ] {
+            let line = if role == "custom_message" {
+                serde_json::json!({"type":role,"id":"a","content":content,"details":{"secret":"hidden"}})
+            } else {
+                serde_json::json!({"type":"message","id":"a","message":{"role":role,"content":content}})
+            };
+            let root = session(&line.to_string());
+            let window = context(root.path(), "session", "a", 0, 0).unwrap();
+            if role != "assistant" || content.is_string() {
+                assert_eq!(
+                    window.entries[0].blocks,
+                    [ContextBlock {
+                        kind,
+                        text: "visible".into()
+                    }],
+                    "{role}: {content}"
+                );
+            } else {
+                assert_eq!(
+                    window.entries[0].blocks.last().unwrap(),
+                    &ContextBlock {
+                        kind,
+                        text: "visible".into()
+                    }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn assistant_blocks_keep_original_order_without_empty_or_opaque_payloads() {
+    let root = session(
+        r#"{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"text","text":"first"},{"type":"image","data":"secret image"},{"type":"thinking","thinking":"reason","thinkingSignature":"secret signature"},{"type":"thinking","thinking":"","thinkingSignature":"encrypted"},{"type":"toolCall","name":"read","arguments":{"path":"x"}},{"type":"text","text":"last"},{"type":"text","text":""}]}}"#,
+    );
+    let window = context(root.path(), "session", "a", 0, 0).unwrap();
+    assert_eq!(window.entries.len(), 1);
+    assert_eq!(window.entries[0].timestamp, "");
+    let blocks: Vec<_> = window.entries[0]
+        .blocks
+        .iter()
+        .map(|b| (b.kind, b.text.as_str()))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            (Kind::Assistant, "first"),
+            (Kind::Thinking, "reason"),
+            (Kind::ToolCall, r#"read {"path":"x"}"#),
+            (Kind::Assistant, "last")
+        ]
+    );
+}
+
+#[test]
+fn zero_window_returns_the_complete_string_anchor() {
+    let text = format!("  École\n\n{}\n", "long text ".repeat(80));
+    let root = session(&serde_json::json!({"type":"message","id":"anchor","timestamp":"time","message":{"role":"user","content":text}}).to_string());
+    assert_eq!(
+        context(root.path(), "session", "anchor", 0, 0).unwrap(),
+        ContextWindow {
+            session_id: "session".into(),
+            anchor_id: "anchor".into(),
+            entries: vec![ContextEntry {
+                id: "anchor".into(),
+                timestamp: "time".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::User,
+                    text
+                }],
+            }],
+            fork: None,
+        }
+    );
+}

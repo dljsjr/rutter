@@ -1,8 +1,12 @@
 pub mod block;
 pub mod cli;
+pub mod context;
 pub mod duckdb;
 pub mod extract;
 pub mod normalize;
 pub mod output;
 pub mod rank;
 pub mod search;
+pub mod session;
+pub mod show;
+pub mod show_output;

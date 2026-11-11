@@ -1,0 +1,275 @@
+use rutter::block::Kind;
+use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
+use rutter::show_output::render;
+
+#[test]
+fn session_and_anchor_header_has_no_search_summary() {
+    let window = ContextWindow {
+        session_id: "session-one".into(),
+        anchor_id: "anchor-two".into(),
+        entries: vec![],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session session-one around entry anchor-two\n"
+    );
+}
+
+#[test]
+fn empty_anchor_has_marker_placeholder_and_final_blank_line() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "2026-01-01T09:00:02.000Z".into(),
+            blocks: vec![],
+        }],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n> 2026-01-01T09:00:02.000Z  entry anchor\n    [No conversation text.]\n\n"
+    );
+}
+
+#[test]
+fn anchor_block_renders_kind_and_text_without_placeholder() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "time".into(),
+            blocks: vec![ContextBlock {
+                kind: Kind::Assistant,
+                text: "It follows parent links.".into(),
+            }],
+        }],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n> time  entry anchor\n    assistant\n    It follows parent links.\n\n"
+    );
+}
+
+#[test]
+fn entries_keep_window_order_and_only_anchor_has_marker() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![
+            ContextEntry {
+                id: "z-before".into(),
+                timestamp: "2026-01-03".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::User,
+                    text: "Before.".into(),
+                }],
+            },
+            ContextEntry {
+                id: "anchor".into(),
+                timestamp: "2026-01-02".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::Assistant,
+                    text: "Anchor.".into(),
+                }],
+            },
+            ContextEntry {
+                id: "a-after".into(),
+                timestamp: "2026-01-01".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::User,
+                    text: "After.".into(),
+                }],
+            },
+        ],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n  2026-01-03  entry z-before\n    user\n    Before.\n\n> 2026-01-02  entry anchor\n    assistant\n    Anchor.\n\n  2026-01-01  entry a-after\n    user\n    After.\n\n"
+    );
+}
+
+#[test]
+fn multiline_text_keeps_unicode_blank_lines_and_original_whitespace() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "time".into(),
+            blocks: vec![ContextBlock {
+                kind: Kind::User,
+                text: "\n  École\t🦊\n\n    last  ".into(),
+            }],
+        }],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n> time  entry anchor\n    user\n    \n      École\t🦊\n    \n        last  \n\n"
+    );
+}
+
+#[test]
+fn trailing_newlines_and_blank_lines_are_preserved_without_an_extra_text_line() {
+    for (text, indented) in [
+        ("text\n", "    text\n"),
+        ("text\n\n\n", "    text\n    \n    \n"),
+        ("text\r\n\r\n", "    text\r\n    \r\n"),
+        ("\n", "    \n"),
+    ] {
+        let window = ContextWindow {
+            session_id: "s".into(),
+            anchor_id: "anchor".into(),
+            entries: vec![ContextEntry {
+                id: "anchor".into(),
+                timestamp: "time".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::User,
+                    text: text.into(),
+                }],
+            }],
+            fork: None,
+        };
+        assert_eq!(
+            render(&window),
+            format!("Session s around entry anchor\n> time  entry anchor\n    user\n{indented}\n"),
+            "text: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn fork_notice_follows_final_entry_with_continuation_ids() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![
+            ContextEntry {
+                id: "anchor".into(),
+                timestamp: "one".into(),
+                blocks: vec![],
+            },
+            ContextEntry {
+                id: "fork-point".into(),
+                timestamp: "two".into(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::Assistant,
+                    text: "Choose a branch.".into(),
+                }],
+            },
+        ],
+        fork: Some(Fork {
+            entry_id: "fork-point".into(),
+            children: vec!["child-a".into(), "child-b".into(), "child-c".into()],
+        }),
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n> one  entry anchor\n    [No conversation text.]\n\n  two  entry fork-point\n    assistant\n    Choose a branch.\n\nStopped at fork fork-point. Continuations: child-a, child-b, child-c.\n"
+    );
+}
+
+#[test]
+fn all_block_kinds_and_repeated_kinds_keep_original_order_in_one_entry() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "time".into(),
+            blocks: vec![
+                ContextBlock {
+                    kind: Kind::Thinking,
+                    text: "Consider links.\n".into(),
+                },
+                ContextBlock {
+                    kind: Kind::Assistant,
+                    text: "First answer.".into(),
+                },
+                ContextBlock {
+                    kind: Kind::ToolCall,
+                    text: "read {\"path\":\"notes.txt\"}".into(),
+                },
+                ContextBlock {
+                    kind: Kind::ToolResult,
+                    text: "Read result.".into(),
+                },
+                ContextBlock {
+                    kind: Kind::CustomMessage,
+                    text: "A notification.".into(),
+                },
+                ContextBlock {
+                    kind: Kind::User,
+                    text: "Continue.".into(),
+                },
+                ContextBlock {
+                    kind: Kind::Assistant,
+                    text: "Second answer.".into(),
+                },
+            ],
+        }],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n> time  entry anchor\n    thinking\n    Consider links.\n    assistant\n    First answer.\n    tool_call\n    read {\"path\":\"notes.txt\"}\n    tool_result\n    Read result.\n    custom_message\n    A notification.\n    user\n    Continue.\n    assistant\n    Second answer.\n\n"
+    );
+}
+
+#[test]
+fn text_longer_than_a_search_snippet_is_rendered_in_full() {
+    let text = "A quiet path follows the coast above the water.  Every morning the keeper walks past the wooden gate and checks the weather. Seabirds circle the rocks while the tide covers the sand. The village wakes slowly as boats leave the sheltered harbor. At the lighthouse a brass bell hangs beside the door, and a narrow stair winds upward through the old stone tower. From the top, the keeper can see green fields beyond the cliffs and distant sails on the horizon. By evening the lamps in the village reflect on the calm water, and the path is empty again. École 🦊.";
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "time".into(),
+            blocks: vec![ContextBlock {
+                kind: Kind::Assistant,
+                text: text.into(),
+            }],
+        }],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        format!(
+            "Session s around entry anchor\n> time  entry anchor\n    assistant\n    {text}\n\n"
+        )
+    );
+}
+
+#[test]
+fn missing_timestamps_leave_empty_fields_for_anchor_and_other_entries() {
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        entries: vec![
+            ContextEntry {
+                id: "before".into(),
+                timestamp: String::new(),
+                blocks: vec![ContextBlock {
+                    kind: Kind::User,
+                    text: "Before.".into(),
+                }],
+            },
+            ContextEntry {
+                id: "anchor".into(),
+                timestamp: String::new(),
+                blocks: vec![],
+            },
+        ],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        "Session s around entry anchor\n    entry before\n    user\n    Before.\n\n>   entry anchor\n    [No conversation text.]\n\n"
+    );
+}
