@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-
 use serde::Deserialize;
 
 use crate::block::{Kind, TextBlock};
 use crate::duckdb;
-use crate::scope::SessionFile;
+use crate::scope::{FileList, SessionFile};
 use crate::time::TimeRange;
 
 #[derive(Deserialize)]
@@ -34,29 +32,9 @@ pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<V
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let paths: Vec<(&str, &str)> = files
-        .iter()
-        .map(|file| {
-            file.path
-                .to_str()
-                .map(|path| (path, file.session_id.as_str()))
-                .ok_or_else(|| {
-                    anyhow::anyhow!("session file is not valid UTF-8: {}", file.path.display())
-                })
-        })
-        .collect::<anyhow::Result<_>>()?;
-    let session_ids: HashMap<&str, &str> = paths.iter().copied().collect();
-    let list = paths
-        .iter()
-        .map(|(path, _)| format!("'{}'", path.replace('\'', "''")))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let since = range.since.as_ref().map_or_else(String::new, |bound| {
-        format!(" AND timestamp >= '{}'", bound.as_str())
-    });
-    let until = range.until.as_ref().map_or_else(String::new, |bound| {
-        format!(" AND timestamp < '{}'", bound.as_str())
-    });
+    let files = FileList::new(files)?;
+    let list = files.sql();
+    let time = range.sql();
     let sql = format!(
         r#"
         SELECT filename, id, timestamp, role, text FROM (
@@ -76,7 +54,7 @@ pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<V
                 SELECT filename, id, timestamp,
                        CASE WHEN type = 'custom_message' THEN 'custom_message' ELSE message.role END AS role,
                        CASE WHEN type = 'custom_message' THEN content ELSE message.content END AS content
-                FROM read_json([{list}], columns = {{type: 'VARCHAR', id: 'VARCHAR',
+                FROM read_json({list}, columns = {{type: 'VARCHAR', id: 'VARCHAR',
                      timestamp: 'VARCHAR', content: 'JSON', message: 'STRUCT(role VARCHAR, content JSON)'}},
                      format = 'newline_delimited', ignore_errors = true,
                      maximum_object_size = 67108864, filename = true)
@@ -85,16 +63,13 @@ pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<V
                 )
             )
             WHERE b.type = 'text' OR (role = 'assistant' AND b.type IN ('thinking', 'toolCall'))
-        ) WHERE text <> ''{since}{until}
+        ) WHERE text <> ''{time}
     "#
     );
     let rows: Vec<Row> = duckdb::query(&sql)?;
     rows.into_iter()
         .map(|row| {
-            let session_id = session_ids
-                .get(row.filename.as_str())
-                .map(|id| (*id).to_owned())
-                .ok_or_else(|| anyhow::anyhow!("duckdb returned unknown file {}", row.filename))?;
+            let session_id = files.session_id(&row.filename)?;
             Ok(TextBlock {
                 session_id,
                 entry_id: row.id,

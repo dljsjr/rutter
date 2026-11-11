@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 pub struct Cli {
@@ -12,6 +12,12 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    Sessions {
+        #[arg(long, default_value_t = 20, value_parser = parse_limit)]
+        limit: usize,
+        #[command(flatten)]
+        scope: ScopeArgs,
+    },
     Show {
         #[arg(value_parser = parse_id)]
         session_id: String,
@@ -31,17 +37,23 @@ pub enum Command {
         exclude: Vec<String>,
         #[arg(long, default_value_t = 20, value_parser = parse_limit)]
         limit: usize,
-        #[arg(long, value_name = "PATH", conflicts_with = "session")]
-        project: Option<std::path::PathBuf>,
-        #[arg(long, value_name = "SESSION_ID", value_parser = parse_id)]
-        session: Option<String>,
-        #[arg(long)]
-        include_active: bool,
-        #[arg(long, value_name = "TIME")]
-        since: Option<String>,
-        #[arg(long, value_name = "TIME")]
-        until: Option<String>,
+        #[command(flatten)]
+        scope: ScopeArgs,
     },
+}
+
+#[derive(Args)]
+pub struct ScopeArgs {
+    #[arg(long, value_name = "PATH", conflicts_with = "session")]
+    pub project: Option<std::path::PathBuf>,
+    #[arg(long, value_name = "SESSION_ID", value_parser = parse_id)]
+    pub session: Option<String>,
+    #[arg(long)]
+    pub include_active: bool,
+    #[arg(long, value_name = "TIME")]
+    pub since: Option<String>,
+    #[arg(long, value_name = "TIME")]
+    pub until: Option<String>,
 }
 
 pub fn source(

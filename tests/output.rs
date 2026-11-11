@@ -374,6 +374,85 @@ Not searched: thinking 1.
     );
 }
 
+mod selection_scope_line {
+    use rutter::output::selection_scope_line;
+    use rutter::scope::{Project, Scope, Selection, SessionFile, Target};
+    use rutter::time::TimeRange;
+    use std::path::Path;
+
+    fn selection() -> Selection {
+        Selection {
+            files: vec![SessionFile {
+                path: "session.jsonl".into(),
+                session_id: "abc".into(),
+                project_dir: None,
+            }],
+            active_excluded: false,
+        }
+    }
+
+    #[test]
+    fn excluded_active_session_comes_from_the_selection() {
+        let scope = Scope {
+            target: Target::All,
+            active: Some("active".into()),
+        };
+        assert_eq!(
+            selection_scope_line(&selection(), &scope, &TimeRange::default()),
+            "Scope: 1 session.\n"
+        );
+        let selection = Selection {
+            active_excluded: true,
+            ..selection()
+        };
+        assert_eq!(
+            selection_scope_line(&selection, &scope, &TimeRange::default()),
+            "Scope: 1 session; active session excluded.\n"
+        );
+    }
+
+    #[test]
+    fn both_bounds_use_the_stored_utc_text() {
+        let zone = jiff::tz::TimeZone::UTC;
+        let range = TimeRange {
+            since: Some(rutter::time::since("2026-01-01T09:00:00Z", &zone).unwrap()),
+            until: Some(rutter::time::until("2026-01-02T09:00:00Z", &zone).unwrap()),
+        };
+        let scope = Scope {
+            target: Target::All,
+            active: None,
+        };
+        assert_eq!(
+            selection_scope_line(&selection(), &scope, &range),
+            "Scope: 1 session; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.\n"
+        );
+    }
+
+    #[test]
+    fn session_uses_the_target_id() {
+        let scope = Scope {
+            target: Target::Session("chosen".into()),
+            active: None,
+        };
+        assert_eq!(
+            selection_scope_line(&selection(), &scope, &TimeRange::default()),
+            "Scope: 1 session; session chosen.\n"
+        );
+    }
+
+    #[test]
+    fn project_uses_the_resolved_path_and_selected_file_count() {
+        let scope = Scope {
+            target: Target::Project(Project::resolve(Path::new("./project"), Path::new("/work"))),
+            active: None,
+        };
+        assert_eq!(
+            selection_scope_line(&selection(), &scope, &TimeRange::default()),
+            "Scope: 1 session; project /work/project.\n"
+        );
+    }
+}
+
 mod scope_line {
     use rutter::output::{ScopeLine, scope_line};
 

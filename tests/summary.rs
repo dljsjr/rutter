@@ -1,0 +1,354 @@
+use std::path::Path;
+
+use rutter::scope::{SessionFile, Source, discover};
+use rutter::summary::{SessionSummary, summaries};
+use rutter::time::{self, TimeRange};
+
+#[test]
+fn fixture_values_match_the_documented_rows() {
+    let files = discover(&Source::Root(Path::new("fixtures/sessions").into())).unwrap();
+    let rows = summaries(&files, &TimeRange::default()).unwrap();
+    let expected = [
+        (
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "2026-01-01T09:00:00.000Z",
+            "/Users/me/proj/a",
+            "2026-01-02T09:01:05.000Z",
+            "a15",
+            5,
+            3,
+            "Amber garden plans grow.",
+        ),
+        (
+            "bbbbbbbb-0000-4000-8000-000000000002",
+            "2026-01-02T09:00:00.000Z",
+            "/Users/me/proj/b",
+            "2026-01-02T09:00:13.000Z",
+            "b13",
+            3,
+            5,
+            "Shared ORCHARD meadow.",
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(id, started, cwd, activity, entry, user, assistant, text)| SessionSummary {
+            session_id: id.into(),
+            started: started.into(),
+            cwd: cwd.into(),
+            name: None,
+            last_activity: activity.into(),
+            last_entry_id: entry.into(),
+            user_messages: user,
+            assistant_messages: assistant,
+            first_user_text: Some(text.into()),
+        },
+    )
+    .collect::<Vec<_>>();
+    assert_eq!(rows, expected);
+}
+
+fn session(dir: &Path, id: &str, entries: &[serde_json::Value]) -> SessionFile {
+    let path = dir.join(format!("{id}.jsonl"));
+    let mut lines = vec![
+        serde_json::json!({"type":"session", "version":3, "id":"header-id",
+        "timestamp":"2026-01-01T09:00:00.000Z", "cwd":"/work/x"})
+        .to_string(),
+    ];
+    lines.extend(entries.iter().map(ToString::to_string));
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    SessionFile {
+        path,
+        session_id: id.into(),
+        project_dir: None,
+    }
+}
+
+fn message(id: &str, second: u8, role: &str, content: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"type":"message", "id":id,
+        "timestamp":format!("2026-01-01T09:00:{second:02}.000Z"),
+        "message":{"role":role,"content":content}})
+}
+
+#[test]
+fn equal_activity_is_ordered_by_the_supplied_session_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let entries = [message("u", 1, "user", "text".into())];
+    let mut files = [
+        session(dir.path(), "z", &entries),
+        session(dir.path(), "a", &entries),
+    ];
+    files[0].session_id = "a".into();
+    files[1].session_id = "z".into();
+    let rows = summaries(&files, &TimeRange::default()).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.session_id.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "z"]
+    );
+}
+
+#[test]
+fn since_includes_the_bound_and_excludes_sessions_without_entries_in_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        session(
+            dir.path(),
+            "selected",
+            &[
+                message("early", 1, "user", "early".into()),
+                message("on", 2, "user", "on".into()),
+                message("late", 3, "assistant", "late".into()),
+            ],
+        ),
+        session(
+            dir.path(),
+            "excluded",
+            &[message("old", 1, "user", "old".into())],
+        ),
+    ];
+    let range = TimeRange {
+        since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: None,
+    };
+    let rows = summaries(&files, &range).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].user_messages, 1);
+    assert_eq!(rows[0].assistant_messages, 1);
+    assert_eq!(rows[0].first_user_text.as_deref(), Some("on"));
+    assert_eq!(rows[0].last_entry_id, "late");
+    assert_eq!(rows[0].started, "2026-01-01T09:00:00.000Z");
+    assert_eq!(rows[0].cwd, "/work/x");
+}
+
+#[test]
+fn until_excludes_the_bound_and_makes_an_earlier_parent_the_last_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut late = message("late", 2, "assistant", "late".into());
+    late["parentId"] = "early".into();
+    let file = session(
+        dir.path(),
+        "s",
+        &[message("early", 1, "user", "early".into()), late],
+    );
+    let range = TimeRange {
+        since: None,
+        until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    let rows = summaries(&[file], &range).unwrap();
+    assert_eq!(rows[0].last_entry_id, "early");
+    assert_eq!(rows[0].last_activity, "2026-01-01T09:00:01.000Z");
+    assert_eq!(rows[0].assistant_messages, 0);
+}
+
+#[test]
+fn latest_name_ignores_the_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            serde_json::json!({"type":"session_info","id":"n1","timestamp":"2026-01-01T09:00:00.001Z","name":"old"}),
+            message("u", 1, "user", "text".into()),
+            serde_json::json!({"type":"session_info","id":"n2","timestamp":"2026-01-01T09:00:03.000Z","name":"latest"}),
+        ],
+    );
+    let range = TimeRange {
+        since: Some(time::since("2026-01-01T09:00:01Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    let rows = summaries(&[file], &range).unwrap();
+    assert_eq!(rows[0].name.as_deref(), Some("latest"));
+    assert_eq!(rows[0].last_entry_id, "u");
+}
+
+#[test]
+fn empty_latest_name_removes_an_older_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            serde_json::json!({"type":"session_info","id":"n1","timestamp":"2026-01-01T09:00:01.000Z","name":"old"}),
+            serde_json::json!({"type":"session_info","id":"n2","timestamp":"2026-01-01T09:00:02.000Z","name":""}),
+        ],
+    );
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0].name,
+        None
+    );
+}
+
+#[test]
+fn first_user_text_is_cut_to_one_thousand_characters_not_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[message("u", 1, "user", "é🌱".repeat(600).into())],
+    );
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0].first_user_text,
+        Some("é🌱".repeat(500))
+    );
+}
+
+#[test]
+fn latest_timestamp_selects_the_leaf_not_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = message("parent", 2, "user", "parent".into());
+    let mut leaf = message("leaf", 2, "assistant", "leaf".into());
+    leaf["parentId"] = "parent".into();
+    let file = session(dir.path(), "s", &[parent, leaf]);
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0].last_entry_id,
+        "leaf"
+    );
+}
+
+#[test]
+fn latest_timestamp_selects_the_leaf_whatever_the_order_of_the_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = message("a", 2, "user", "first".into());
+    let mut second = message("c", 2, "assistant", "second".into());
+    second["parentId"] = "a".into();
+    let mut leaf = message("b", 2, "user", "leaf".into());
+    leaf["parentId"] = "c".into();
+    let file = session(dir.path(), "s", &[first, second, leaf]);
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0].last_entry_id,
+        "b"
+    );
+}
+
+#[test]
+fn header_only_session_is_not_returned() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(dir.path(), "s", &[]);
+    assert!(
+        summaries(&[file], &TimeRange::default())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn no_user_message_has_no_first_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[message("a", 1, "assistant", "reply".into())],
+    );
+    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].first_user_text, None);
+    assert_eq!(rows[0].user_messages, 0);
+}
+
+#[test]
+fn image_only_first_user_does_not_take_text_from_a_later_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            message("later", 2, "user", "later text".into()),
+            message(
+                "first",
+                1,
+                "user",
+                serde_json::json!([{"type":"image","data":"abc"}]),
+            ),
+        ],
+    );
+    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].first_user_text, None);
+    assert_eq!(rows[0].user_messages, 2);
+}
+
+#[test]
+fn list_content_uses_only_the_first_text_element_in_list_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[message(
+            "u",
+            1,
+            "user",
+            serde_json::json!([
+                {"type":"image","text":"not text"}, {"type":"text","text":"first"}, {"type":"text","text":"second"}
+            ]),
+        )],
+    );
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0]
+            .first_user_text
+            .as_deref(),
+        Some("first")
+    );
+}
+
+#[test]
+fn fork_chooses_the_newest_leaf_even_when_an_older_leaf_is_stored_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = message("parent", 1, "user", "start".into());
+    let mut newest = message("new", 3, "assistant", "new".into());
+    newest["parentId"] = "parent".into();
+    let mut older = message("old", 2, "assistant", "old".into());
+    older["parentId"] = "parent".into();
+    let file = session(dir.path(), "s", &[parent, newest, older]);
+    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].last_entry_id, "new");
+    assert_eq!(rows[0].assistant_messages, 2);
+}
+
+#[test]
+fn stored_state_can_be_the_last_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            message("u", 1, "user", "text".into()),
+            serde_json::json!({"type":"custom","id":"state","parentId":"u","timestamp":"2026-01-01T09:00:02.000Z","data":{}}),
+        ],
+    );
+    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].last_entry_id, "state");
+    assert_eq!(rows[0].last_activity, "2026-01-01T09:00:02.000Z");
+    assert_eq!(rows[0].user_messages, 1);
+    assert_eq!(rows[0].assistant_messages, 0);
+}
+
+#[test]
+fn incomplete_last_line_does_not_change_the_summary() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(dir.path(), "s", &[message("u", 1, "user", "text".into())]);
+    let before = summaries(std::slice::from_ref(&file), &TimeRange::default()).unwrap();
+    let mut output = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file.path)
+        .unwrap();
+    write!(output, "{{\"type\":\"message\",\"id\":\"cut").unwrap();
+    assert_eq!(summaries(&[file], &TimeRange::default()).unwrap(), before);
+}
+
+#[test]
+fn quoted_path_is_read_without_altering_the_sql() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("it's ') a directory");
+    std::fs::create_dir(&path).unwrap();
+    let file = session(&path, "s", &[message("u", 1, "user", "text".into())]);
+    assert_eq!(
+        summaries(&[file], &TimeRange::default()).unwrap()[0].session_id,
+        "s"
+    );
+}
+
+#[test]
+fn empty_file_list_returns_no_rows_without_running_duckdb() {
+    assert!(summaries(&[], &TimeRange::default()).unwrap().is_empty());
+}

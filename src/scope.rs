@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -172,4 +173,44 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
         active_excluded: files.len() < before,
         files,
     })
+}
+
+pub struct FileList<'a> {
+    session_ids: HashMap<&'a str, &'a str>,
+    sql: String,
+}
+
+impl<'a> FileList<'a> {
+    pub fn new(files: &'a [SessionFile]) -> anyhow::Result<Self> {
+        let paths: Vec<(&str, &str)> = files
+            .iter()
+            .map(|file| {
+                file.path
+                    .to_str()
+                    .map(|path| (path, file.session_id.as_str()))
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("session file is not valid UTF-8: {}", file.path.display())
+                    })
+            })
+            .collect::<anyhow::Result<_>>()?;
+        let quoted: Vec<String> = paths
+            .iter()
+            .map(|(path, _)| format!("'{}'", path.replace('\'', "''")))
+            .collect();
+        Ok(Self {
+            session_ids: paths.into_iter().collect(),
+            sql: format!("[{}]", quoted.join(", ")),
+        })
+    }
+
+    pub fn sql(&self) -> &str {
+        &self.sql
+    }
+
+    pub fn session_id(&self, filename: &str) -> anyhow::Result<String> {
+        self.session_ids
+            .get(filename)
+            .map(|id| (*id).to_owned())
+            .ok_or_else(|| anyhow::anyhow!("duckdb returned unknown file {filename}"))
+    }
 }

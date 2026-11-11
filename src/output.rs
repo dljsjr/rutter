@@ -1,4 +1,6 @@
 use crate::block::{Kind, TextBlock};
+use crate::scope::{Scope, Selection, Target};
+use crate::time::TimeRange;
 use std::fmt::Write;
 
 pub fn snippet(text: &str, terms: &[String]) -> String {
@@ -106,6 +108,23 @@ pub struct ScopeLine {
     pub since: Option<String>,
     pub until: Option<String>,
     pub active_excluded: bool,
+}
+
+pub fn selection_scope_line(selection: &Selection, scope: &Scope, range: &TimeRange) -> String {
+    scope_line(&ScopeLine {
+        sessions: selection.files.len(),
+        project: match &scope.target {
+            Target::Project(project) => Some(project.path.to_string_lossy().into_owned()),
+            _ => None,
+        },
+        session: match &scope.target {
+            Target::Session(id) => Some(id.clone()),
+            _ => None,
+        },
+        since: range.since.as_ref().map(ToString::to_string),
+        until: range.until.as_ref().map(ToString::to_string),
+        active_excluded: selection.active_excluded,
+    })
 }
 
 pub fn scope_line(scope: &ScopeLine) -> String {

@@ -92,6 +92,35 @@ Every search ends with a `Scope` line. It gives the number of session files read
 Scope: 1 session; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
 ```
 
+## List sessions
+
+`sessions` lists the sessions in scope, newest first. It takes the same scope options as `search`, and `--limit`, which defaults to 20.
+
+```sh
+rutter sessions --project . --limit 5
+rutter sessions --since 2026-11-10
+rutter --session-dir ~/agent-sessions sessions
+```
+
+```text
+1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-8000-000000000001  last entry a15
+    started 2026-01-01T09:00:00.000Z  cwd /Users/me/proj/a  user 5  assistant 3
+    Amber garden plans grow.
+
+1 session with entries.
+Scope: 1 session; project /Users/me/proj-a.
+```
+
+The first line gives the time of the last activity, the session id and the id of the last entry. The second gives the start time, the working directory and the numbers of user and assistant messages. The last is the start of the first user message. A session with a name has a `name:` line before it.
+
+To read where a session ended, give its id and last entry to `show`:
+
+```sh
+rutter show aaaaaaaa-0000-4000-8000-000000000001 --around a15 --before 10 --after 0
+```
+
+With `--since` or `--until`, a session is listed when it has an entry in that time. The last activity, the last entry, the counts and the first user message then describe only the entries in that time. `--until` therefore shows where a session stood at that time.
+
 ## Read context around a hit
 
 Use the complete session id and entry id from a search hit:
@@ -108,9 +137,9 @@ The window follows parent links and skips metadata without spending the count. A
 
 ## Current limits
 
-Search supports keywords only. Both commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
+Search supports keywords only. All commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
 
-Regex search, opt-in kinds, custom-type and tool-name filters, session listings and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
+Regex search, opt-in kinds, custom-type and tool-name filters and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 
 ## Documentation
 

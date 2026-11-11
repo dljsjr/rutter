@@ -56,19 +56,6 @@ pub fn search(
         })
         .collect();
     let mut rendered = output::render(&hits, total, searched, &not_searched);
-    rendered.push_str(&output::scope_line(&output::ScopeLine {
-        sessions: selection.files.len(),
-        project: match &scope.target {
-            scope::Target::Project(project) => Some(project.path.to_string_lossy().into_owned()),
-            _ => None,
-        },
-        session: match &scope.target {
-            scope::Target::Session(id) => Some(id.clone()),
-            _ => None,
-        },
-        since: range.since.as_ref().map(ToString::to_string),
-        until: range.until.as_ref().map(ToString::to_string),
-        active_excluded: selection.active_excluded,
-    }));
+    rendered.push_str(&output::selection_scope_line(&selection, scope, range));
     Ok(rendered)
 }

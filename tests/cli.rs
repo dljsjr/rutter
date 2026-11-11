@@ -190,6 +190,209 @@ fn show_help_lists_required_ids_and_window_options() {
 }
 
 #[test]
+fn sessions_defaults_to_twenty_rows_without_scope_filters() {
+    use clap::Parser;
+    let cli = rutter::cli::Cli::try_parse_from(["rutter", "sessions"]).unwrap();
+    let rutter::cli::Command::Sessions { limit, scope } = cli.command else {
+        panic!("expected sessions command");
+    };
+    assert_eq!(limit, 20);
+    assert!(scope.project.is_none());
+    assert!(scope.session.is_none());
+    assert!(!scope.include_active);
+    assert!(scope.since.is_none());
+    assert!(scope.until.is_none());
+}
+
+#[test]
+fn sessions_accepts_a_custom_limit() {
+    use clap::Parser;
+    let cli = rutter::cli::Cli::try_parse_from(["rutter", "sessions", "--limit", "3"]).unwrap();
+    let rutter::cli::Command::Sessions { limit, .. } = cli.command else {
+        panic!("expected sessions command");
+    };
+    assert_eq!(limit, 3);
+}
+
+#[test]
+fn sessions_rejects_zero_limit_as_a_usage_error() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["--root", "fixtures/sessions", "sessions", "--limit", "0"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("limit must be at least 1"));
+}
+
+fn parsed_scope(command: &str, args: &[&str]) -> rutter::cli::ScopeArgs {
+    use clap::Parser;
+    let mut input = vec!["rutter", command];
+    if command == "search" {
+        input.extend(["--keyword", "harbor"]);
+    }
+    input.extend(args);
+    match rutter::cli::Cli::try_parse_from(input).unwrap().command {
+        rutter::cli::Command::Search { scope, .. }
+        | rutter::cli::Command::Sessions { scope, .. } => scope,
+        _ => panic!("expected scoped command"),
+    }
+}
+
+#[test]
+fn search_and_sessions_parse_the_project_path() {
+    for command in ["search", "sessions"] {
+        let scope = parsed_scope(command, &["--project", "./project"]);
+        assert_eq!(
+            scope.project.as_deref(),
+            Some(std::path::Path::new("./project"))
+        );
+    }
+}
+
+#[test]
+fn search_and_sessions_preserve_the_session_id() {
+    for command in ["search", "sessions"] {
+        assert_eq!(
+            parsed_scope(command, &["--session", " id "])
+                .session
+                .as_deref(),
+            Some(" id ")
+        );
+    }
+}
+
+#[test]
+fn search_and_sessions_parse_include_active() {
+    for command in ["search", "sessions"] {
+        assert!(parsed_scope(command, &["--include-active"]).include_active);
+    }
+}
+
+#[test]
+fn search_and_sessions_preserve_since_for_time_parsing() {
+    for command in ["search", "sessions"] {
+        assert_eq!(
+            parsed_scope(command, &["--since", "2026-01-02"])
+                .since
+                .as_deref(),
+            Some("2026-01-02")
+        );
+    }
+}
+
+#[test]
+fn search_and_sessions_preserve_until_for_time_parsing() {
+    for command in ["search", "sessions"] {
+        assert_eq!(
+            parsed_scope(command, &["--until", "2026-01-03T00:00:00Z"])
+                .until
+                .as_deref(),
+            Some("2026-01-03T00:00:00Z")
+        );
+    }
+}
+
+#[test]
+fn sessions_project_and_session_are_conflicting_usage_options() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "sessions",
+            "--project",
+            "/project",
+            "--session",
+            "id",
+        ])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("cannot be used with"));
+}
+
+#[test]
+fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
+    for args in [
+        [
+            "--session-dir",
+            "fixtures/sessions/--Users-me-proj-b--",
+            "sessions",
+            "--project",
+            "/project",
+        ],
+        [
+            "sessions",
+            "--project",
+            "/project",
+            "--session-dir",
+            "fixtures/sessions/--Users-me-proj-b--",
+        ],
+    ] {
+        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr("the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n");
+    }
+}
+
+#[test]
+fn sessions_help_names_the_limit_and_all_scope_options() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["sessions", "--help"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("Usage: rutter sessions")
+                .and(predicate::str::contains("--limit <LIMIT>"))
+                .and(predicate::str::contains("[default: 20]"))
+                .and(predicate::str::contains("--project <PATH>"))
+                .and(predicate::str::contains("--session <SESSION_ID>"))
+                .and(predicate::str::contains("--since <TIME>"))
+                .and(predicate::str::contains("--until <TIME>"))
+                .and(predicate::str::contains("--include-active")),
+        );
+}
+
+#[test]
+fn sessions_invalid_since_is_a_usage_error_with_the_accepted_forms() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["--root", "fixtures/sessions", "sessions", "--since", "7d"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr("invalid --since value '7d'; use YYYY-MM-DD or an RFC 3339 timestamp\n");
+}
+
+#[test]
+fn sessions_rejects_blank_session_and_empty_project_values() {
+    for (option, value) in [
+        ("--session", ""),
+        ("--session", " \t\n"),
+        ("--session", "\u{2003}"),
+        ("--project", ""),
+    ] {
+        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            .args(["--root", "fixtures/sessions", "sessions", option, value])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("error:"));
+    }
+}
+
+#[test]
+fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
+    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .args(["--root", "fixtures/sessions", "sessions", "--until", "7d"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr("invalid --until value '7d'; use YYYY-MM-DD or an RFC 3339 timestamp\n");
+}
+
+#[test]
 fn help_lists_search() {
     Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
         .arg("--help")
