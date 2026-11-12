@@ -15,6 +15,14 @@ cargo build --release
 ./target/release/rutter search --keyword 'compaction threshold' --limit 5
 ```
 
+To put `rutter` on `PATH`, install it into `~/.cargo/bin`. Run the same command again after each change, because the installed copy does not follow the repository:
+
+```sh
+cargo install --path . --locked
+```
+
+The [companion skill](skills/rutter/SKILL.md) teaches agents to use the installed command.
+
 The default session root is Pi's, `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
 
 ```sh
