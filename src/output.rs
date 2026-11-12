@@ -103,6 +103,7 @@ pub fn render(
 
 pub struct ScopeLine {
     pub sessions: usize,
+    pub harness: crate::harness::Harness,
     pub project: Option<String>,
     pub session: Option<String>,
     pub since: Option<String>,
@@ -110,9 +111,15 @@ pub struct ScopeLine {
     pub active_excluded: bool,
 }
 
-pub fn selection_scope_line(selection: &Selection, scope: &Scope, range: &TimeRange) -> String {
+pub fn selection_scope_line(
+    harness: crate::harness::Harness,
+    selection: &Selection,
+    scope: &Scope,
+    range: &TimeRange,
+) -> String {
     scope_line(&ScopeLine {
         sessions: selection.files.len(),
+        harness,
         project: match &scope.target {
             Target::Project(project) => Some(project.path.to_string_lossy().into_owned()),
             _ => None,
@@ -133,6 +140,7 @@ pub fn scope_line(scope: &ScopeLine) -> String {
     } else {
         format!("Scope: {} sessions", scope.sessions)
     };
+    let _ = write!(line, "; harness {}", scope.harness);
     let clauses = [
         ("project", &scope.project),
         ("session", &scope.session),

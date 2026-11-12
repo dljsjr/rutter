@@ -5,7 +5,7 @@ use rutter::harness::Harness;
 #[test]
 fn pi_binary_uses_home_for_the_default_root() {
     let home = tempfile::tempdir().unwrap();
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .env("HOME", home.path())
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -32,7 +32,7 @@ fn explicit_pi_matches_the_default_harness_for_every_command() {
         ],
     ] {
         let run = |explicit| {
-            let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+            let mut command = crate::clean_command();
             command
                 .env_remove("SANDPIPER_SESSION_ID")
                 .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -58,7 +58,7 @@ fn scope_uses_the_selected_harness_project_rule() {
         Some(std::path::Path::new("./a/../b")),
         None,
         false,
-        None,
+        vec![],
         std::path::Path::new("/work"),
     );
     let rutter::scope::Target::Project(project) = scope.target else {
@@ -118,7 +118,7 @@ fn source_uses_each_harness_default_root_from_the_given_home() {
 #[test]
 fn help_does_not_print_a_default_path_for_root() {
     let home = tempfile::tempdir().unwrap();
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .env("HOME", home.path())
         .arg("--help")
         .assert()
@@ -128,7 +128,7 @@ fn help_does_not_print_a_default_path_for_root() {
 
 #[test]
 fn unknown_harness_is_a_usage_error() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--harness", "unknown", "sessions"])
         .assert()
         .code(2)
@@ -137,13 +137,13 @@ fn unknown_harness_is_a_usage_error() {
 }
 
 #[test]
-fn harness_defaults_to_pi() {
+fn harness_is_absent_without_an_option() {
     use clap::Parser;
     assert_eq!(
         rutter::cli::Cli::try_parse_from(["rutter", "sessions"])
             .unwrap()
             .harness,
-        Harness::Pi
+        None
     );
 }
 
@@ -156,14 +156,14 @@ fn harness_option_parses_both_values_globally() {
             vec!["rutter", "sessions", "--harness", value],
         ] {
             let cli = rutter::cli::Cli::try_parse_from(args).unwrap();
-            assert_eq!(cli.harness, expected);
+            assert_eq!(cli.harness, Some(expected));
         }
     }
 }
 
 #[test]
 fn show_prints_context_without_search_output() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -218,7 +218,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
 fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
     for blank in ["", " \t\n", "\u{2003}"] {
         for (session, entry) in [(blank, "a5"), ("session", blank)] {
-            Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            clean_command()
                 .args([
                     "--root",
                     "fixtures/sessions",
@@ -243,7 +243,7 @@ fn show_requires_both_session_and_anchor_ids() {
         vec!["show", "--around", "a5"],
         vec!["show", "session", "--around"],
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args(["--root", "fixtures/sessions"])
             .args(args)
             .assert()
@@ -288,7 +288,7 @@ fn show_rejects_negative_invalid_and_overflowing_counts_as_usage_errors() {
     let overflow = format!("{}0", usize::MAX);
     for option in ["--before", "--after"] {
         for value in ["-1", "not-a-number", overflow.as_str()] {
-            Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            clean_command()
                 .args([
                     "--root",
                     "fixtures/sessions",
@@ -340,7 +340,7 @@ fn show_accepts_root_before_and_after_subcommand() {
 
 #[test]
 fn show_help_lists_required_ids_and_window_options() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--root", "fixtures/sessions", "show", "--help"])
         .assert()
         .success()
@@ -379,7 +379,7 @@ fn sessions_accepts_a_custom_limit() {
 
 #[test]
 fn sessions_rejects_zero_limit_as_a_usage_error() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--root", "fixtures/sessions", "sessions", "--limit", "0"])
         .assert()
         .code(2)
@@ -457,7 +457,7 @@ fn search_and_sessions_preserve_until_for_time_parsing() {
 
 #[test]
 fn sessions_project_and_session_are_conflicting_usage_options() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -491,7 +491,7 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
             "fixtures/sessions/--Users-me-proj-b--",
         ],
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args(args)
             .assert()
             .code(2)
@@ -502,7 +502,7 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
 
 #[test]
 fn sessions_help_names_the_limit_and_all_scope_options() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["sessions", "--help"])
         .assert()
         .success()
@@ -520,7 +520,7 @@ fn sessions_help_names_the_limit_and_all_scope_options() {
 
 #[test]
 fn sessions_invalid_since_is_a_usage_error_with_the_accepted_forms() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--root", "fixtures/sessions", "sessions", "--since", "7d"])
         .assert()
         .code(2)
@@ -536,7 +536,7 @@ fn sessions_rejects_blank_session_and_empty_project_values() {
         ("--session", "\u{2003}"),
         ("--project", ""),
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args(["--root", "fixtures/sessions", "sessions", option, value])
             .assert()
             .code(2)
@@ -547,7 +547,7 @@ fn sessions_rejects_blank_session_and_empty_project_values() {
 
 #[test]
 fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--root", "fixtures/sessions", "sessions", "--until", "7d"])
         .assert()
         .code(2)
@@ -557,7 +557,7 @@ fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
 
 #[test]
 fn help_lists_search() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .arg("--help")
         .assert()
         .success()
@@ -566,7 +566,7 @@ fn help_lists_search() {
 
 #[test]
 fn search_requires_keyword() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["--root", "fixtures/sessions", "search"])
         .assert()
         .code(2);
@@ -575,7 +575,7 @@ fn search_requires_keyword() {
 #[test]
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -609,7 +609,7 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
 
 #[test]
 fn search_rejects_zero_limit() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -642,10 +642,7 @@ fn search_accepts_root_before_and_after_subcommand() {
             "fixtures/sessions",
         ],
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
-            .args(args)
-            .assert()
-            .success();
+        clean_command().args(args).assert().success();
     }
 }
 
@@ -655,7 +652,7 @@ fn search_defaults_to_home_session_directory_and_twenty_hits() {
     let cli = rutter::cli::Cli::try_parse_from(["rutter", "search", "--keyword", "hello"]).unwrap();
     assert_eq!(
         rutter::cli::source(
-            cli.harness,
+            cli.harness.unwrap_or(Harness::Pi),
             cli.root,
             cli.session_dir,
             std::path::Path::new("/home/test")
@@ -779,7 +776,7 @@ fn invalid_kind_selections_exit_with_usage_error() {
         vec!["--exclude", "all"],
         vec!["--include", "user", "--exclude", "user"],
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -798,10 +795,10 @@ fn invalid_kind_selections_exit_with_usage_error() {
 fn scope_defaults_to_all_sessions_without_an_active_id() {
     use std::path::Path;
     assert_eq!(
-        rutter::cli::scope(Harness::Pi, None, None, false, None, Path::new("/work")),
+        rutter::cli::scope(Harness::Pi, None, None, false, vec![], Path::new("/work")),
         rutter::scope::Scope {
             target: rutter::scope::Target::All,
-            active: None
+            active: vec![]
         }
     );
 }
@@ -821,10 +818,13 @@ fn scope_keeps_only_nonempty_active_ids_unless_included() {
             None,
             None,
             include,
-            active.map(str::to_owned),
+            active.into_iter().map(str::to_owned).collect(),
             Path::new("/work"),
         );
-        assert_eq!(scope.active.as_deref(), expected);
+        assert_eq!(
+            scope.active,
+            expected.into_iter().map(str::to_owned).collect::<Vec<_>>()
+        );
     }
 }
 
@@ -839,7 +839,7 @@ fn scope_resolves_projects_and_preserves_session_ids() {
             Some(Path::new("./project")),
             None,
             false,
-            None,
+            vec![],
             cwd
         )
         .target,
@@ -850,14 +850,14 @@ fn scope_resolves_projects_and_preserves_session_ids() {
         ))
     );
     assert_eq!(
-        rutter::cli::scope(Harness::Pi, None, Some(" id ".into()), false, None, cwd).target,
+        rutter::cli::scope(Harness::Pi, None, Some(" id ".into()), false, vec![], cwd).target,
         Target::Session(" id ".into())
     );
 }
 
 #[test]
 fn project_and_session_options_conflict() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -883,7 +883,7 @@ fn search_rejects_blank_session_and_empty_project_values() {
         ("--session", "\u{2003}"),
         ("--project", ""),
     ] {
-        Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        clean_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -904,7 +904,7 @@ fn search_rejects_blank_session_and_empty_project_values() {
 fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
     for option in ["--since", "--until"] {
         for value in ["", "7d", "2026-01-01T09:00:00", "2026-02-30"] {
-            Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+            clean_command()
                 .env("TZ", "America/Chicago")
                 .args([
                     "--root",
@@ -927,7 +927,7 @@ fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
 
 #[test]
 fn search_help_names_scope_options_and_their_values() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .args(["search", "--help"])
         .assert()
         .success()
@@ -948,7 +948,7 @@ mod session_dir {
     const SESSION_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
     fn rutter() -> Command {
-        let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+        let mut command = crate::clean_command();
         command
             .env_remove("SANDPIPER_SESSION_ID")
             .env_remove("CLAUDE_CODE_SESSION_ID");
@@ -962,7 +962,7 @@ mod session_dir {
             .assert()
             .success()
             .stdout(
-                predicate::str::contains("Scope: 1 session.\n")
+                predicate::str::contains("Scope: 1 session; harness pi.\n")
                     .and(predicate::str::contains("2 matches")),
             );
     }
@@ -1067,7 +1067,7 @@ mod session_dir {
             .success()
             .stdout(
                 predicate::str::contains("1 match")
-                    .and(predicate::str::contains("Scope: 1 session.\n"))
+                    .and(predicate::str::contains("Scope: 1 session; harness pi.\n"))
                     .and(predicate::str::contains(dir.path().to_str().unwrap()).not()),
             );
     }
@@ -1133,7 +1133,10 @@ mod session_dir {
         let excluded = String::from_utf8(run(&[])).unwrap();
         assert!(excluded.contains("Scope: 0 sessions"), "{excluded}");
         let included = String::from_utf8(run(&["--include-active"])).unwrap();
-        assert!(included.contains("Scope: 1 session."), "{included}");
+        assert!(
+            included.contains("Scope: 1 session; harness pi."),
+            "{included}"
+        );
     }
 
     #[test]
@@ -1146,7 +1149,7 @@ mod session_dir {
                 .args(args)
                 .assert()
                 .success()
-                .stdout(predicate::str::contains("Scope: 1 session.\n"));
+                .stdout(predicate::str::contains("Scope: 1 session; harness pi.\n"));
         }
         rutter()
             .args([
@@ -1204,7 +1207,7 @@ mod session_dir {
 
 #[test]
 fn root_option_names_the_session_root_and_dir_is_not_an_option() {
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+    clean_command()
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args([
@@ -1216,8 +1219,10 @@ fn root_option_names_the_session_root_and_dir_is_not_an_option() {
         ])
         .assert()
         .success()
-        .stdout(predicate::str::ends_with("Scope: 2 sessions.\n"));
-    Command::new(assert_cmd::cargo::cargo_bin!("rutter"))
+        .stdout(predicate::str::ends_with(
+            "Scope: 2 sessions; harness pi.\n",
+        ));
+    clean_command()
         .args([
             "--dir",
             "fixtures/sessions",
@@ -1228,4 +1233,76 @@ fn root_option_names_the_session_root_and_dir_is_not_an_option() {
         .assert()
         .code(2)
         .stderr(predicate::str::contains("--dir"));
+}
+
+fn clean_command() -> Command {
+    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    for variable in [
+        "AI_AGENT",
+        "SANDPIPER_SESSION_ID",
+        "SANDPIPER_SESSION_FILE",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        command.env_remove(variable);
+    }
+    command
+}
+
+#[test]
+fn binary_defaults_to_the_callers_harness() {
+    for (agent, harness, root) in [
+        (Some("sandpiper"), "pi", "fixtures/sessions"),
+        (Some("pi"), "pi", "fixtures/sessions"),
+        (
+            Some("claude-code_2-1-322_agent"),
+            "claude-code",
+            "fixtures/claude-code/projects",
+        ),
+        (Some("unknown"), "pi", "fixtures/sessions"),
+        (None, "pi", "fixtures/sessions"),
+    ] {
+        let mut command = clean_command();
+        if let Some(agent) = agent {
+            command.env("AI_AGENT", agent);
+        }
+        command
+            .args(["--root", root, "sessions"])
+            .assert()
+            .success()
+            .stdout(predicates::str::ends_with(format!(
+                "Scope: 2 sessions; harness {harness}.\n"
+            )));
+    }
+}
+
+#[test]
+fn explicit_harness_wins_over_the_caller() {
+    for (agent, harness, root) in [
+        ("claude-code_test", "pi", "fixtures/sessions"),
+        ("sandpiper", "claude-code", "fixtures/claude-code/projects"),
+    ] {
+        clean_command()
+            .env("AI_AGENT", agent)
+            .args(["--harness", harness, "--root", root, "sessions"])
+            .assert()
+            .success()
+            .stdout(predicates::str::ends_with(format!(
+                "Scope: 2 sessions; harness {harness}.\n"
+            )));
+    }
+}
+
+#[test]
+fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
+    for (include, expected) in [(false, vec!["one", "two"]), (true, vec![])] {
+        let scope = rutter::cli::scope(
+            Harness::Pi,
+            None,
+            None,
+            include,
+            vec!["".into(), "one".into(), "".into(), "two".into()],
+            std::path::Path::new("/work"),
+        );
+        assert_eq!(scope.active, expected);
+    }
 }

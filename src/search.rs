@@ -56,6 +56,11 @@ pub fn search(
         })
         .collect();
     let mut rendered = output::render(&hits, total, searched, &not_searched);
-    rendered.push_str(&output::selection_scope_line(&selection, scope, range));
+    rendered.push_str(&output::selection_scope_line(
+        source.harness,
+        &selection,
+        scope,
+        range,
+    ));
     Ok(rendered)
 }

@@ -1,3 +1,39 @@
+use std::io::BufRead;
+
+#[derive(serde::Deserialize)]
+struct LinkEntry {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "customType")]
+    custom_type: Option<String>,
+    data: Option<LinkData>,
+}
+
+#[derive(serde::Deserialize)]
+struct LinkData {
+    #[serde(rename = "ccSessionId")]
+    session_id: String,
+}
+
+pub fn linked_claude_code_sessions(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
+    let file = std::fs::File::open(path)?;
+    let mut ids = Vec::new();
+    for line in std::io::BufReader::new(file).lines() {
+        let line = line?;
+        let Ok(entry) = serde_json::from_str::<LinkEntry>(&line) else {
+            continue;
+        };
+        if entry.kind == "custom"
+            && entry.custom_type.as_deref() == Some("pccp/cc-session")
+            && let Some(data) = entry.data
+            && !ids.contains(&data.session_id)
+        {
+            ids.push(data.session_id);
+        }
+    }
+    Ok(ids)
+}
+
 pub fn tables(files: &str) -> String {
     format!(
         r#"

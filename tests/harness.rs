@@ -85,3 +85,84 @@ fn pi_project_folder_wraps_the_absolute_path() {
         "--Users-me-proj-a--"
     );
 }
+
+#[test]
+fn caller_detection_follows_ai_agent() {
+    for (value, expected) in [
+        (Some("pi"), Harness::Pi),
+        (Some("sandpiper"), Harness::Pi),
+        (Some("claude-code"), Harness::ClaudeCode),
+        (Some("claude-code_2-1-322_agent"), Harness::ClaudeCode),
+        (Some(""), Harness::Pi),
+        (Some("unknown"), Harness::Pi),
+        (Some("my-claude-wrapper"), Harness::Pi),
+        (Some("not-claude-code"), Harness::Pi),
+        (None, Harness::Pi),
+    ] {
+        assert_eq!(Harness::detect(value), expected);
+    }
+}
+
+#[test]
+fn linked_sessions_reads_ids_in_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("active.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"one"}}
+{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"two"}}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
+        ["one", "two"]
+    );
+}
+
+#[test]
+fn linked_sessions_deduplicates_ids_at_first_appearance() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("active.jsonl");
+    let lines: Vec<_> = ["one", "two", "one", "three", "two"].into_iter().map(|id| format!(r#"{{"type":"custom","customType":"pccp/cc-session","data":{{"ccSessionId":"{id}"}}}}"#)).collect();
+    std::fs::write(&path, lines.join("\n")).unwrap();
+    assert_eq!(
+        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
+        ["one", "two", "three"]
+    );
+}
+
+#[test]
+fn linked_sessions_ignores_unrelated_entries_and_malformed_lines() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("active.jsonl");
+    std::fs::write(&path, concat!(
+        "{not json}\n",
+        "{\"type\":\"custom\",\"customType\":\"other\",\"data\":{\"ccSessionId\":\"wrong\"}}\n",
+        "{\"type\":\"custom_message\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"wrong\"}}\n",
+        "{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"right\",\"model\":\"m\"}}\n"
+    )).unwrap();
+    assert_eq!(
+        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
+        ["right"]
+    );
+}
+
+#[test]
+fn linked_sessions_accepts_an_empty_file() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert!(
+        rutter::harness::pi::linked_claude_code_sessions(file.path())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn linked_sessions_reports_a_missing_file() {
+    let directory = tempfile::tempdir().unwrap();
+    assert!(
+        rutter::harness::pi::linked_claude_code_sessions(&directory.path().join("missing"))
+            .is_err()
+    );
+}

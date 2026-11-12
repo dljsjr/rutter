@@ -67,6 +67,8 @@ cargo nextest run
 
 The tests need the `duckdb` command, version 2.0 or later, on `PATH`. Tests must never read the real session directory; they use `fixtures/` or data that the test builds.
 
+Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `SANDPIPER_SESSION_ID`, `SANDPIPER_SESSION_FILE` and `CLAUDE_CODE_SESSION_ID` itself, so that it does not take its harness or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent SANDPIPER_SESSION_FILE=/nonexistent/file` in its environment.
+
 ## Version Control
 
 Use `jj` for version control.

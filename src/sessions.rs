@@ -13,7 +13,10 @@ pub fn sessions(
     rows.truncate(limit);
     let mut rendered = crate::sessions_output::render(&rows, total);
     rendered.push_str(&crate::output::selection_scope_line(
-        &selection, scope, range,
+        source.harness,
+        &selection,
+        scope,
+        range,
     ));
     Ok(rendered)
 }

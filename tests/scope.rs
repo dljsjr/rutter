@@ -163,7 +163,7 @@ mod selection {
     fn all_target_keeps_every_file_in_order() {
         let scope = Scope {
             target: Target::All,
-            active: None,
+            active: vec![],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s2", "s3"]);
@@ -177,7 +177,7 @@ mod selection {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
             }),
-            active: None,
+            active: vec![],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
@@ -190,7 +190,7 @@ mod selection {
                 path: PathBuf::from("/z"),
                 dir_name: "--z--".into(),
             }),
-            active: None,
+            active: vec![],
         };
         let selection = select(files(), &scope).unwrap();
         assert!(selection.files.is_empty());
@@ -205,7 +205,7 @@ mod selection {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
             }),
-            active: None,
+            active: vec![],
         };
         let selection = select(vec![orphan, file("--a--", "s1")], &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
@@ -215,7 +215,7 @@ mod selection {
     fn session_target_keeps_files_with_that_id() {
         let scope = Scope {
             target: Target::Session("s2".into()),
-            active: None,
+            active: vec![],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
@@ -225,17 +225,28 @@ mod selection {
     fn missing_session_id_is_an_error() {
         let scope = Scope {
             target: Target::Session("nope".into()),
-            active: None,
+            active: vec![],
         };
         let error = select(files(), &scope).unwrap_err();
         assert_eq!(error.to_string(), "session nope not found");
     }
 
     #[test]
+    fn every_matching_active_id_is_removed() {
+        let scope = Scope {
+            target: Target::All,
+            active: vec!["s1".into(), "missing".into(), "s3".into()],
+        };
+        let selection = select(files(), &scope).unwrap();
+        assert_eq!(ids(&selection.files), ["s2"]);
+        assert!(selection.active_excluded);
+    }
+
+    #[test]
     fn active_session_is_removed_under_all() {
         let scope = Scope {
             target: Target::All,
-            active: Some("s2".into()),
+            active: vec!["s2".into()],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
@@ -249,7 +260,7 @@ mod selection {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
             }),
-            active: Some("s3".into()),
+            active: vec!["s3".into()],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
@@ -260,7 +271,7 @@ mod selection {
     fn active_session_is_kept_under_session_target() {
         let scope = Scope {
             target: Target::Session("s2".into()),
-            active: Some("s2".into()),
+            active: vec!["s2".into()],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
@@ -274,7 +285,7 @@ mod selection {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
             }),
-            active: Some("s2".into()),
+            active: vec!["s2".into()],
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);

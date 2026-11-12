@@ -35,12 +35,32 @@ fn scope_options(
         .transpose()
         .map_err(Error::Usage)?;
     let cwd = std::env::current_dir().map_err(anyhow::Error::from)?;
+    let mut active: Vec<String> = std::env::var(harness.active_variable())
+        .ok()
+        .into_iter()
+        .collect();
+    if harness == rutter::harness::Harness::ClaudeCode
+        && !args.include_active
+        && args.session.is_none()
+        && let Some(path) =
+            std::env::var_os("SANDPIPER_SESSION_FILE").filter(|path| !path.is_empty())
+    {
+        let path = std::path::PathBuf::from(path);
+        active.extend(
+            rutter::harness::pi::linked_claude_code_sessions(&path).map_err(|error| {
+                anyhow::anyhow!(
+                    "cannot read the active session file {}: {error}",
+                    path.display()
+                )
+            })?,
+        );
+    }
     let scope = rutter::cli::scope(
         harness,
         args.project.as_deref(),
         args.session,
         args.include_active,
-        std::env::var(harness.active_variable()).ok(),
+        active,
         &cwd,
     );
     Ok((scope, TimeRange { since, until }))
@@ -50,7 +70,11 @@ fn run(cli: Cli) -> Result<String, Error> {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let source = rutter::cli::source(cli.harness, cli.root, cli.session_dir, &home);
+    let ai_agent = std::env::var("AI_AGENT").ok();
+    let harness = cli
+        .harness
+        .unwrap_or_else(|| rutter::harness::Harness::detect(ai_agent.as_deref()));
+    let source = rutter::cli::source(harness, cli.root, cli.session_dir, &home);
     if matches!(&cli.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } if scope.project.is_some())
         && matches!(source.location, Location::SessionDir(_))
     {
@@ -61,7 +85,7 @@ fn run(cli: Cli) -> Result<String, Error> {
     }
     Ok(match cli.command {
         Command::Sessions { limit, scope } => {
-            let (scope, range) = scope_options(cli.harness, scope)?;
+            let (scope, range) = scope_options(harness, scope)?;
             rutter::sessions::sessions(&source, &scope, &range, limit)?
         }
         Command::Search {
@@ -72,7 +96,7 @@ fn run(cli: Cli) -> Result<String, Error> {
             scope,
         } => {
             let searched = rutter::cli::searched_kinds(&include, &exclude).map_err(Error::Usage)?;
-            let (scope, range) = scope_options(cli.harness, scope)?;
+            let (scope, range) = scope_options(harness, scope)?;
             rutter::search::search(&source, &keyword, &searched, limit, &scope, &range)?
         }
         Command::Show {

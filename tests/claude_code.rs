@@ -5,7 +5,7 @@ const SESSION_A: &str = "11111111-0000-4000-8000-000000000001";
 const SESSION_B: &str = "22222222-0000-4000-8000-000000000002";
 
 fn command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    let mut command = crate::clean_command();
     command
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -35,21 +35,21 @@ fn hits(output: &str) -> Vec<&str> {
 fn default_search_finds_four_harbor_hits_and_counts_the_unsearched_kinds() {
     let output = run(&["search", "--keyword", "harbor"]);
     assert_eq!(hits(&output).len(), 4, "{output}");
-    assert!(output.ends_with("4 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 2, custom_message 1.\nScope: 2 sessions.\n"), "{output}");
+    assert!(output.ends_with("4 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 2, custom_message 1.\nScope: 2 sessions; harness claude-code.\n"), "{output}");
 }
 
 #[test]
 fn include_all_finds_ten_harbor_hits_and_has_no_unsearched_line() {
     let output = run(&["search", "--keyword", "harbor", "--include", "all"]);
     assert_eq!(hits(&output).len(), 10, "{output}");
-    assert!(output.ends_with("10 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n"), "{output}");
+    assert!(output.ends_with("10 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions; harness claude-code.\n"), "{output}");
 }
 
 #[test]
 fn default_search_for_garden_finds_seven_hits() {
     let output = run(&["search", "--keyword", "garden"]);
     assert_eq!(hits(&output).len(), 7, "{output}");
-    assert!(output.ends_with("7 matches in user, assistant.\nNot searched: thinking 1, tool_call 2, tool_result 2, custom_message 1.\nScope: 2 sessions.\n"), "{output}");
+    assert!(output.ends_with("7 matches in user, assistant.\nNot searched: thinking 1, tool_call 2, tool_result 2, custom_message 1.\nScope: 2 sessions; harness claude-code.\n"), "{output}");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn one_included_kind_replaces_the_default_kinds() {
             .iter()
             .all(|line| line.contains("  tool_result  "))
     );
-    assert!(output.ends_with("2 matches in tool_result.\nNot searched: user 3, assistant 1, thinking 2, tool_call 1, custom_message 1.\nScope: 2 sessions.\n"), "{output}");
+    assert!(output.ends_with("2 matches in tool_result.\nNot searched: user 3, assistant 1, thinking 2, tool_call 1, custom_message 1.\nScope: 2 sessions; harness claude-code.\n"), "{output}");
 }
 
 #[test]
@@ -113,12 +113,12 @@ fn text_that_is_not_conversation_is_never_found() {
     ] {
         assert_eq!(
             run(&["search", "--keyword", marker, "--include", "all"]),
-            "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions.\n",
+            "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions; harness claude-code.\n",
             "{marker}"
         );
         assert_eq!(
             run(&["search", "--keyword", marker]),
-            "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n",
+            "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; harness claude-code.\n",
             "{marker}"
         );
     }
@@ -148,7 +148,7 @@ fn project_a_selects_the_folder_with_every_non_alphanumeric_character_dashed() {
         "/Users/me/proj-a",
     ]);
     assert_eq!(hits(&output).len(), 3, "{output}");
-    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 1.\nScope: 1 session; project /Users/me/proj-a.\n"), "{output}");
+    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 1.\nScope: 1 session; harness claude-code; project /Users/me/proj-a.\n"), "{output}");
 }
 
 #[test]
@@ -165,11 +165,11 @@ fn project_b_selects_the_other_folder() {
         output.contains(&format!("session {SESSION_B}  entry b01  ")),
         "{output}"
     );
-    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\nScope: 1 session; project /Users/me/proj-b.\n"), "{output}");
+    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 1, custom_message 0.\nScope: 1 session; harness claude-code; project /Users/me/proj-b.\n"), "{output}");
 }
 
 fn bare() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    let mut command = crate::clean_command();
     command
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -190,7 +190,7 @@ fn session_option_searches_only_that_session() {
     assert_eq!(hits(&output).len(), 1, "{output}");
     assert!(
         output.ends_with(&format!(
-            "{HARBOR_B_ONLY}Scope: 1 session; session {SESSION_B}.\n"
+            "{HARBOR_B_ONLY}Scope: 1 session; harness claude-code; session {SESSION_B}.\n"
         )),
         "{output}"
     );
@@ -207,7 +207,7 @@ fn since_leaves_out_the_earlier_blocks_but_keeps_the_selected_files() {
     ]);
     assert!(
         output.ends_with(&format!(
-            "{HARBOR_B_ONLY}Scope: 2 sessions; since 2026-01-02T00:00:00.000Z.\n"
+            "{HARBOR_B_ONLY}Scope: 2 sessions; harness claude-code; since 2026-01-02T00:00:00.000Z.\n"
         )),
         "{output}"
     );
@@ -227,7 +227,7 @@ fn until_leaves_out_the_later_blocks() {
         output.contains(&format!("session {SESSION_A}  entry a01  ")),
         "{output}"
     );
-    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 0.\nScope: 2 sessions; until 2026-01-01T09:00:10.000Z.\n"), "{output}");
+    assert!(output.ends_with("1 match in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 0.\nScope: 2 sessions; harness claude-code; until 2026-01-01T09:00:10.000Z.\n"), "{output}");
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn session_dir_searches_one_project_folder_without_its_subagent_transcripts() {
     ]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 3, "{output}");
-    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 1.\nScope: 1 session.\n"), "{output}");
+    assert!(output.ends_with("3 matches in user, assistant.\nNot searched: thinking 2, tool_call 1, tool_result 1, custom_message 1.\nScope: 1 session; harness claude-code.\n"), "{output}");
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn the_active_claude_code_session_is_left_out_and_reported() {
     let output = stdout(command);
     assert!(
         output.ends_with(&format!(
-            "{HARBOR_B_ONLY}Scope: 1 session; active session excluded.\n"
+            "{HARBOR_B_ONLY}Scope: 1 session; harness claude-code; active session excluded.\n"
         )),
         "{output}"
     );
@@ -268,7 +268,10 @@ fn the_sandpiper_variable_does_not_name_the_active_session_under_claude_code() {
         .args(["search", "--keyword", "harbor"]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 4, "{output}");
-    assert!(output.ends_with("Scope: 2 sessions.\n"), "{output}");
+    assert!(
+        output.ends_with("Scope: 2 sessions; harness claude-code.\n"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -282,7 +285,10 @@ fn include_active_keeps_the_active_session() {
     ]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 4, "{output}");
-    assert!(output.ends_with("Scope: 2 sessions.\n"), "{output}");
+    assert!(
+        output.ends_with("Scope: 2 sessions; harness claude-code.\n"),
+        "{output}"
+    );
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
@@ -311,7 +317,10 @@ fn without_root_the_claude_code_store_under_home_is_read() {
         .args(["search", "--keyword", "harbor"]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 4, "{output}");
-    assert!(output.ends_with("Scope: 2 sessions.\n"), "{output}");
+    assert!(
+        output.ends_with("Scope: 2 sessions; harness claude-code.\n"),
+        "{output}"
+    );
 }
 
 fn sessions_text() -> String {
@@ -326,7 +335,7 @@ fn sessions_text() -> String {
             "    name: Harbor planning\n",
             "    Plan the harbor garden.\n\n",
             "2 sessions with entries.\n",
-            "Scope: 2 sessions.\n"
+            "Scope: 2 sessions; harness claude-code.\n"
         ),
         a = SESSION_A,
         b = SESSION_B
@@ -493,7 +502,7 @@ fn a_sessions_row_gives_the_ids_that_open_the_end_of_the_session() {
 
 #[test]
 fn the_pi_harness_finds_nothing_in_claude_code_files() {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    let mut command = crate::clean_command();
     command
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -508,13 +517,13 @@ fn the_pi_harness_finds_nothing_in_claude_code_files() {
         ]);
     assert_eq!(
         stdout(command),
-        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions.\n"
+        "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; harness pi.\n"
     );
 }
 
 #[test]
 fn the_pi_harness_still_finds_three_harbor_matches_in_the_pi_fixtures() {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    let mut command = crate::clean_command();
     command
         .env_remove("SANDPIPER_SESSION_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
@@ -527,5 +536,194 @@ fn the_pi_harness_still_finds_three_harbor_matches_in_the_pi_fixtures() {
         ]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 3, "{output}");
-    assert!(output.ends_with("Scope: 2 sessions.\n"), "{output}");
+    assert!(
+        output.ends_with("Scope: 2 sessions; harness pi.\n"),
+        "{output}"
+    );
+}
+
+fn clean_command() -> Command {
+    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    for variable in [
+        "AI_AGENT",
+        "SANDPIPER_SESSION_ID",
+        "SANDPIPER_SESSION_FILE",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        command.env_remove(variable);
+    }
+    command
+}
+
+fn linked_session_file() -> tempfile::NamedTempFile {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), format!(r#"{{"type":"custom","customType":"pccp/cc-session","data":{{"ccSessionId":"{SESSION_A}"}}}}"#)).unwrap();
+    file
+}
+
+#[test]
+fn active_pi_copy_is_excluded_from_claude_code_search() {
+    let file = linked_session_file();
+    let mut command = command();
+    command
+        .env("SANDPIPER_SESSION_FILE", file.path())
+        .args(["search", "--keyword", "harbor"]);
+    let output = stdout(command);
+    assert!(
+        output.ends_with("Scope: 1 session; harness claude-code; active session excluded.\n"),
+        "{output}"
+    );
+    assert_eq!(hits(&output).len(), 1);
+}
+
+#[test]
+fn unreadable_active_file_reports_a_runtime_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("missing");
+    let reason = std::fs::File::open(&path).unwrap_err();
+    command()
+        .env("SANDPIPER_SESSION_FILE", &path)
+        .args(["search", "--keyword", "harbor"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(format!(
+            "cannot read the active session file {}: {reason}\n",
+            path.display()
+        ));
+}
+
+#[test]
+fn include_active_does_not_read_the_active_file() {
+    let directory = tempfile::tempdir().unwrap();
+    command()
+        .env("SANDPIPER_SESSION_FILE", directory.path().join("missing"))
+        .args(["search", "--keyword", "harbor", "--include-active"])
+        .assert()
+        .success()
+        .stdout(predicates::str::ends_with(
+            "Scope: 2 sessions; harness claude-code.\n",
+        ));
+}
+
+#[test]
+fn explicit_session_does_not_read_the_active_file() {
+    let directory = tempfile::tempdir().unwrap();
+    command()
+        .env("SANDPIPER_SESSION_FILE", directory.path().join("missing"))
+        .args(["search", "--keyword", "harbor", "--session", SESSION_A])
+        .assert()
+        .success()
+        .stdout(predicates::str::ends_with(format!(
+            "Scope: 1 session; harness claude-code; session {SESSION_A}.\n"
+        )));
+}
+
+#[test]
+fn active_pi_copy_is_kept_when_requested() {
+    let file = linked_session_file();
+    for options in [vec!["--include-active"], vec!["--session", SESSION_A]] {
+        let mut command = command();
+        command
+            .env("SANDPIPER_SESSION_FILE", file.path())
+            .args(["search", "--keyword", "harbor"])
+            .args(&options);
+        let output = stdout(command);
+        assert_eq!(hits(&output).len(), if options.len() == 1 { 4 } else { 3 });
+        assert!(!output.contains("active session excluded"));
+    }
+}
+
+#[test]
+fn linked_and_direct_active_ids_are_combined() {
+    let file = linked_session_file();
+    command()
+        .env("SANDPIPER_SESSION_FILE", file.path())
+        .env("CLAUDE_CODE_SESSION_ID", SESSION_B)
+        .args(["search", "--keyword", "harbor"])
+        .assert()
+        .success()
+        .stdout(predicates::str::ends_with(
+            "Scope: 0 sessions; harness claude-code; active session excluded.\n",
+        ));
+}
+
+#[test]
+fn pi_ignores_the_active_session_file() {
+    let file = linked_session_file();
+    for path in [
+        file.path().to_path_buf(),
+        file.path().with_extension("missing"),
+    ] {
+        clean_command()
+            .env("SANDPIPER_SESSION_FILE", path)
+            .args([
+                "--harness",
+                "pi",
+                "--root",
+                "fixtures/sessions",
+                "search",
+                "--keyword",
+                "harbor",
+            ])
+            .assert()
+            .success()
+            .stdout(predicates::str::ends_with(
+                "Scope: 2 sessions; harness pi.\n",
+            ));
+    }
+}
+
+#[test]
+fn sessions_applies_the_linked_active_session_rules() {
+    let file = linked_session_file();
+    let missing = file.path().with_extension("missing");
+    command()
+        .env("SANDPIPER_SESSION_FILE", file.path())
+        .arg("sessions")
+        .assert()
+        .success()
+        .stdout(predicates::str::ends_with(
+            "Scope: 1 session; harness claude-code; active session excluded.\n",
+        ));
+    command().env("SANDPIPER_SESSION_FILE", file.path()).env("CLAUDE_CODE_SESSION_ID", SESSION_B).arg("sessions").assert().success().stdout("No sessions with entries.\nScope: 0 sessions; harness claude-code; active session excluded.\n");
+    for path in [file.path(), missing.as_path()] {
+        command()
+            .env("SANDPIPER_SESSION_FILE", path)
+            .args(["sessions", "--include-active"])
+            .assert()
+            .success()
+            .stdout(sessions_text());
+        command()
+            .env("SANDPIPER_SESSION_FILE", path)
+            .args(["sessions", "--session", SESSION_A])
+            .assert()
+            .success()
+            .stdout(predicates::str::ends_with(format!(
+                "Scope: 1 session; harness claude-code; session {SESSION_A}.\n"
+            )));
+    }
+    let reason = std::fs::File::open(&missing).unwrap_err();
+    command()
+        .env("SANDPIPER_SESSION_FILE", &missing)
+        .arg("sessions")
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(format!(
+            "cannot read the active session file {}: {reason}\n",
+            missing.display()
+        ));
+}
+
+#[test]
+fn an_empty_active_file_variable_names_no_file() {
+    command()
+        .env("SANDPIPER_SESSION_FILE", "")
+        .args(["search", "--keyword", "harbor"])
+        .assert()
+        .success()
+        .stdout(predicates::str::ends_with(
+            "Scope: 2 sessions; harness claude-code.\n",
+        ));
 }

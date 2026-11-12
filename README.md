@@ -26,7 +26,7 @@ This prints three hits, followed by:
 ```text
 3 matches in user, assistant.
 Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
-Scope: 2 sessions.
+Scope: 2 sessions; harness pi.
 ```
 
 ## Search an isolated session store
@@ -44,10 +44,12 @@ rutter --session-dir ~/agent-sessions show <SESSION_ID> --around <ENTRY_ID>
 
 A harness is a program that writes session files. `--harness` says which one wrote the store. Every command and option then works the same way.
 
-| `--harness`    | Default root                      | Active session variable  |
-| -------------- | --------------------------------- | ------------------------ |
-| `pi` (default) | `$HOME/.sandpiper/agent/sessions` | `SANDPIPER_SESSION_ID`   |
-| `claude-code`  | `$HOME/.claude/projects`          | `CLAUDE_CODE_SESSION_ID` |
+| `--harness`   | Default root                      | Active session variable  |
+| ------------- | --------------------------------- | ------------------------ |
+| `pi`          | `$HOME/.sandpiper/agent/sessions` | `SANDPIPER_SESSION_ID`   |
+| `claude-code` | `$HOME/.claude/projects`          | `CLAUDE_CODE_SESSION_ID` |
+
+Without `--harness`, rutter reads the harness that called it. A harness puts its name in the variable `AI_AGENT` for the commands it runs. `pi` and `sandpiper` give `pi`. A value that starts with `claude-code` gives `claude-code`. In a normal terminal, where `AI_AGENT` is not set, the harness is `pi`. The `Scope` line always names the harness that was read.
 
 ```sh
 rutter --harness claude-code sessions --project . --limit 5
@@ -60,7 +62,7 @@ One command reads one harness. Things to know about Claude Code sessions:
 - Tool results are `tool_result`, although Claude Code stores them in user entries. Text that Claude Code itself put into the conversation is `custom_message`. A message that you sent while the assistant was working is `user`.
 - Claude Code writes one line for each part of a reply. rutter joins the lines of one reply into one entry, and the results of its tool calls into the next entry. An entry id is the `uuid` of the entry's first line.
 - `show` stops at an entry with two entries after it. That is a rewind or an edited prompt, a failed request beside its retry, or text that Claude Code put in beside another message.
-- A program that runs `claude -p`, such as a pi extension that uses Claude Code as its model, also writes sessions here. They repeat what the other program's own sessions hold.
+- A program that runs `claude -p`, such as a pi extension that uses Claude Code as its model, also writes sessions here. They repeat what the other program's own sessions hold. Inside a Sandpiper session, rutter leaves out the copies of that session together with the active session. It finds them through `SANDPIPER_SESSION_FILE`.
 
 ## Search scope
 
@@ -106,12 +108,12 @@ rutter search --keyword 'compaction threshold' --session <SESSION_ID>
 
 `--project` selects the folder that Pi made for exactly that directory. Sessions started in a subdirectory are in another folder and are not included. The path is not checked against the disk, and symbolic links are not resolved.
 
-Sandpiper sets `SANDPIPER_SESSION_ID` in every session. rutter leaves that session out of a search, so that an agent does not find its own questions. `--include-active` and `--session` turn this off.
+Sandpiper sets `SANDPIPER_SESSION_ID` in every session. rutter leaves that session out of a search, so that an agent does not find its own questions. `--include-active` and `--session` turn this off. In a normal terminal the variable is not set, and nothing is left out.
 
-Every search ends with a `Scope` line. It gives the number of session files read, the filters as rutter understood them, and whether the active session was left out:
+Every search ends with a `Scope` line. It gives the number of session files read, the harness, the filters as rutter understood them, and whether the active session was left out:
 
 ```text
-Scope: 1 session; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
+Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
 ```
 
 ## List sessions
@@ -130,7 +132,7 @@ rutter --session-dir ~/agent-sessions sessions
     Amber garden plans grow.
 
 1 session with entries.
-Scope: 1 session; project /Users/me/proj-a.
+Scope: 1 session; harness pi; project /Users/me/proj-a.
 ```
 
 The first line gives the time of the last activity, the session id and the id of the last entry. The second gives the start time, the working directory and the numbers of user and assistant messages. The last is the start of the first user message. A session with a name has a `name:` line before it.

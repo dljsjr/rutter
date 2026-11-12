@@ -10,7 +10,23 @@ pub enum Harness {
     ClaudeCode,
 }
 
+impl std::fmt::Display for Harness {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Pi => "pi",
+            Self::ClaudeCode => "claude-code",
+        })
+    }
+}
+
 impl Harness {
+    pub fn detect(ai_agent: Option<&str>) -> Self {
+        match ai_agent {
+            Some(value) if value.starts_with("claude-code") => Self::ClaudeCode,
+            _ => Self::Pi,
+        }
+    }
+
     pub fn tables(self, files: &str) -> String {
         match self {
             Self::Pi => pi::tables(files),

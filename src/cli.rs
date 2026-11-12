@@ -2,8 +2,8 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 pub struct Cli {
-    #[arg(long, global = true, value_enum, default_value = "pi")]
-    pub harness: crate::harness::Harness,
+    #[arg(long, global = true, value_enum)]
+    pub harness: Option<crate::harness::Harness>,
     #[arg(long, global = true)]
     pub root: Option<std::path::PathBuf>,
     #[arg(long, global = true, conflicts_with = "root")]
@@ -129,7 +129,7 @@ pub fn scope(
     project: Option<&std::path::Path>,
     session: Option<String>,
     include_active: bool,
-    active: Option<String>,
+    active: Vec<String>,
     cwd: &std::path::Path,
 ) -> crate::scope::Scope {
     use crate::scope::{Project, Scope, Target};
@@ -140,6 +140,9 @@ pub fn scope(
     };
     Scope {
         target,
-        active: active.filter(|id| !id.is_empty() && !include_active),
+        active: active
+            .into_iter()
+            .filter(|id| !id.is_empty() && !include_active)
+            .collect(),
     }
 }

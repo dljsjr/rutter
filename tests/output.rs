@@ -395,19 +395,29 @@ mod selection_scope_line {
     fn excluded_active_session_comes_from_the_selection() {
         let scope = Scope {
             target: Target::All,
-            active: Some("active".into()),
+            active: vec!["active".into()],
         };
         assert_eq!(
-            selection_scope_line(&selection(), &scope, &TimeRange::default()),
-            "Scope: 1 session.\n"
+            selection_scope_line(
+                rutter::harness::Harness::Pi,
+                &selection(),
+                &scope,
+                &TimeRange::default()
+            ),
+            "Scope: 1 session; harness pi.\n"
         );
         let selection = Selection {
             active_excluded: true,
             ..selection()
         };
         assert_eq!(
-            selection_scope_line(&selection, &scope, &TimeRange::default()),
-            "Scope: 1 session; active session excluded.\n"
+            selection_scope_line(
+                rutter::harness::Harness::Pi,
+                &selection,
+                &scope,
+                &TimeRange::default()
+            ),
+            "Scope: 1 session; harness pi; active session excluded.\n"
         );
     }
 
@@ -420,11 +430,11 @@ mod selection_scope_line {
         };
         let scope = Scope {
             target: Target::All,
-            active: None,
+            active: vec![],
         };
         assert_eq!(
-            selection_scope_line(&selection(), &scope, &range),
-            "Scope: 1 session; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.\n"
+            selection_scope_line(rutter::harness::Harness::Pi, &selection(), &scope, &range),
+            "Scope: 1 session; harness pi; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.\n"
         );
     }
 
@@ -432,11 +442,16 @@ mod selection_scope_line {
     fn session_uses_the_target_id() {
         let scope = Scope {
             target: Target::Session("chosen".into()),
-            active: None,
+            active: vec![],
         };
         assert_eq!(
-            selection_scope_line(&selection(), &scope, &TimeRange::default()),
-            "Scope: 1 session; session chosen.\n"
+            selection_scope_line(
+                rutter::harness::Harness::Pi,
+                &selection(),
+                &scope,
+                &TimeRange::default()
+            ),
+            "Scope: 1 session; harness pi; session chosen.\n"
         );
     }
 
@@ -448,11 +463,16 @@ mod selection_scope_line {
                 Path::new("./project"),
                 Path::new("/work"),
             )),
-            active: None,
+            active: vec![],
         };
         assert_eq!(
-            selection_scope_line(&selection(), &scope, &TimeRange::default()),
-            "Scope: 1 session; project /work/project.\n"
+            selection_scope_line(
+                rutter::harness::Harness::Pi,
+                &selection(),
+                &scope,
+                &TimeRange::default()
+            ),
+            "Scope: 1 session; harness pi; project /work/project.\n"
         );
     }
 }
@@ -463,6 +483,7 @@ mod scope_line {
     fn base(sessions: usize) -> ScopeLine {
         ScopeLine {
             sessions,
+            harness: rutter::harness::Harness::Pi,
             project: None,
             session: None,
             since: None,
@@ -473,17 +494,17 @@ mod scope_line {
 
     #[test]
     fn zero_sessions_is_plural() {
-        assert_eq!(scope_line(&base(0)), "Scope: 0 sessions.\n");
+        assert_eq!(scope_line(&base(0)), "Scope: 0 sessions; harness pi.\n");
     }
 
     #[test]
     fn one_session_is_singular() {
-        assert_eq!(scope_line(&base(1)), "Scope: 1 session.\n");
+        assert_eq!(scope_line(&base(1)), "Scope: 1 session; harness pi.\n");
     }
 
     #[test]
     fn two_sessions_is_plural() {
-        assert_eq!(scope_line(&base(2)), "Scope: 2 sessions.\n");
+        assert_eq!(scope_line(&base(2)), "Scope: 2 sessions; harness pi.\n");
     }
 
     #[test]
@@ -494,7 +515,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 1 session; project /Users/me/proj-b.\n"
+            "Scope: 1 session; harness pi; project /Users/me/proj-b.\n"
         );
     }
 
@@ -504,7 +525,10 @@ mod scope_line {
             session: Some("abc".into()),
             ..base(1)
         };
-        assert_eq!(scope_line(&line), "Scope: 1 session; session abc.\n");
+        assert_eq!(
+            scope_line(&line),
+            "Scope: 1 session; harness pi; session abc.\n"
+        );
     }
 
     #[test]
@@ -515,7 +539,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 2 sessions; since 2026-01-02T06:00:00.000Z.\n"
+            "Scope: 2 sessions; harness pi; since 2026-01-02T06:00:00.000Z.\n"
         );
     }
 
@@ -527,7 +551,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 2 sessions; until 2026-01-02T06:00:00.000Z.\n"
+            "Scope: 2 sessions; harness pi; until 2026-01-02T06:00:00.000Z.\n"
         );
     }
 
@@ -539,7 +563,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 1 session; active session excluded.\n"
+            "Scope: 1 session; harness pi; active session excluded.\n"
         );
     }
 
@@ -547,6 +571,7 @@ mod scope_line {
     fn all_clauses_appear_in_the_specified_order() {
         let line = ScopeLine {
             sessions: 3,
+            harness: rutter::harness::Harness::Pi,
             project: Some("/p".into()),
             session: Some("s".into()),
             since: Some("A".into()),
@@ -555,7 +580,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 3 sessions; project /p; session s; since A; until B; active session excluded.\n"
+            "Scope: 3 sessions; harness pi; project /p; session s; since A; until B; active session excluded.\n"
         );
     }
 }

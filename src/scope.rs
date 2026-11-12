@@ -141,7 +141,7 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
     pub target: Target,
-    pub active: Option<String>,
+    pub active: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,16 +171,10 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
             });
         }
     };
-    let Some(active) = &scope.active else {
-        return Ok(Selection {
-            files: chosen,
-            active_excluded: false,
-        });
-    };
     let before = chosen.len();
     let files: Vec<SessionFile> = chosen
         .into_iter()
-        .filter(|file| &file.session_id != active)
+        .filter(|file| !scope.active.contains(&file.session_id))
         .collect();
     Ok(Selection {
         active_excluded: files.len() < before,

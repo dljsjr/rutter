@@ -45,7 +45,7 @@ fn session(entries: &[serde_json::Value]) -> tempfile::TempDir {
 }
 
 fn command(root: &Path) -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    let mut command = crate::clean_command();
     command.arg("--root").arg(root);
     command
 }
@@ -275,4 +275,17 @@ fn failing_duckdb_keeps_its_diagnostic_on_stderr_and_exits_one() {
         .stderr(predicate::str::contains(
             "duckdb failed: show-duckdb-failure",
         ));
+}
+
+fn clean_command() -> Command {
+    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    for variable in [
+        "AI_AGENT",
+        "SANDPIPER_SESSION_ID",
+        "SANDPIPER_SESSION_FILE",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        command.env_remove(variable);
+    }
+    command
 }
