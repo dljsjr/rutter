@@ -69,6 +69,21 @@ The tests need the `duckdb` command, version 2.0 or later, on `PATH`. Tests must
 
 Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `SANDPIPER_SESSION_ID`, `SANDPIPER_SESSION_FILE` and `CLAUDE_CODE_SESSION_ID` itself, so that it does not take its harness or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent SANDPIPER_SESSION_FILE=/nonexistent/file` in its environment.
 
+## Packaging
+
+The repository root is also a pi package (`package.json`, `extensions/rutter.ts`) and a Claude Code plugin and marketplace (`.claude-plugin/`, `hooks/hooks.json`). Both build this checkout with `scripts/setup.sh` and run it through `bin/rutter`. Both scripts are POSIX `sh`. The skill is `skills/rutter/SKILL.md`. [Sprint 8](.sandpiper/docs/sprints/sprint-08.md#package) records the design.
+
+Check a change to these files with:
+
+```sh
+sh tests/package_test.sh
+shellcheck -s sh scripts/setup.sh bin/rutter tests/package_test.sh
+shfmt -d scripts/setup.sh bin/rutter tests/package_test.sh
+claude plugin validate .
+```
+
+`claude plugin validate .` warns that `version` is missing. Leave it out, so that Claude Code takes the commit as the version and installs follow new commits.
+
 ## Version Control
 
 Use `jj` for version control.

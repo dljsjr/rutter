@@ -15,13 +15,22 @@ cargo build --release
 ./target/release/rutter search --keyword 'compaction threshold' --limit 5
 ```
 
-To put `rutter` on `PATH`, install it into `~/.cargo/bin`. Run the same command again after each change, because the installed copy does not follow the repository:
+To put `rutter` on `PATH` in your own shell, install it into `~/.cargo/bin`. Run the same command again after each change, because the installed copy does not follow the repository:
 
 ```sh
 cargo install --path . --locked
 ```
 
-The [companion skill](skills/rutter/SKILL.md) teaches agents to use the installed command.
+## Install for agents
+
+The repository is also a pi package and a Claude Code plugin. Either one gives agents the `rutter` command and the [companion skill](skills/rutter/SKILL.md), which teaches them the commands for common questions about past sessions. Both need a Rust toolchain and the `duckdb` command, version 2.0 or later, on the machine.
+
+| Harness         | Install                                                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| pi or Sandpiper | `pi install <SOURCE>` or `sandpiper install <SOURCE>`, where the source is a local checkout or `git:` followed by the repository URL |
+| Claude Code     | `claude plugin marketplace add <SOURCE>`, then `claude plugin install rutter@rutter`                                                 |
+
+Each builds its own copy of the source with `scripts/setup.sh`: pi when it installs or updates the package, and Claude Code at the start of each session. The script does nothing when the binary is newer than every source file, so the check is quick. A Claude Code session reports a failed build to the agent. Until the build finishes, `rutter` says that it is not built yet. A pi package installed from a local checkout runs no install step, so its extension also runs the script at the start of each session.
 
 The default session root is Pi's, `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
 

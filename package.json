@@ -1,0 +1,23 @@
+{
+  "name": "rutter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Search and read past coding-agent sessions with the rutter CLI",
+  "keywords": [
+    "pi-package"
+  ],
+  "scripts": {
+    "postinstall": "sh scripts/setup.sh"
+  },
+  "pi": {
+    "skills": [
+      "./skills/rutter"
+    ],
+    "extensions": [
+      "./extensions/rutter.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

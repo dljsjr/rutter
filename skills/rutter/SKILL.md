@@ -5,7 +5,7 @@ description: Searches and reads past coding-agent sessions (Sandpiper, Pi and Cl
 
 # rutter
 
-rutter searches the session files of coding agents on every query and never changes them. It needs `rutter` and `duckdb` 2.0 or later on `PATH`. If `rutter` is missing, tell the user to run `cargo install --path . --locked` in the rutter repository, which holds the real files of this skill.
+rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet or that `duckdb` is missing, show the user its message instead of building or installing anything yourself.
 
 Use the journal, tasks and docs first. When they answer the question, answer from them and stop. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself.
 

@@ -1,0 +1,5 @@
+{
+  "name": "rutter",
+  "description": "Search and read past coding-agent sessions with the rutter CLI",
+  "author": { "name": "Doug Stephen" }
+}

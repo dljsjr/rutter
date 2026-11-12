@@ -1,0 +1,158 @@
+#!/bin/sh
+# Tests for scripts/setup.sh and bin/rutter. Run: sh tests/package_test.sh
+set -u
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failures=0
+
+assert_eq() {
+	if [ "$2" = "$3" ]; then
+		printf 'ok   %s\n' "$1"
+	else
+		failures=$((failures + 1))
+		printf 'FAIL %s\n  expected:\n%s\n  actual:\n%s\n' "$1" "$2" "$3"
+	fi
+}
+
+# A package root with copies of the two scripts and stand-in sources.
+package() {
+	pkg="$work/$1"
+	mkdir -p "$pkg/scripts" "$pkg/bin" "$pkg/src"
+	cp "$repo/scripts/setup.sh" "$pkg/scripts/setup.sh"
+	cp "$repo/bin/rutter" "$pkg/bin/rutter"
+	: >"$pkg/src/main.rs"
+	: >"$pkg/Cargo.toml"
+	: >"$pkg/Cargo.lock"
+}
+
+# A binary in the package that prints its arguments.
+built() {
+	mkdir -p "$pkg/target/release"
+	printf '#!/bin/sh\nprintf "rutter %%s\\n" "$*"\n' >"$pkg/target/release/rutter"
+	chmod +x "$pkg/target/release/rutter"
+}
+
+# A directory of stand-in commands for PATH.
+tools() {
+	tools="$work/$1-tools"
+	mkdir -p "$tools"
+	for tool in dirname find head tr wc; do
+		ln -s "$(command -v "$tool")" "$tools/$tool"
+	done
+}
+
+with_duckdb() {
+	printf '#!/bin/sh\n' >"$tools/duckdb"
+	chmod +x "$tools/duckdb"
+}
+
+test_wrapper_runs_the_built_binary_with_its_arguments() {
+	package wrapper-runs
+	built
+	tools wrapper-runs
+	with_duckdb
+	assert_eq "wrapper runs the built binary with its arguments" \
+		"rutter search --keyword harbor" \
+		"$(PATH="$tools" /bin/sh "$pkg/bin/rutter" search --keyword harbor 2>&1)"
+}
+
+test_wrapper_without_a_binary_says_it_is_not_built() {
+	package wrapper-unbuilt
+	tools wrapper-unbuilt
+	with_duckdb
+	output=$(PATH="$tools" /bin/sh "$pkg/bin/rutter" sessions 2>&1 >/dev/null)
+	status=$?
+	root=$(cd "$pkg" && pwd -P)
+	assert_eq "wrapper without a binary says it is not built" \
+		"1 rutter is not built yet in $root. It builds at session start, which takes up to a few minutes. If it stays unbuilt, run: sh $root/scripts/setup.sh" \
+		"$status $output"
+}
+
+test_wrapper_without_duckdb_names_the_missing_command() {
+	package wrapper-no-duckdb
+	built
+	tools wrapper-no-duckdb
+	output=$(PATH="$tools" /bin/sh "$pkg/bin/rutter" sessions 2>&1 >/dev/null)
+	status=$?
+	assert_eq "wrapper without duckdb names the missing command" \
+		"1 rutter needs the duckdb command, version 2.0 or later, on PATH." \
+		"$status $output"
+}
+
+# A cargo that records its arguments, then succeeds or fails as told.
+with_cargo() {
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/cargo.log"\nexit %s\n' "$work/$1" "$2" >"$tools/cargo"
+	chmod +x "$tools/cargo"
+}
+
+test_setup_builds_a_missing_binary() {
+	package setup-missing
+	tools setup-missing
+	with_cargo setup-missing 0
+	PATH="$tools" /bin/sh "$pkg/scripts/setup.sh"
+	status=$?
+	root=$(cd "$pkg" && pwd -P)
+	assert_eq "setup builds a missing binary" \
+		"0 build --release --locked --quiet --manifest-path $root/Cargo.toml --target-dir $root/target" \
+		"$status $(cat "$work/setup-missing/cargo.log" 2>&1)"
+}
+
+test_setup_leaves_a_binary_newer_than_its_sources() {
+	package setup-fresh
+	touch -t 202601010000 "$pkg/src/main.rs" "$pkg/Cargo.toml" "$pkg/Cargo.lock"
+	built
+	tools setup-fresh
+	with_cargo setup-fresh 0
+	PATH="$tools" /bin/sh "$pkg/scripts/setup.sh"
+	status=$?
+	assert_eq "setup leaves a binary newer than its sources" \
+		"0 no build" \
+		"$status $(cat "$work/setup-fresh/cargo.log" 2>/dev/null || echo no build)"
+}
+
+test_setup_rebuilds_when_a_source_is_newer() {
+	package setup-stale
+	built
+	touch -t 202601010000 "$pkg/target/release/rutter"
+	tools setup-stale
+	with_cargo setup-stale 0
+	PATH="$tools" /bin/sh "$pkg/scripts/setup.sh"
+	status=$?
+	assert_eq "setup rebuilds when a source is newer" \
+		"0 1" \
+		"$status $(wc -l <"$work/setup-stale/cargo.log" | tr -d ' ')"
+}
+
+test_setup_without_cargo_exits_2_with_a_message() {
+	package setup-no-cargo
+	tools setup-no-cargo
+	output=$(PATH="$tools" /bin/sh "$pkg/scripts/setup.sh" 2>&1)
+	status=$?
+	assert_eq "setup without cargo exits 2 with a message" \
+		"2 rutter cannot build: cargo is not on PATH. Install a Rust toolchain, for example from https://rustup.rs, then start a new session." \
+		"$status $output"
+}
+
+test_setup_with_a_failed_build_exits_2_with_a_message() {
+	package setup-failed
+	tools setup-failed
+	with_cargo setup-failed 101
+	output=$(PATH="$tools" /bin/sh "$pkg/scripts/setup.sh" 2>&1)
+	status=$?
+	assert_eq "setup with a failed build exits 2 with a message" \
+		"2 rutter cannot build: cargo build failed with status 101. Run sh $(cd "$pkg" && pwd -P)/scripts/setup.sh to see its output." \
+		"$status $output"
+}
+
+test_wrapper_runs_the_built_binary_with_its_arguments
+test_wrapper_without_duckdb_names_the_missing_command
+test_wrapper_without_a_binary_says_it_is_not_built
+test_setup_builds_a_missing_binary
+test_setup_leaves_a_binary_newer_than_its_sources
+test_setup_rebuilds_when_a_source_is_newer
+test_setup_without_cargo_exits_2_with_a_message
+test_setup_with_a_failed_build_exits_2_with_a_message
+
+[ "$failures" -eq 0 ] || exit 1
