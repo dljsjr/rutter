@@ -9,7 +9,7 @@ pub fn search(
     range: &crate::time::TimeRange,
 ) -> anyhow::Result<String> {
     let selection = scope::select(scope::discover(source)?, scope)?;
-    let blocks = extract::text_blocks(&selection.files, range)?;
+    let blocks = extract::text_blocks(source.harness, &selection.files, range)?;
     let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
     let normalized = normalize::normalize_all(&texts);
     let (searched_blocks, searched_texts): (Vec<_>, Vec<_>) = blocks

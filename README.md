@@ -1,6 +1,6 @@
 # rutter
 
-`rutter` is a DuckDB-backed CLI for searching Sandpiper session JSONL history. It aims to replace the old session-memory skill.
+`rutter` is a DuckDB-backed CLI for searching the session history of coding agents. It reads the JSONL session files of Pi and Sandpiper, and those of Claude Code. It aims to replace the old session-memory skill.
 
 rutter reads the session files on every query. It never modifies them and keeps no cache. DuckDB extracts text in memory. Rust matches and ranks the results.
 
@@ -15,7 +15,7 @@ cargo build --release
 ./target/release/rutter search --keyword 'compaction threshold' --limit 5
 ```
 
-The default session root is `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
+The default session root is Pi's, `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
 
 ```sh
 ./target/release/rutter --root fixtures/sessions search --keyword harbor
@@ -39,6 +39,28 @@ rutter --session-dir ~/agent-sessions show <SESSION_ID> --around <ENTRY_ID>
 ```
 
 `--session-dir` works with both commands. It cannot be used with `--root` or with `--project`.
+
+## Read another harness's sessions
+
+A harness is a program that writes session files. `--harness` says which one wrote the store. Every command and option then works the same way.
+
+| `--harness`    | Default root                      | Active session variable  |
+| -------------- | --------------------------------- | ------------------------ |
+| `pi` (default) | `$HOME/.sandpiper/agent/sessions` | `SANDPIPER_SESSION_ID`   |
+| `claude-code`  | `$HOME/.claude/projects`          | `CLAUDE_CODE_SESSION_ID` |
+
+```sh
+rutter --harness claude-code sessions --project . --limit 5
+rutter --harness claude-code search --keyword 'compaction threshold'
+rutter --harness claude-code show <SESSION_ID> --around <ENTRY_ID>
+```
+
+One command reads one harness. Things to know about Claude Code sessions:
+
+- Tool results are `tool_result`, although Claude Code stores them in user entries. Text that Claude Code itself put into the conversation is `custom_message`. A message that you sent while the assistant was working is `user`.
+- Claude Code writes one line for each part of a reply. rutter joins the lines of one reply into one entry, and the results of its tool calls into the next entry. An entry id is the `uuid` of the entry's first line.
+- `show` stops at an entry with two entries after it. That is a rewind or an edited prompt, a failed request beside its retry, or text that Claude Code put in beside another message.
+- A program that runs `claude -p`, such as a pi extension that uses Claude Code as its model, also writes sessions here. They repeat what the other program's own sessions hold.
 
 ## Search scope
 

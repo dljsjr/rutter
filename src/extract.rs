@@ -1,70 +1,33 @@
 use serde::Deserialize;
 
-use crate::block::{Kind, TextBlock};
+use crate::block::TextBlock;
 use crate::duckdb;
+use crate::harness::Harness;
 use crate::scope::{FileList, SessionFile};
 use crate::time::TimeRange;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Role {
-    User,
-    Assistant,
-    #[serde(rename = "toolResult")]
-    ToolResult,
-    #[serde(rename = "custom_message")]
-    CustomMessage,
-    Thinking,
-    #[serde(rename = "tool_call")]
-    ToolCall,
-}
 
 #[derive(Deserialize)]
 struct Row {
     filename: String,
     id: String,
     timestamp: String,
-    role: Role,
+    kind: String,
     text: String,
 }
 
-pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<Vec<TextBlock>> {
+pub fn text_blocks(
+    harness: Harness,
+    files: &[SessionFile],
+    range: &TimeRange,
+) -> anyhow::Result<Vec<TextBlock>> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
     let files = FileList::new(files)?;
-    let list = files.sql();
+    let tables = harness.tables(files.sql());
     let time = range.sql();
     let sql = format!(
-        r#"
-        SELECT filename, id, timestamp, role, text FROM (
-            SELECT filename, id, timestamp,
-                   CASE WHEN role = 'assistant' AND b.type = 'thinking' THEN 'thinking'
-                        WHEN role = 'assistant' AND b.type = 'toolCall' THEN 'tool_call' ELSE role END AS role,
-                   CASE WHEN b.type = 'thinking' THEN b.thinking
-                        WHEN b.type = 'toolCall' THEN b.name || coalesce(' ' || CAST(b.arguments AS VARCHAR), '')
-                        ELSE b.text END AS text
-            FROM (
-                SELECT filename, id, timestamp, role,
-                       unnest(CASE json_type(content)
-                           WHEN 'VARCHAR' THEN [{{'type': 'text', 'text': json_extract_string(content, '$'), 'thinking': NULL, 'name': NULL, 'arguments': NULL::JSON}}]
-                           WHEN 'ARRAY' THEN json_transform(content, '[{{"type":"VARCHAR","text":"VARCHAR","thinking":"VARCHAR","name":"VARCHAR","arguments":"JSON"}}]')
-                           ELSE [] END) AS b
-                FROM (
-                SELECT filename, id, timestamp,
-                       CASE WHEN type = 'custom_message' THEN 'custom_message' ELSE message.role END AS role,
-                       CASE WHEN type = 'custom_message' THEN content ELSE message.content END AS content
-                FROM read_json({list}, columns = {{type: 'VARCHAR', id: 'VARCHAR',
-                     timestamp: 'VARCHAR', content: 'JSON', message: 'STRUCT(role VARCHAR, content JSON)'}},
-                     format = 'newline_delimited', ignore_errors = true,
-                     maximum_object_size = 67108864, filename = true)
-                WHERE (type = 'message' AND message.role IN ('user', 'assistant', 'toolResult'))
-                   OR type = 'custom_message'
-                )
-            )
-            WHERE b.type = 'text' OR (role = 'assistant' AND b.type IN ('thinking', 'toolCall'))
-        ) WHERE text <> ''{time}
-    "#
+        "WITH {tables} SELECT filename, id, timestamp, kind, text FROM blocks WHERE true{time}"
     );
     let rows: Vec<Row> = duckdb::query(&sql)?;
     rows.into_iter()
@@ -74,14 +37,7 @@ pub fn text_blocks(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<V
                 session_id,
                 entry_id: row.id,
                 timestamp: row.timestamp,
-                kind: match row.role {
-                    Role::User => Kind::User,
-                    Role::Assistant => Kind::Assistant,
-                    Role::ToolResult => Kind::ToolResult,
-                    Role::CustomMessage => Kind::CustomMessage,
-                    Role::Thinking => Kind::Thinking,
-                    Role::ToolCall => Kind::ToolCall,
-                },
+                kind: row.kind.parse().map_err(anyhow::Error::msg)?,
                 text: row.text,
             })
         })

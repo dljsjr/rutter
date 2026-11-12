@@ -1,11 +1,19 @@
 use rutter::block::{Kind, TextBlock};
-use rutter::scope::{SessionFile, Source, discover};
-use rutter::time::{self, TimeRange};
+use rutter::scope::{Location, SessionFile, Source, discover};
 use std::path::Path;
+
+fn source(root: &Path) -> Source {
+    Source {
+        harness: rutter::harness::Harness::Pi,
+        location: Location::Root(root.to_path_buf()),
+    }
+}
+use rutter::time::{self, TimeRange};
 
 fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
     rutter::extract::text_blocks(
-        &discover(&Source::Root(root.to_path_buf()))?,
+        rutter::harness::Harness::Pi,
+        &discover(&source(root))?,
         &TimeRange::default(),
     )
 }
@@ -575,7 +583,8 @@ fn since_keeps_entries_on_the_bound_and_after_it() {
     };
     let blocks = sorted(
         rutter::extract::text_blocks(
-            &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+            rutter::harness::Harness::Pi,
+            &discover(&source(root.path())).unwrap(),
             &range,
         )
         .unwrap(),
@@ -592,7 +601,8 @@ fn until_drops_entries_on_the_bound_and_after_it() {
         until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
     let blocks = rutter::extract::text_blocks(
-        &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+        rutter::harness::Harness::Pi,
+        &discover(&source(root.path())).unwrap(),
         &range,
     )
     .unwrap();
@@ -608,7 +618,8 @@ fn both_bounds_keep_only_blocks_in_the_half_open_interval() {
         until: Some(time::until("2026-01-01T09:00:03Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
     let blocks = rutter::extract::text_blocks(
-        &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+        rutter::harness::Harness::Pi,
+        &discover(&source(root.path())).unwrap(),
         &range,
     )
     .unwrap();
@@ -626,7 +637,8 @@ fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
         };
         assert!(
             rutter::extract::text_blocks(
-                &discover(&Source::Root(root.path().to_path_buf())).unwrap(),
+                rutter::harness::Harness::Pi,
+                &discover(&source(root.path())).unwrap(),
                 &range
             )
             .unwrap()
@@ -638,7 +650,8 @@ fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
 #[test]
 fn empty_file_list_gives_no_blocks_without_running_duckdb() {
     assert_eq!(
-        rutter::extract::text_blocks(&[], &TimeRange::default()).unwrap(),
+        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[], &TimeRange::default())
+            .unwrap(),
         vec![]
     );
 }
@@ -655,7 +668,9 @@ fn quote_in_a_listed_path_does_not_alter_the_sql() {
         session_id: "quoted-id".into(),
         project_dir: Some("it's ') broken".into()),
     };
-    let blocks = rutter::extract::text_blocks(&[file], &TimeRange::default()).unwrap();
+    let blocks =
+        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[file], &TimeRange::default())
+            .unwrap();
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].session_id, "quoted-id");
 }

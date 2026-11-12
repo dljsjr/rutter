@@ -1,6 +1,6 @@
 use rutter::block::Kind;
 use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
-use rutter::scope::Source;
+use rutter::scope::{Location, Source};
 
 fn context(
     root: &std::path::Path,
@@ -10,7 +10,10 @@ fn context(
     after: usize,
 ) -> anyhow::Result<ContextWindow> {
     rutter::session::context(
-        &Source::Root(root.to_path_buf()),
+        &Source {
+            harness: rutter::harness::Harness::Pi,
+            location: Location::Root(root.to_path_buf()),
+        },
         session_id,
         anchor_id,
         before,
@@ -605,7 +608,10 @@ fn session_directory_finds_files_directly_inside_and_names_the_directory_when_ab
         r#"{"type":"label","id":"a","timestamp":"2026-01-01T09:00:00.000Z"}"#,
     )
     .unwrap();
-    let source = Source::SessionDir(dir.path().to_path_buf());
+    let source = Source {
+        harness: rutter::harness::Harness::Pi,
+        location: Location::SessionDir(dir.path().to_path_buf()),
+    };
     assert_eq!(
         rutter::session::context(&source, "session", "a", 0, 0)
             .unwrap()

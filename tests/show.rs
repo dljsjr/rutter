@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use assert_cmd::Command;
-use rutter::scope::Source;
+use rutter::scope::{Location, Source};
 use rutter::show::show;
 use serde_json::json;
 
@@ -9,7 +9,10 @@ use serde_json::json;
 fn public_show_returns_the_complete_anchor_without_search_output() {
     assert_eq!(
         show(
-            &Source::Root(Path::new("fixtures/sessions").to_path_buf()),
+            &Source {
+                harness: rutter::harness::Harness::Pi,
+                location: Location::Root(Path::new("fixtures/sessions").to_path_buf())
+            },
             "aaaaaaaa-0000-4000-8000-000000000001",
             "a5",
             0,
@@ -198,7 +201,10 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
     ]);
     for (session_id, anchor_id) in [("missing-session", "anchor"), ("session", "missing-anchor")] {
         let error = show(
-            &Source::Root(root.path().to_path_buf()),
+            &Source {
+                harness: rutter::harness::Harness::Pi,
+                location: Location::Root(root.path().to_path_buf()),
+            },
             session_id,
             anchor_id,
             0,

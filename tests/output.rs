@@ -443,7 +443,11 @@ mod selection_scope_line {
     #[test]
     fn project_uses_the_resolved_path_and_selected_file_count() {
         let scope = Scope {
-            target: Target::Project(Project::resolve(Path::new("./project"), Path::new("/work"))),
+            target: Target::Project(Project::resolve(
+                rutter::harness::Harness::Pi,
+                Path::new("./project"),
+                Path::new("/work"),
+            )),
             active: None,
         };
         assert_eq!(

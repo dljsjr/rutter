@@ -6,8 +6,12 @@ use rutter::time::{self, TimeRange};
 
 #[test]
 fn fixture_values_match_the_documented_rows() {
-    let files = discover(&Source::Root(Path::new("fixtures/sessions").into())).unwrap();
-    let rows = summaries(&files, &TimeRange::default()).unwrap();
+    let files = discover(&Source {
+        harness: rutter::harness::Harness::Pi,
+        location: rutter::scope::Location::Root(Path::new("fixtures/sessions").into()),
+    })
+    .unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default()).unwrap();
     let expected = [
         (
             "aaaaaaaa-0000-4000-8000-000000000001",
@@ -80,7 +84,7 @@ fn equal_activity_is_ordered_by_the_supplied_session_id() {
     ];
     files[0].session_id = "a".into();
     files[1].session_id = "z".into();
-    let rows = summaries(&files, &TimeRange::default()).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default()).unwrap();
     assert_eq!(
         rows.iter()
             .map(|r| r.session_id.as_str())
@@ -112,7 +116,7 @@ fn since_includes_the_bound_and_excludes_sessions_without_entries_in_range() {
         since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: None,
     };
-    let rows = summaries(&files, &range).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &files, &range).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].user_messages, 1);
     assert_eq!(rows[0].assistant_messages, 1);
@@ -136,7 +140,7 @@ fn until_excludes_the_bound_and_makes_an_earlier_parent_the_last_entry() {
         since: None,
         until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let rows = summaries(&[file], &range).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &range).unwrap();
     assert_eq!(rows[0].last_entry_id, "early");
     assert_eq!(rows[0].last_activity, "2026-01-01T09:00:01.000Z");
     assert_eq!(rows[0].assistant_messages, 0);
@@ -158,7 +162,7 @@ fn latest_name_ignores_the_range() {
         since: Some(time::since("2026-01-01T09:00:01Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let rows = summaries(&[file], &range).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &range).unwrap();
     assert_eq!(rows[0].name.as_deref(), Some("latest"));
     assert_eq!(rows[0].last_entry_id, "u");
 }
@@ -175,7 +179,7 @@ fn empty_latest_name_removes_an_older_name() {
         ],
     );
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0].name,
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0].name,
         None
     );
 }
@@ -189,7 +193,8 @@ fn first_user_text_is_cut_to_one_thousand_characters_not_bytes() {
         &[message("u", 1, "user", "é🌱".repeat(600).into())],
     );
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0].first_user_text,
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .first_user_text,
         Some("é🌱".repeat(500))
     );
 }
@@ -202,7 +207,8 @@ fn latest_timestamp_selects_the_leaf_not_its_parent() {
     leaf["parentId"] = "parent".into();
     let file = session(dir.path(), "s", &[parent, leaf]);
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0].last_entry_id,
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .last_entry_id,
         "leaf"
     );
 }
@@ -217,7 +223,8 @@ fn latest_timestamp_selects_the_leaf_whatever_the_order_of_the_ids() {
     leaf["parentId"] = "c".into();
     let file = session(dir.path(), "s", &[first, second, leaf]);
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0].last_entry_id,
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .last_entry_id,
         "b"
     );
 }
@@ -227,7 +234,7 @@ fn header_only_session_is_not_returned() {
     let dir = tempfile::tempdir().unwrap();
     let file = session(dir.path(), "s", &[]);
     assert!(
-        summaries(&[file], &TimeRange::default())
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default())
             .unwrap()
             .is_empty()
     );
@@ -241,7 +248,7 @@ fn no_user_message_has_no_first_text() {
         "s",
         &[message("a", 1, "assistant", "reply".into())],
     );
-    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
     assert_eq!(rows[0].first_user_text, None);
     assert_eq!(rows[0].user_messages, 0);
 }
@@ -262,7 +269,7 @@ fn image_only_first_user_does_not_take_text_from_a_later_message() {
             ),
         ],
     );
-    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
     assert_eq!(rows[0].first_user_text, None);
     assert_eq!(rows[0].user_messages, 2);
 }
@@ -283,10 +290,88 @@ fn list_content_uses_only_the_first_text_element_in_list_order() {
         )],
     );
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0]
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
             .first_user_text
             .as_deref(),
         Some("first")
+    );
+}
+
+#[test]
+fn first_user_text_skips_empty_blocks_in_the_first_user_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[message(
+            "u",
+            1,
+            "user",
+            serde_json::json!([
+                {"type":"text", "text":""}, {"type":"text", "text":"first block"}
+            ]),
+        )],
+    );
+    assert_eq!(
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .first_user_text
+            .as_deref(),
+        Some("first block")
+    );
+}
+
+#[test]
+fn empty_first_user_entry_has_no_first_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            message("u", 1, "user", "".into()),
+            message("later", 2, "user", "later".into()),
+        ],
+    );
+    assert_eq!(
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .first_user_text,
+        None
+    );
+}
+
+#[test]
+fn tied_leaves_choose_the_greatest_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            message("a", 1, "assistant", "a".into()),
+            message("z", 1, "assistant", "z".into()),
+        ],
+    );
+    assert_eq!(
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .last_entry_id,
+        "z"
+    );
+}
+
+#[test]
+fn tied_first_users_choose_the_smallest_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(
+        dir.path(),
+        "s",
+        &[
+            message("z", 1, "user", "z".into()),
+            message("a", 1, "user", "a".into()),
+        ],
+    );
+    assert_eq!(
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .first_user_text
+            .as_deref(),
+        Some("a")
     );
 }
 
@@ -299,7 +384,7 @@ fn fork_chooses_the_newest_leaf_even_when_an_older_leaf_is_stored_last() {
     let mut older = message("old", 2, "assistant", "old".into());
     older["parentId"] = "parent".into();
     let file = session(dir.path(), "s", &[parent, newest, older]);
-    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
     assert_eq!(rows[0].last_entry_id, "new");
     assert_eq!(rows[0].assistant_messages, 2);
 }
@@ -315,7 +400,7 @@ fn stored_state_can_be_the_last_entry() {
             serde_json::json!({"type":"custom","id":"state","parentId":"u","timestamp":"2026-01-01T09:00:02.000Z","data":{}}),
         ],
     );
-    let rows = summaries(&[file], &TimeRange::default()).unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
     assert_eq!(rows[0].last_entry_id, "state");
     assert_eq!(rows[0].last_activity, "2026-01-01T09:00:02.000Z");
     assert_eq!(rows[0].user_messages, 1);
@@ -327,13 +412,21 @@ fn incomplete_last_line_does_not_change_the_summary() {
     use std::io::Write;
     let dir = tempfile::tempdir().unwrap();
     let file = session(dir.path(), "s", &[message("u", 1, "user", "text".into())]);
-    let before = summaries(std::slice::from_ref(&file), &TimeRange::default()).unwrap();
+    let before = summaries(
+        rutter::harness::Harness::Pi,
+        std::slice::from_ref(&file),
+        &TimeRange::default(),
+    )
+    .unwrap();
     let mut output = std::fs::OpenOptions::new()
         .append(true)
         .open(&file.path)
         .unwrap();
     write!(output, "{{\"type\":\"message\",\"id\":\"cut").unwrap();
-    assert_eq!(summaries(&[file], &TimeRange::default()).unwrap(), before);
+    assert_eq!(
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap(),
+        before
+    );
 }
 
 #[test]
@@ -343,12 +436,17 @@ fn quoted_path_is_read_without_altering_the_sql() {
     std::fs::create_dir(&path).unwrap();
     let file = session(&path, "s", &[message("u", 1, "user", "text".into())]);
     assert_eq!(
-        summaries(&[file], &TimeRange::default()).unwrap()[0].session_id,
+        summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap()[0]
+            .session_id,
         "s"
     );
 }
 
 #[test]
 fn empty_file_list_returns_no_rows_without_running_duckdb() {
-    assert!(summaries(&[], &TimeRange::default()).unwrap().is_empty());
+    assert!(
+        summaries(rutter::harness::Harness::Pi, &[], &TimeRange::default())
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -1,0 +1,2 @@
+{"type":"user","uuid":"s01","parentUuid":null,"timestamp":"2026-01-01T09:00:30.000Z","sessionId":"11111111-0000-4000-8000-000000000001","cwd":"/Users/me/proj-a","isSidechain":true,"message":{"role":"user","content":"markersubagent harbor"}}
+{"type":"assistant","uuid":"s02","parentUuid":"s01","timestamp":"2026-01-01T09:00:31.000Z","sessionId":"11111111-0000-4000-8000-000000000001","cwd":"/Users/me/proj-a","message":{"role":"assistant","content":[{"type":"text","text":"markersubagent garden"}]}}

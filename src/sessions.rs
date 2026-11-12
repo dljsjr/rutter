@@ -8,7 +8,7 @@ pub fn sessions(
     limit: usize,
 ) -> anyhow::Result<String> {
     let selection = crate::scope::select(crate::scope::discover(source)?, scope)?;
-    let mut rows = crate::summary::summaries(&selection.files, range)?;
+    let mut rows = crate::summary::summaries(source.harness, &selection.files, range)?;
     let total = rows.len();
     rows.truncate(limit);
     let mut rendered = crate::sessions_output::render(&rows, total);

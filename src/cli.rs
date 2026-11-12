@@ -2,8 +2,10 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 pub struct Cli {
-    #[arg(long, global = true, default_value_os_t = default_root())]
-    pub root: std::path::PathBuf,
+    #[arg(long, global = true, value_enum, default_value = "pi")]
+    pub harness: crate::harness::Harness,
+    #[arg(long, global = true)]
+    pub root: Option<std::path::PathBuf>,
     #[arg(long, global = true, conflicts_with = "root")]
     pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
@@ -57,20 +59,17 @@ pub struct ScopeArgs {
 }
 
 pub fn source(
-    root: std::path::PathBuf,
+    harness: crate::harness::Harness,
+    root: Option<std::path::PathBuf>,
     session_dir: Option<std::path::PathBuf>,
+    home: &std::path::Path,
 ) -> crate::scope::Source {
-    match session_dir {
-        Some(session_dir) => crate::scope::Source::SessionDir(session_dir),
-        None => crate::scope::Source::Root(root),
-    }
-}
-
-fn default_root() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default()
-        .join(".sandpiper/agent/sessions")
+    use crate::scope::{Location, Source};
+    let location = match session_dir {
+        Some(session_dir) => Location::SessionDir(session_dir),
+        None => Location::Root(root.unwrap_or_else(|| harness.default_root(home))),
+    };
+    Source { harness, location }
 }
 
 fn parse_id(value: &str) -> Result<String, &'static str> {
@@ -126,6 +125,7 @@ pub fn searched_kinds(
 }
 
 pub fn scope(
+    harness: crate::harness::Harness,
     project: Option<&std::path::Path>,
     session: Option<String>,
     include_active: bool,
@@ -134,7 +134,7 @@ pub fn scope(
 ) -> crate::scope::Scope {
     use crate::scope::{Project, Scope, Target};
     let target = match (project, session) {
-        (Some(path), _) => Target::Project(Project::resolve(path, cwd)),
+        (Some(path), _) => Target::Project(Project::resolve(harness, path, cwd)),
         (_, Some(id)) => Target::Session(id),
         _ => Target::All,
     };

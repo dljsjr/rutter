@@ -2,6 +2,7 @@ use serde::Deserialize;
 
 use crate::{
     duckdb,
+    harness::Harness,
     scope::{FileList, SessionFile},
     time::TimeRange,
 };
@@ -32,48 +33,37 @@ struct Row {
     first_user_text: Option<String>,
 }
 
-pub fn summaries(files: &[SessionFile], range: &TimeRange) -> anyhow::Result<Vec<SessionSummary>> {
+pub fn summaries(
+    harness: Harness,
+    files: &[SessionFile],
+    range: &TimeRange,
+) -> anyhow::Result<Vec<SessionSummary>> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
     let files = FileList::new(files)?;
-    let list = files.sql();
+    let tables = harness.tables(files.sql());
     let time = range.sql();
     let sql = format!(
         r#"
-        WITH entries AS (
-            SELECT filename, type, id, parentId, timestamp, cwd, name,
-                   message.role AS role, message.content AS content
-            FROM read_json({list}, columns = {{type: 'VARCHAR', id: 'VARCHAR',
-                 parentId: 'VARCHAR', timestamp: 'VARCHAR', cwd: 'VARCHAR', name: 'VARCHAR',
-                 message: 'STRUCT(role VARCHAR, content JSON)'}},
-                 format = 'newline_delimited', ignore_errors = true,
-                 maximum_object_size = 67108864, filename = true)
-        ), header AS (
-            SELECT filename, timestamp AS started, cwd FROM entries WHERE type = 'session'
-        ), names AS (
-            SELECT filename, nullif(arg_max(name, timestamp), '') AS name
-            FROM entries WHERE type = 'session_info' GROUP BY filename
-        ), body AS (
-            SELECT * FROM entries WHERE type <> 'session'{time}
+        WITH {tables}, body AS (
+            SELECT * FROM entries WHERE true{time}
         ), stats AS (
             SELECT filename, max(timestamp) AS last_activity,
-                   arg_max(id, timestamp) FILTER (WHERE id NOT IN (
-                       SELECT parentId FROM body p
-                       WHERE p.filename = body.filename AND p.parentId IS NOT NULL
+                   arg_max(id, (timestamp, id)) FILTER (WHERE id NOT IN (
+                       SELECT parent_id FROM body p
+                       WHERE p.filename = body.filename AND p.parent_id IS NOT NULL
                    )) AS last_entry_id,
-                   count(*) FILTER (WHERE type = 'message' AND role = 'user') AS user_messages,
-                   count(*) FILTER (WHERE type = 'message' AND role = 'assistant') AS assistant_messages,
-                   arg_min(content, timestamp) FILTER (WHERE type = 'message' AND role = 'user') AS first_user
+                   count(*) FILTER (WHERE role = 'user') AS user_messages,
+                   count(*) FILTER (WHERE role = 'assistant') AS assistant_messages,
+                   arg_min(id, (timestamp, id)) FILTER (WHERE role = 'user') AS first_user_id
             FROM body GROUP BY filename
         )
         SELECT filename, started, cwd, name, last_activity, last_entry_id, user_messages, assistant_messages,
-               left(CASE json_type(first_user)
-                   WHEN 'VARCHAR' THEN json_extract_string(first_user, '$')
-                   WHEN 'ARRAY' THEN (SELECT b.value->>'text' FROM json_each(first_user) b
-                                      WHERE b.value->>'type' = 'text' ORDER BY b.id LIMIT 1)
-               END, 1000) AS first_user_text
-        FROM stats LEFT JOIN header USING (filename) LEFT JOIN names USING (filename)
+               (SELECT left(text, 1000) FROM blocks b
+                WHERE b.filename = stats.filename AND b.id = stats.first_user_id AND b.kind = 'user'
+                ORDER BY ordinal LIMIT 1) AS first_user_text
+        FROM stats LEFT JOIN sessions USING (filename)
     "#
     );
     let rows: Vec<Row> = duckdb::query(&sql)?;

@@ -542,7 +542,10 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
 #[test]
 fn search_filters_blocks_before_ranking() {
     use rutter::block::Kind;
-    let root = rutter::scope::Source::Root("fixtures/sessions".into());
+    let root = rutter::scope::Source {
+        harness: rutter::harness::Harness::Pi,
+        location: rutter::scope::Location::Root("fixtures/sessions".into()),
+    };
     let terms = rutter::rank::terms("garden").unwrap();
     let scope = rutter::scope::Scope {
         target: rutter::scope::Target::All,

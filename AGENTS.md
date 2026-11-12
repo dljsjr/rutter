@@ -4,7 +4,7 @@ This file holds lasting guidance only. Put the current state of the work in the 
 
 ## What This Project Is
 
-rutter is a CLI for structured exploration of Sandpiper session JSONL history. It is intended to replace the old session-memory skill with a durable, DuckDB-backed tool.
+rutter is a CLI for structured exploration of coding-agent session JSONL history: Sandpiper and Pi first, then other harnesses such as Claude Code. It is intended to replace the old session-memory skill with a durable, DuckDB-backed tool.
 
 Boundary: rutter queries raw transcript history; a memory store keeps selected typed facts. Do not make rutter mirror transcripts into the memory store.
 
@@ -25,6 +25,7 @@ Read the design page before design or implementation work. Where the product req
 - JSONL session files are the source of truth. rutter never modifies them.
 - rutter keeps no cache. DuckDB runs in memory over the session files on every query.
 - Canned commands must cover the old session-memory skill's use cases before raw SQL sophistication counts as success.
+- Knowledge of a harness's file format lives only in `src/harness/`. Commands query the shared tables.
 - Agent-facing output should support TOON.
 - The first validation slice is session-history exploration for memory recovery, not automatic memory-store ingestion.
 

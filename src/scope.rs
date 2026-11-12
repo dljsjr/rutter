@@ -1,3 +1,4 @@
+use crate::harness::Harness;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -22,20 +23,30 @@ fn read_dir_or_empty(path: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
+pub enum Location {
     Root(PathBuf),
     SessionDir(PathBuf),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub harness: Harness,
+    pub location: Location,
+}
+
 impl Source {
     pub fn path(&self) -> &Path {
-        match self {
-            Source::Root(path) | Source::SessionDir(path) => path,
+        match &self.location {
+            Location::Root(path) | Location::SessionDir(path) => path,
         }
     }
 }
 
-fn session_files(directory: &Path, project_dir: Option<&str>) -> anyhow::Result<Vec<SessionFile>> {
+fn session_files(
+    harness: Harness,
+    directory: &Path,
+    project_dir: Option<&str>,
+) -> anyhow::Result<Vec<SessionFile>> {
     let mut files = Vec::new();
     for path in read_dir_or_empty(directory)? {
         if path
@@ -46,10 +57,7 @@ fn session_files(directory: &Path, project_dir: Option<&str>) -> anyhow::Result<
             continue;
         }
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let session_id = stem
-            .split_once('_')
-            .map_or(stem.as_ref(), |(_, id)| id)
-            .to_owned();
+        let session_id = harness.session_id(&stem);
         files.push(SessionFile {
             path,
             session_id,
@@ -60,9 +68,9 @@ fn session_files(directory: &Path, project_dir: Option<&str>) -> anyhow::Result<
 }
 
 pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
-    let mut files = match source {
-        Source::SessionDir(directory) => session_files(directory, None)?,
-        Source::Root(root) => {
+    let mut files = match &source.location {
+        Location::SessionDir(directory) => session_files(source.harness, directory, None)?,
+        Location::Root(root) => {
             let mut files = Vec::new();
             for directory in read_dir_or_empty(root)? {
                 if !directory.is_dir() {
@@ -73,7 +81,11 @@ pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
-                files.extend(session_files(&directory, Some(&project_dir))?);
+                files.extend(session_files(
+                    source.harness,
+                    &directory,
+                    Some(&project_dir),
+                )?);
             }
             files
         }
@@ -97,7 +109,7 @@ pub struct Project {
 }
 
 impl Project {
-    pub fn resolve(path: &Path, cwd: &Path) -> Project {
+    pub fn resolve(harness: Harness, path: &Path, cwd: &Path) -> Project {
         let joined = cwd.join(path);
         let mut parts: Vec<String> = Vec::new();
         for component in joined.components() {
@@ -110,9 +122,10 @@ impl Project {
             }
         }
         let relative = parts.join("/");
-        let dir_name = format!("--{}--", relative.replace(['/', '\\', ':'], "-"));
+        let absolute = format!("/{relative}");
+        let dir_name = harness.project_dir(&absolute);
         Project {
-            path: PathBuf::from(format!("/{relative}")),
+            path: PathBuf::from(absolute),
             dir_name,
         }
     }
