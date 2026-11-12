@@ -1,5 +1,425 @@
 use assert_cmd::Command;
 
+#[test]
+fn json_listing_prints_the_exact_versioned_document_for_the_newest_session() {
+    command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "sessions",
+            "--limit",
+            "1",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "{\n",
+            "  \"schema_version\": 1,\n",
+            "  \"sessions\": [\n",
+            "    {\n",
+            "      \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000001\",\n",
+            "      \"last_activity\": \"2026-01-02T09:01:05.000Z\",\n",
+            "      \"last_entry_id\": \"a15\",\n",
+            "      \"started\": \"2026-01-01T09:00:00.000Z\",\n",
+            "      \"cwd\": \"/Users/me/proj/a\",\n",
+            "      \"name\": null,\n",
+            "      \"user_messages\": 5,\n",
+            "      \"assistant_messages\": 3,\n",
+            "      \"first_user_snippet\": \"Amber garden plans grow.\"\n",
+            "    }\n",
+            "  ],\n",
+            "  \"total\": 2,\n",
+            "  \"scope\": {\n",
+            "    \"sessions\": 2,\n",
+            "    \"harness\": \"pi\",\n",
+            "    \"project\": null,\n",
+            "    \"session\": null,\n",
+            "    \"since\": null,\n",
+            "    \"until\": null,\n",
+            "    \"active_excluded\": false\n",
+            "  }\n",
+            "}\n"
+        ));
+}
+
+#[test]
+fn toon_listing_prints_the_exact_versioned_table_for_the_newest_session() {
+    command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "toon",
+            "sessions",
+            "--limit",
+            "1",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "schema_version: 1\n",
+            "sessions[1]{session_id,last_activity,last_entry_id,started,cwd,name,user_messages,assistant_messages,first_user_snippet}:\n",
+            "  aaaaaaaa-0000-4000-8000-000000000001,\"2026-01-02T09:01:05.000Z\",a15,\"2026-01-01T09:00:00.000Z\",/Users/me/proj/a,null,5,3,Amber garden plans grow.\n",
+            "total: 2\n",
+            "scope:\n",
+            "  sessions: 2\n",
+            "  harness: pi\n",
+            "  project: null\n",
+            "  session: null\n",
+            "  since: null\n",
+            "  until: null\n",
+            "  active_excluded: false\n"
+        ));
+}
+
+fn json_listing(options: &[&str]) -> serde_json::Value {
+    let output = command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "sessions",
+        ])
+        .args(options)
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    serde_json::from_slice(&output).unwrap()
+}
+
+#[test]
+fn json_limit_cuts_the_rows_but_not_the_total() {
+    let document = json_listing(&["--limit", "1"]);
+    assert_eq!(document["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(document["total"], 2);
+    let document = json_listing(&[]);
+    let ids: Vec<_> = document["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["session_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "bbbbbbbb-0000-4000-8000-000000000002"
+        ]
+    );
+    assert_eq!(document["total"], 2);
+}
+
+fn json_listing_of(directory: &std::path::Path) -> serde_json::Value {
+    let output = command()
+        .arg("--session-dir")
+        .arg(directory)
+        .args(["--format", "json", "sessions"])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    serde_json::from_slice(&output).unwrap()
+}
+
+#[test]
+fn json_row_carries_the_session_name() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("named.jsonl"), concat!(
+        "{\"type\":\"session\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"cwd\":\"/project\"}\n",
+        "{\"type\":\"message\",\"id\":\"u\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Plan the garden.\"}}\n",
+        "{\"type\":\"session_info\",\"id\":\"n\",\"parentId\":\"u\",\"timestamp\":\"2026-01-01T00:00:02.000Z\",\"name\":\"Garden plans\"}\n"
+    )).unwrap();
+    let document = json_listing_of(directory.path());
+    assert_eq!(
+        document["sessions"],
+        serde_json::json!([{
+            "session_id": "named",
+            "last_activity": "2026-01-01T00:00:02.000Z",
+            "last_entry_id": "n",
+            "started": "2026-01-01T00:00:00.000Z",
+            "cwd": "/project",
+            "name": "Garden plans",
+            "user_messages": 1,
+            "assistant_messages": 0,
+            "first_user_snippet": "Plan the garden."
+        }])
+    );
+}
+
+#[test]
+fn json_first_user_snippet_is_null_where_the_text_prints_no_user_message() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("quiet.jsonl"), concat!(
+        "{\"type\":\"session\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"cwd\":\"/project\"}\n",
+        "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Only me.\"}}\n"
+    )).unwrap();
+    let document = json_listing_of(directory.path());
+    assert_eq!(
+        document["sessions"][0]["first_user_snippet"],
+        serde_json::Value::Null
+    );
+    assert_eq!(document["sessions"][0]["user_messages"], 0);
+    command()
+        .arg("--session-dir")
+        .arg(directory.path())
+        .arg("sessions")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("    [No user message.]\n"));
+}
+
+#[test]
+fn json_first_user_snippet_collapses_whitespace_and_cuts_at_160_characters() {
+    let directory = tempfile::tempdir().unwrap();
+    let message = format!("Plan the\n\n   garden {}", "x".repeat(200));
+    let line = serde_json::json!({
+        "type": "message",
+        "id": "u",
+        "timestamp": "2026-01-01T00:00:01.000Z",
+        "message": {"role": "user", "content": message}
+    });
+    std::fs::write(
+        directory.path().join("long.jsonl"),
+        format!(
+            "{}\n{line}\n",
+            r#"{"type":"session","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/project"}"#
+        ),
+    )
+    .unwrap();
+    let expected = format!("Plan the garden {}…", "x".repeat(144));
+    let document = json_listing_of(directory.path());
+    assert_eq!(document["sessions"][0]["first_user_snippet"], expected);
+    command()
+        .arg("--session-dir")
+        .arg(directory.path())
+        .arg("sessions")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(format!("    {expected}\n")));
+}
+
+#[test]
+fn json_scope_object_states_project_session_since_until_and_exclusion() {
+    let project = json_listing(&["--project", "/Users/me/proj-b"]);
+    assert_eq!(
+        project["scope"],
+        serde_json::json!({
+            "sessions": 1,
+            "harness": "pi",
+            "project": "/Users/me/proj-b",
+            "session": null,
+            "since": null,
+            "until": null,
+            "active_excluded": false
+        })
+    );
+    let session = json_listing(&["--session", "aaaaaaaa-0000-4000-8000-000000000001"]);
+    assert_eq!(
+        session["scope"],
+        serde_json::json!({
+            "sessions": 1,
+            "harness": "pi",
+            "project": null,
+            "session": "aaaaaaaa-0000-4000-8000-000000000001",
+            "since": null,
+            "until": null,
+            "active_excluded": false
+        })
+    );
+    let range = json_listing(&[
+        "--since",
+        "2026-01-02T09:00:00Z",
+        "--until",
+        "2026-01-02T09:01:05Z",
+    ]);
+    assert_eq!(range["scope"]["since"], "2026-01-02T09:00:00.000Z");
+    assert_eq!(range["scope"]["until"], "2026-01-02T09:01:05.000Z");
+    assert_eq!(range["scope"]["sessions"], 2);
+}
+
+#[test]
+fn json_scope_marks_the_excluded_active_session() {
+    let output = command()
+        .env(
+            "SANDPIPER_SESSION_ID",
+            "bbbbbbbb-0000-4000-8000-000000000002",
+        )
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "sessions",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(document["scope"]["active_excluded"], true);
+    assert_eq!(document["total"], 1);
+}
+
+#[test]
+fn json_zero_sessions_is_an_empty_array_with_a_zero_total() {
+    let document = json_listing(&["--project", "/no-sessions"]);
+    assert_eq!(
+        document,
+        serde_json::json!({
+            "schema_version": 1,
+            "sessions": [],
+            "total": 0,
+            "scope": {
+                "sessions": 0,
+                "harness": "pi",
+                "project": "/no-sessions",
+                "session": null,
+                "since": null,
+                "until": null,
+                "active_excluded": false
+            }
+        })
+    );
+}
+
+#[test]
+fn toon_zero_sessions_is_an_empty_inline_array() {
+    command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "toon",
+            "sessions",
+            "--project",
+            "/no-sessions",
+        ])
+        .assert()
+        .success()
+        .stdout(predicates::str::starts_with(
+            "schema_version: 1\nsessions: []\ntotal: 0\nscope:\n",
+        ));
+}
+
+#[test]
+fn json_session_directory_lists_its_top_level_session() {
+    let output = command()
+        .args([
+            "--session-dir",
+            "fixtures/sessions/--Users-me-proj-b--",
+            "--format",
+            "json",
+            "sessions",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(document["total"], 1);
+    assert_eq!(
+        document["sessions"][0]["session_id"],
+        "bbbbbbbb-0000-4000-8000-000000000002"
+    );
+    assert_eq!(
+        document["sessions"][0]["first_user_snippet"],
+        "Shared ORCHARD meadow."
+    );
+    assert_eq!(document["scope"]["sessions"], 1);
+}
+
+#[test]
+fn json_lists_claude_code_sessions_with_their_harness() {
+    let output = command()
+        .args([
+            "--harness",
+            "claude-code",
+            "--root",
+            "fixtures/claude-code/projects",
+            "--format",
+            "json",
+            "sessions",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(document["scope"]["harness"], "claude-code");
+    assert_eq!(document["scope"]["sessions"], 2);
+    assert_eq!(document["total"], 2);
+    let mut ids: Vec<_> = document["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["session_id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "11111111-0000-4000-8000-000000000001",
+            "22222222-0000-4000-8000-000000000002"
+        ]
+    );
+}
+
+#[test]
+fn decoded_toon_equals_the_json_document() {
+    let run = |format: &str| {
+        command()
+            .args([
+                "--root",
+                "fixtures/sessions",
+                "--format",
+                format,
+                "sessions",
+            ])
+            .assert()
+            .success()
+            .stderr("")
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let json: serde_json::Value = serde_json::from_slice(&run("json")).unwrap();
+    let toon: serde_json::Value =
+        toon_format::decode_default(std::str::from_utf8(&run("toon")).unwrap()).unwrap();
+    assert_eq!(toon, json);
+}
+
+#[test]
+fn json_errors_stay_plain_text_on_stderr_without_stdout() {
+    command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "sessions",
+            "--session",
+            "missing-id",
+        ])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("session missing-id not found\n");
+}
+
 const ROW_A: &str = "1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-8000-000000000001  last entry a15\n    started 2026-01-01T09:00:00.000Z  cwd /Users/me/proj/a  user 5  assistant 3\n    Amber garden plans grow.\n\n";
 const ROW_B: &str = "1. 2026-01-02T09:00:13.000Z  session bbbbbbbb-0000-4000-8000-000000000002  last entry b13\n    started 2026-01-02T09:00:00.000Z  cwd /Users/me/proj/b  user 3  assistant 5\n    Shared ORCHARD meadow.\n\n";
 

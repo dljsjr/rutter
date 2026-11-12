@@ -6,6 +6,238 @@ use rutter::show::show;
 use serde_json::json;
 
 #[test]
+fn json_show_prints_the_exact_versioned_fixture_window() {
+    command(Path::new("fixtures/sessions"))
+        .args([
+            "--format",
+            "json",
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "--around",
+            "a15",
+            "--before",
+            "1",
+            "--after",
+            "0",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "{\n",
+            "  \"schema_version\": 1,\n",
+            "  \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000001\",\n",
+            "  \"anchor_id\": \"a15\",\n",
+            "  \"entries\": [\n",
+            "    {\n",
+            "      \"id\": \"a14\",\n",
+            "      \"timestamp\": \"2026-01-02T09:01:04.000Z\",\n",
+            "      \"blocks\": [\n",
+            "        {\n",
+            "          \"kind\": \"user\",\n",
+            "          \"text\": \"Echo valley signal.\"\n",
+            "        }\n",
+            "      ]\n",
+            "    },\n",
+            "    {\n",
+            "      \"id\": \"a15\",\n",
+            "      \"timestamp\": \"2026-01-02T09:01:05.000Z\",\n",
+            "      \"blocks\": [\n",
+            "        {\n",
+            "          \"kind\": \"user\",\n",
+            "          \"text\": \"Echo valley signal.\"\n",
+            "        }\n",
+            "      ]\n",
+            "    }\n",
+            "  ],\n",
+            "  \"fork\": null\n",
+            "}\n",
+        ));
+}
+
+#[test]
+fn toon_show_prints_the_exact_versioned_fixture_window() {
+    command(Path::new("fixtures/sessions"))
+        .args([
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "--around",
+            "a15",
+            "--before",
+            "1",
+            "--after",
+            "0",
+            "--format",
+            "toon",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "schema_version: 1\n",
+            "session_id: aaaaaaaa-0000-4000-8000-000000000001\n",
+            "anchor_id: a15\n",
+            "entries[2]:\n",
+            "  - id: a14\n",
+            "    timestamp: \"2026-01-02T09:01:04.000Z\"\n",
+            "    blocks[1]{kind,text}:\n",
+            "      user,Echo valley signal.\n",
+            "  - id: a15\n",
+            "    timestamp: \"2026-01-02T09:01:05.000Z\"\n",
+            "    blocks[1]{kind,text}:\n",
+            "      user,Echo valley signal.\n",
+            "fork: null\n",
+        ));
+}
+
+#[test]
+fn toon_show_decodes_to_the_same_json_for_both_harnesses_with_ordered_blocks() {
+    for (harness, root, session_id, anchor, blocks) in [
+        (
+            "pi",
+            "fixtures/sessions",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "a5",
+            json!([
+                {"kind":"assistant", "text":"Shared orchard ＦＵＬＬＷＩＤＴＨ."},
+                {"kind":"thinking", "text":"markerthinking"},
+                {"kind":"tool_call", "text":"read {\"path\":\"markertoolcall\"}"}
+            ]),
+        ),
+        (
+            "claude-code",
+            "fixtures/claude-code/projects",
+            "11111111-0000-4000-8000-000000000001",
+            "a09",
+            json!([
+                {"kind":"thinking", "text":"Quiet harbor thought."},
+                {"kind":"assistant", "text":"Garden answer."},
+                {"kind":"tool_call", "text":"Bash {\"command\":\"ls\"}"}
+            ]),
+        ),
+    ] {
+        let run = |format| {
+            command(Path::new(root))
+                .args([
+                    "--harness",
+                    harness,
+                    "--format",
+                    format,
+                    "show",
+                    session_id,
+                    "--around",
+                    anchor,
+                    "--before",
+                    "0",
+                    "--after",
+                    "0",
+                ])
+                .assert()
+                .success()
+                .stderr("")
+                .get_output()
+                .stdout
+                .clone()
+        };
+        let json: serde_json::Value = serde_json::from_slice(&run("json")).unwrap();
+        let toon: serde_json::Value =
+            toon_format::decode_default(std::str::from_utf8(&run("toon")).unwrap()).unwrap();
+        assert_eq!(toon, json);
+        assert_eq!(json["schema_version"], 1);
+        assert_eq!(json["session_id"], session_id);
+        assert_eq!(json["anchor_id"], anchor);
+        assert_eq!(json["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(json["entries"][0]["id"], anchor);
+        assert_eq!(json["entries"][0]["blocks"], blocks);
+        assert_eq!(json["fork"], serde_json::Value::Null);
+    }
+}
+
+#[test]
+fn json_show_keeps_an_empty_anchor_and_reports_sorted_fork_children() {
+    let root = session(&[
+        json!({"type":"label", "id":"fork", "timestamp":"2026-01-01T09:00:00.000Z"}),
+        json!({"type":"message", "id":"z", "parentId":"fork", "timestamp":"2026-01-01T09:00:01.000Z", "message":{"role":"user", "content":"z"}}),
+        json!({"type":"message", "id":"a", "parentId":"fork", "timestamp":"2026-01-01T09:00:02.000Z", "message":{"role":"user", "content":"a"}}),
+    ]);
+    let output = command(root.path())
+        .args([
+            "--format", "json", "show", "session", "--around", "fork", "--before", "0", "--after",
+            "1",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        document,
+        json!({
+            "schema_version":1,
+            "session_id":"session",
+            "anchor_id":"fork",
+            "entries":[{"id":"fork", "timestamp":"2026-01-01T09:00:00.000Z", "blocks":[]}],
+            "fork":{"entry_id":"fork", "children":["a", "z"]}
+        })
+    );
+}
+
+#[test]
+fn structured_show_preserves_complete_multiline_text_and_whitespace() {
+    let text = format!(
+        "  École\r\n\r\n{}\nlighthouse  \n",
+        "long text 🦊 ".repeat(80)
+    );
+    let root = session(&[
+        json!({"type":"message", "id":"anchor", "timestamp":"2026-01-01T09:00:00.000Z", "message":{"role":"assistant", "content":text}}),
+    ]);
+    for format in ["json", "toon"] {
+        let output = command(root.path())
+            .args([
+                "show", "session", "--around", "anchor", "--before", "0", "--after", "0",
+                "--format", format,
+            ])
+            .assert()
+            .success()
+            .stderr("")
+            .get_output()
+            .stdout
+            .clone();
+        let document: serde_json::Value = if format == "json" {
+            serde_json::from_slice(&output).unwrap()
+        } else {
+            toon_format::decode_default(std::str::from_utf8(&output).unwrap()).unwrap()
+        };
+        assert_eq!(document["entries"][0]["blocks"][0]["text"], text);
+    }
+}
+
+#[test]
+fn json_show_errors_stay_plain_text_on_stderr_without_stdout() {
+    for (session_id, anchor, error) in [
+        (
+            "missing",
+            "a15",
+            "session missing not found under fixtures/sessions\n",
+        ),
+        (
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "missing",
+            "entry missing not found in session aaaaaaaa-0000-4000-8000-000000000001\n",
+        ),
+    ] {
+        command(Path::new("fixtures/sessions"))
+            .args(["--format", "json", "show", session_id, "--around", anchor])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(error);
+    }
+}
+
+#[test]
 fn public_show_returns_the_complete_anchor_without_search_output() {
     assert_eq!(
         show(
@@ -17,6 +249,7 @@ fn public_show_returns_the_complete_anchor_without_search_output() {
             "a5",
             0,
             0,
+            rutter::format::Format::Text,
         )
         .unwrap(),
         concat!(
@@ -209,6 +442,7 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
             anchor_id,
             0,
             0,
+            rutter::format::Format::Text,
         )
         .unwrap_err()
         .to_string();

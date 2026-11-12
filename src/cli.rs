@@ -2,6 +2,8 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 pub struct Cli {
+    #[arg(long, global = true, value_enum, default_value = "text")]
+    pub format: crate::format::Format,
     #[arg(long, global = true, value_enum)]
     pub harness: Option<crate::harness::Harness>,
     #[arg(long, global = true)]

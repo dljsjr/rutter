@@ -86,7 +86,7 @@ fn run(cli: Cli) -> Result<String, Error> {
     Ok(match cli.command {
         Command::Sessions { limit, scope } => {
             let (scope, range) = scope_options(harness, scope)?;
-            rutter::sessions::sessions(&source, &scope, &range, limit)?
+            rutter::sessions::sessions(&source, &scope, &range, limit, cli.format)?
         }
         Command::Search {
             keyword,
@@ -97,14 +97,16 @@ fn run(cli: Cli) -> Result<String, Error> {
         } => {
             let searched = rutter::cli::searched_kinds(&include, &exclude).map_err(Error::Usage)?;
             let (scope, range) = scope_options(harness, scope)?;
-            rutter::search::search(&source, &keyword, &searched, limit, &scope, &range)?
+            rutter::search::search(
+                &source, &keyword, &searched, limit, &scope, &range, cli.format,
+            )?
         }
         Command::Show {
             session_id,
             around,
             before,
             after,
-        } => rutter::show::show(&source, &session_id, &around, before, after)?,
+        } => rutter::show::show(&source, &session_id, &around, before, after, cli.format)?,
     })
 }
 

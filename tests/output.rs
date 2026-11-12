@@ -374,6 +374,79 @@ Not searched: thinking 1.
     );
 }
 
+#[test]
+fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
+    let report = rutter::output::selection_scope(
+        rutter::harness::Harness::Pi,
+        &rutter::scope::Selection {
+            files: vec![],
+            active_excluded: false,
+        },
+        &rutter::scope::Scope {
+            target: rutter::scope::Target::All,
+            active: vec![],
+        },
+        &rutter::time::TimeRange::default(),
+    );
+    assert_eq!(
+        serde_json::to_string(&report).unwrap(),
+        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"session\":null,\"since\":null,\"until\":null,\"active_excluded\":false}"
+    );
+}
+
+#[test]
+fn selection_scope_serializes_every_scope_line_fact_in_order() {
+    use rutter::harness::Harness;
+    use rutter::output::{scope_line, selection_scope, selection_scope_line};
+    use rutter::scope::{Project, Scope, Selection, SessionFile, Target};
+    use rutter::time::TimeRange;
+    let selection = Selection {
+        files: vec![SessionFile {
+            path: "session.jsonl".into(),
+            session_id: "chosen".into(),
+            project_dir: None,
+        }],
+        active_excluded: true,
+    };
+    let range = TimeRange {
+        since: Some(rutter::time::since("2026-01-01T09:00:00Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: Some(rutter::time::until("2026-01-02T09:00:00Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    for harness in [Harness::Pi, Harness::ClaudeCode] {
+        for (target, project, session) in [
+            (Target::All, None, None),
+            (Target::Session("chosen".into()), None, Some("chosen")),
+            (
+                Target::Project(Project::resolve(
+                    harness,
+                    std::path::Path::new("project"),
+                    std::path::Path::new("/work"),
+                )),
+                Some("/work/project"),
+                None,
+            ),
+        ] {
+            let scope = Scope {
+                target,
+                active: vec![],
+            };
+            let report = selection_scope(harness, &selection, &scope, &range);
+            assert_eq!(
+                scope_line(&report),
+                selection_scope_line(harness, &selection, &scope, &range)
+            );
+            assert_eq!(
+                serde_json::to_string(&report).unwrap(),
+                format!(
+                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"active_excluded\":true}}",
+                    serde_json::to_string(&project).unwrap(),
+                    serde_json::to_string(&session).unwrap()
+                )
+            );
+        }
+    }
+}
+
 mod selection_scope_line {
     use rutter::output::selection_scope_line;
     use rutter::scope::{Project, Scope, Selection, SessionFile, Target};

@@ -3,6 +3,84 @@ use predicates::prelude::*;
 use rutter::harness::Harness;
 
 #[test]
+fn format_defaults_to_text() {
+    use clap::Parser;
+    let cli = rutter::cli::Cli::try_parse_from(["rutter", "sessions"]).unwrap();
+    assert_eq!(cli.format, rutter::format::Format::Text);
+}
+
+#[test]
+fn format_accepts_all_values_before_and_after_each_command() {
+    use clap::Parser;
+    use rutter::format::Format;
+    for (name, format) in [
+        ("text", Format::Text),
+        ("json", Format::Json),
+        ("toon", Format::Toon),
+    ] {
+        for args in [
+            vec!["sessions"],
+            vec!["search", "--keyword", "harbor"],
+            vec!["show", "session", "--around", "entry"],
+        ] {
+            let mut before = vec!["rutter", "--format", name];
+            before.extend(&args);
+            let mut after = vec!["rutter"];
+            after.extend(&args);
+            after.extend(["--format", name]);
+            for arguments in [before, after] {
+                assert_eq!(
+                    rutter::cli::Cli::try_parse_from(arguments).unwrap().format,
+                    format
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn explicit_text_matches_default_output_for_every_command() {
+    for args in [
+        vec!["sessions"],
+        vec!["search", "--keyword", "harbor"],
+        vec![
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "--around",
+            "a5",
+        ],
+    ] {
+        let run = |explicit| {
+            let mut command = clean_command();
+            command.args(["--root", "fixtures/sessions"]).args(&args);
+            if explicit {
+                command.args(["--format", "text"]);
+            }
+            command.output().unwrap()
+        };
+        let default = run(false);
+        let text = run(true);
+        assert!(default.status.success());
+        assert_eq!(text.status, default.status);
+        assert_eq!(text.stdout, default.stdout);
+        assert_eq!(text.stderr, default.stderr);
+    }
+}
+
+#[test]
+fn invalid_format_is_a_usage_error_without_stdout() {
+    clean_command()
+        .args(["--root", "fixtures/sessions", "sessions", "--format", "xml"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(
+            predicate::str::contains("invalid value 'xml'")
+                .and(predicate::str::contains("text, json, toon")),
+        );
+}
+
+#[test]
 fn pi_binary_uses_home_for_the_default_root() {
     let home = tempfile::tempdir().unwrap();
     clean_command()

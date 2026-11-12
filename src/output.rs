@@ -101,6 +101,7 @@ pub fn render(
     output
 }
 
+#[derive(serde::Serialize)]
 pub struct ScopeLine {
     pub sessions: usize,
     pub harness: crate::harness::Harness,
@@ -117,7 +118,16 @@ pub fn selection_scope_line(
     scope: &Scope,
     range: &TimeRange,
 ) -> String {
-    scope_line(&ScopeLine {
+    scope_line(&selection_scope(harness, selection, scope, range))
+}
+
+pub fn selection_scope(
+    harness: crate::harness::Harness,
+    selection: &Selection,
+    scope: &Scope,
+    range: &TimeRange,
+) -> ScopeLine {
+    ScopeLine {
         sessions: selection.files.len(),
         harness,
         project: match &scope.target {
@@ -131,7 +141,7 @@ pub fn selection_scope_line(
         since: range.since.as_ref().map(ToString::to_string),
         until: range.until.as_ref().map(ToString::to_string),
         active_excluded: selection.active_excluded,
-    })
+    }
 }
 
 pub fn scope_line(scope: &ScopeLine) -> String {

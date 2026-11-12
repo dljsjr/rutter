@@ -159,11 +159,50 @@ This shows the full lighthouse paragraph, with the adjacent tool-call and user e
 
 The window follows parent links and skips metadata without spending the count. At a fork, it stops and prints continuation ids rather than choosing a branch. Stored state, system text, summaries, images and encrypted thinking are not printed.
 
+## Structured output
+
+`--format json` and `--format toon` print the result of a command as one document instead of plain text. TOON is a compact form of JSON for language models. The default is `text`. `--format` can come before or after the command.
+
+```sh
+rutter --format toon search --keyword 'compaction threshold' --project .
+rutter --format json sessions --limit 5 | jq -r '.sessions[].session_id'
+```
+
+```sh
+./target/release/rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
+```
+
+```text
+schema_version: 1
+hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:
+  aaaaaaaa-0000-4000-8000-000000000001,a13,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+  bbbbbbbb-0000-4000-8000-000000000002,b3,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+total: 3
+searched[2]: user,assistant
+not_searched[4]{kind,count}:
+  thinking,1
+  tool_call,1
+  tool_result,1
+  custom_message,1
+scope:
+  sessions: 2
+  harness: pi
+  project: null
+  session: null
+  since: null
+  until: null
+  active_excluded: false
+```
+
+A document holds the same facts as the text: the hits, the session rows or the context window, the totals, and, for `search` and `sessions`, a `scope` object with the facts of the `Scope` line. Every key is always present, and a missing value is `null`. Each document starts with `schema_version`. It changes when a key is renamed or removed, or when the meaning of a value changes. Errors stay plain text on standard error.
+
+For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-printed JSON, and somewhat smaller than the text. A `show` window is mostly long text, and plain text is its smallest form. [Sprint 7](.sandpiper/docs/sprints/sprint-07.md) lists every key and the measurements.
+
 ## Current limits
 
-Search supports keywords only. All commands produce plain text. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
+Search supports keywords only. Output is plain text, JSON or TOON. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
 
-Regex search, opt-in kinds, custom-type and tool-name filters and structured output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
+Regex search, opt-in kinds, custom-type and tool-name filters, and JSONL, table and CSV output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 
 ## Documentation
 

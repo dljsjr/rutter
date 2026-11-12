@@ -1,0 +1,33 @@
+use clap::ValueEnum;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
+    Toon,
+}
+
+#[derive(Serialize)]
+struct Document<'a, T> {
+    schema_version: u32,
+    #[serde(flatten)]
+    report: &'a T,
+}
+
+pub fn render<T: Serialize>(
+    format: Format,
+    report: &T,
+    text: impl FnOnce(&T) -> String,
+) -> anyhow::Result<String> {
+    let document = Document {
+        schema_version: 1,
+        report,
+    };
+    let output = match format {
+        Format::Text => return Ok(text(report)),
+        Format::Json => serde_json::to_string_pretty(&document)?,
+        Format::Toon => toon_format::encode(&document, &toon_format::EncodeOptions::default())?,
+    };
+    Ok(output + "\n")
+}

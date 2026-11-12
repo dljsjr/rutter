@@ -1,4 +1,452 @@
 use assert_cmd::Command;
+use serde_json::json;
+
+#[test]
+fn json_search_prints_the_exact_versioned_fixture_report() {
+    clean_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "search",
+            "--keyword",
+            "harbor",
+            "--limit",
+            "2",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "{\n",
+            "  \"schema_version\": 1,\n",
+            "  \"hits\": [\n",
+            "    {\n",
+            "      \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000001\",\n",
+            "      \"entry_id\": \"a13\",\n",
+            "      \"timestamp\": \"2026-01-02T09:00:03.000Z\",\n",
+            "      \"kind\": \"user\",\n",
+            "      \"score\": 2.08,\n",
+            "      \"snippet\": \"Twin harbor signal.\"\n",
+            "    },\n",
+            "    {\n",
+            "      \"session_id\": \"bbbbbbbb-0000-4000-8000-000000000002\",\n",
+            "      \"entry_id\": \"b3\",\n",
+            "      \"timestamp\": \"2026-01-02T09:00:03.000Z\",\n",
+            "      \"kind\": \"user\",\n",
+            "      \"score\": 2.08,\n",
+            "      \"snippet\": \"Twin harbor signal.\"\n",
+            "    }\n",
+            "  ],\n",
+            "  \"total\": 3,\n",
+            "  \"searched\": [\n",
+            "    \"user\",\n",
+            "    \"assistant\"\n",
+            "  ],\n",
+            "  \"not_searched\": [\n",
+            "    {\n",
+            "      \"kind\": \"thinking\",\n",
+            "      \"count\": 1\n",
+            "    },\n",
+            "    {\n",
+            "      \"kind\": \"tool_call\",\n",
+            "      \"count\": 1\n",
+            "    },\n",
+            "    {\n",
+            "      \"kind\": \"tool_result\",\n",
+            "      \"count\": 1\n",
+            "    },\n",
+            "    {\n",
+            "      \"kind\": \"custom_message\",\n",
+            "      \"count\": 1\n",
+            "    }\n",
+            "  ],\n",
+            "  \"scope\": {\n",
+            "    \"sessions\": 2,\n",
+            "    \"harness\": \"pi\",\n",
+            "    \"project\": null,\n",
+            "    \"session\": null,\n",
+            "    \"since\": null,\n",
+            "    \"until\": null,\n",
+            "    \"active_excluded\": false\n",
+            "  }\n",
+            "}\n",
+        ));
+}
+
+#[test]
+fn toon_search_prints_the_exact_versioned_fixture_report() {
+    clean_command()
+        .args([
+            "--root", "fixtures/sessions", "search", "--keyword", "harbor", "--limit", "2",
+            "--format", "toon",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(concat!(
+            "schema_version: 1\n",
+            "hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:\n",
+            "  aaaaaaaa-0000-4000-8000-000000000001,a13,\"2026-01-02T09:00:03.000Z\",user,2.08,Twin harbor signal.\n",
+            "  bbbbbbbb-0000-4000-8000-000000000002,b3,\"2026-01-02T09:00:03.000Z\",user,2.08,Twin harbor signal.\n",
+            "total: 3\n",
+            "searched[2]: user,assistant\n",
+            "not_searched[4]{kind,count}:\n",
+            "  thinking,1\n",
+            "  tool_call,1\n",
+            "  tool_result,1\n",
+            "  custom_message,1\n",
+            "scope:\n",
+            "  sessions: 2\n",
+            "  harness: pi\n",
+            "  project: null\n",
+            "  session: null\n",
+            "  since: null\n",
+            "  until: null\n",
+            "  active_excluded: false\n",
+        ));
+}
+
+#[test]
+fn json_search_limits_hits_without_changing_the_total() {
+    for limit in [1, 2, 20] {
+        let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
+            "garden",
+            &["--format", "json", "--limit", &limit.to_string()],
+        ))
+        .unwrap();
+        assert_eq!(document["hits"].as_array().unwrap().len(), limit.min(4));
+        assert_eq!(document["total"], 4);
+        assert_eq!(document["searched"], json!(["user", "assistant"]));
+    }
+}
+
+#[test]
+fn json_search_keeps_zero_counts_for_every_unsearched_conversation_kind() {
+    let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
+        "beacon",
+        &["--format", "json", "--include", "tool_result"],
+    ))
+    .unwrap();
+    assert_eq!(document["searched"], json!(["tool_result"]));
+    assert_eq!(document["total"], 2);
+    assert_eq!(
+        document["not_searched"],
+        json!([
+            {"kind":"user", "count":0},
+            {"kind":"assistant", "count":0},
+            {"kind":"thinking", "count":0},
+            {"kind":"tool_call", "count":1},
+            {"kind":"custom_message", "count":0}
+        ])
+    );
+}
+
+#[test]
+fn json_search_including_all_kinds_has_an_empty_unsearched_array() {
+    let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
+        "harbor",
+        &["--format", "json", "--include", "all"],
+    ))
+    .unwrap();
+    assert_eq!(document["hits"].as_array().unwrap().len(), 7);
+    assert_eq!(document["total"], 7);
+    assert_eq!(
+        document["searched"],
+        json!([
+            "user",
+            "assistant",
+            "thinking",
+            "tool_call",
+            "tool_result",
+            "custom_message"
+        ])
+    );
+    assert_eq!(document["not_searched"], json!([]));
+}
+
+#[test]
+fn json_search_scope_keeps_the_project_and_normalized_time_bounds() {
+    let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
+        "harbor",
+        &[
+            "--format",
+            "json",
+            "--project",
+            "/Users/me/proj-b",
+            "--since",
+            "2026-01-02T10:00:03+01:00",
+            "--until",
+            "2026-01-02T10:00:07+01:00",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(document["total"], 2);
+    assert_eq!(
+        document["scope"],
+        json!({
+            "sessions":1, "harness":"pi", "project":"/Users/me/proj-b", "session":null,
+            "since":"2026-01-02T09:00:03.000Z", "until":"2026-01-02T09:00:07.000Z",
+            "active_excluded":false
+        })
+    );
+}
+
+#[test]
+fn json_search_scope_names_the_selected_session() {
+    let session_id = "aaaaaaaa-0000-4000-8000-000000000001";
+    let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
+        "harbor",
+        &["--format", "json", "--session", session_id],
+    ))
+    .unwrap();
+    assert_eq!(document["total"], 1);
+    assert_eq!(document["hits"][0]["session_id"], session_id);
+    assert_eq!(
+        document["scope"],
+        json!({
+            "sessions":1, "harness":"pi", "project":null, "session":session_id,
+            "since":null, "until":null, "active_excluded":false
+        })
+    );
+}
+
+#[test]
+fn json_search_scope_reports_when_the_active_session_was_excluded() {
+    let output = clean_command()
+        .env(
+            "SANDPIPER_SESSION_ID",
+            "bbbbbbbb-0000-4000-8000-000000000002",
+        )
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "search",
+            "--keyword",
+            "harbor",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(document["total"], 1);
+    assert_eq!(
+        document["scope"],
+        json!({
+            "sessions":1, "harness":"pi", "project":null, "session":null,
+            "since":null, "until":null, "active_excluded":true
+        })
+    );
+}
+
+#[test]
+fn json_search_with_zero_sessions_keeps_empty_hits_zero_counts_and_scope() {
+    let empty_path = tempfile::tempdir().unwrap();
+    let output = clean_command()
+        .env("PATH", empty_path.path())
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "search",
+            "--keyword",
+            "harbor",
+            "--project",
+            "/no-sessions",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        document,
+        json!({
+            "schema_version":1,
+            "hits":[],
+            "total":0,
+            "searched":["user", "assistant"],
+            "not_searched":[
+                {"kind":"thinking", "count":0},
+                {"kind":"tool_call", "count":0},
+                {"kind":"tool_result", "count":0},
+                {"kind":"custom_message", "count":0}
+            ],
+            "scope":{
+                "sessions":0, "harness":"pi", "project":"/no-sessions", "session":null,
+                "since":null, "until":null, "active_excluded":false
+            }
+        })
+    );
+}
+
+#[test]
+fn json_search_reports_claude_code_hits_counts_and_harness() {
+    let output = clean_command()
+        .args([
+            "--harness",
+            "claude-code",
+            "--root",
+            "fixtures/claude-code/projects",
+            "--format",
+            "json",
+            "search",
+            "--keyword",
+            "harbor",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    let document: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(document["total"], 4);
+    let hits = document["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 4);
+    let mut coordinates: Vec<_> = hits
+        .iter()
+        .map(|hit| {
+            (
+                hit["session_id"].as_str().unwrap(),
+                hit["entry_id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    coordinates.sort();
+    assert_eq!(
+        coordinates,
+        [
+            ("11111111-0000-4000-8000-000000000001", "a01"),
+            ("11111111-0000-4000-8000-000000000001", "a12"),
+            ("11111111-0000-4000-8000-000000000001", "a20"),
+            ("22222222-0000-4000-8000-000000000002", "b01"),
+        ]
+    );
+    assert_eq!(
+        document["not_searched"],
+        json!([
+            {"kind":"thinking", "count":2},
+            {"kind":"tool_call", "count":1},
+            {"kind":"tool_result", "count":2},
+            {"kind":"custom_message", "count":1}
+        ])
+    );
+    assert_eq!(
+        document["scope"],
+        json!({
+            "sessions":2, "harness":"claude-code", "project":null, "session":null,
+            "since":null, "until":null, "active_excluded":false
+        })
+    );
+}
+
+#[test]
+fn toon_search_decodes_to_the_same_json_for_both_harnesses_and_empty_results() {
+    for (harness, root) in [
+        ("pi", "fixtures/sessions"),
+        ("claude-code", "fixtures/claude-code/projects"),
+    ] {
+        for options in [
+            vec![],
+            vec!["--include", "all"],
+            vec!["--project", "/no-sessions"],
+        ] {
+            let run = |format| {
+                clean_command()
+                    .args([
+                        "--harness",
+                        harness,
+                        "--root",
+                        root,
+                        "--format",
+                        format,
+                        "search",
+                        "--keyword",
+                        "harbor",
+                    ])
+                    .args(&options)
+                    .assert()
+                    .success()
+                    .stderr("")
+                    .get_output()
+                    .stdout
+                    .clone()
+            };
+            let json: serde_json::Value = serde_json::from_slice(&run("json")).unwrap();
+            let toon: serde_json::Value =
+                toon_format::decode_default(std::str::from_utf8(&run("toon")).unwrap()).unwrap();
+            assert_eq!(toon, json, "{harness} {options:?}");
+        }
+    }
+}
+
+#[test]
+fn json_search_errors_stay_plain_text_on_stderr_without_stdout() {
+    clean_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "--format",
+            "json",
+            "search",
+            "--keyword",
+            "harbor",
+            "--session",
+            "missing-id",
+        ])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("session missing-id not found\n");
+}
+
+#[test]
+fn json_search_hits_keep_the_text_rank_coordinates_rounded_scores_and_snippets() {
+    for keyword in ["harbor", "garden", "lighthouse", "fullwidth"] {
+        let text = search(keyword);
+        let document: serde_json::Value =
+            serde_json::from_str(&search_keyword_with_options(keyword, &["--format", "json"]))
+                .unwrap();
+        let hits = document["hits"].as_array().unwrap();
+        let lines: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("  entry "))
+            .collect();
+        let snippets: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("    "))
+            .collect();
+        assert_eq!(lines.len(), hits.len());
+        assert_eq!(snippets.len(), hits.len());
+        for (index, ((hit, line), snippet)) in hits.iter().zip(lines).zip(snippets).enumerate() {
+            let score: f64 = line.split("  score ").nth(1).unwrap().parse().unwrap();
+            assert_eq!(hit["score"].as_f64().unwrap(), score);
+            assert_eq!(hit["snippet"], snippet);
+            assert_eq!(
+                line,
+                format!(
+                    "{}. {}  {}  session {}  entry {}  score {:.2}",
+                    index + 1,
+                    hit["timestamp"].as_str().unwrap(),
+                    hit["kind"].as_str().unwrap(),
+                    hit["session_id"].as_str().unwrap(),
+                    hit["entry_id"].as_str().unwrap(),
+                    score
+                )
+            );
+        }
+    }
+}
 
 fn search(keyword: &str) -> String {
     let output = crate::clean_command()
@@ -558,6 +1006,7 @@ fn search_filters_blocks_before_ranking() {
         20,
         &scope,
         &rutter::time::TimeRange::default(),
+        rutter::format::Format::Text,
     )
     .unwrap();
     assert!(output.contains("  user  "));
