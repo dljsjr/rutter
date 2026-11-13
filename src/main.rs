@@ -91,11 +91,11 @@ fn run(cli: Cli) -> Result<String, Error> {
         Command::Search {
             keyword,
             limit,
-            include,
+            kinds,
             exclude,
             scope,
         } => {
-            let searched = rutter::cli::searched_kinds(&include, &exclude).map_err(Error::Usage)?;
+            let searched = rutter::cli::searched_kinds(&kinds, &exclude).map_err(Error::Usage)?;
             let (scope, range) = scope_options(harness, scope)?;
             rutter::search::search(
                 &source, &keyword, &searched, limit, &scope, &range, cli.format,

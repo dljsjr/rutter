@@ -1,14 +1,35 @@
 use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
+#[command(about = "Search and read the session history of coding agents")]
 pub struct Cli {
-    #[arg(long, global = true, value_enum, default_value = "text")]
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "text",
+        help = "Plain text, or one JSON or TOON document"
+    )]
     pub format: crate::format::Format,
-    #[arg(long, global = true, value_enum)]
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        help = "Program that wrote the sessions. Default: the caller's, from AI_AGENT, otherwise pi"
+    )]
     pub harness: Option<crate::harness::Harness>,
-    #[arg(long, global = true)]
+    #[arg(
+        long,
+        global = true,
+        help = "Root with one folder of sessions for each working directory. Default: the harness's store"
+    )]
     pub root: Option<std::path::PathBuf>,
-    #[arg(long, global = true, conflicts_with = "root")]
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "root",
+        help = "Directory that holds session files directly, such as an identity store"
+    )]
     pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
     pub command: Command,
@@ -16,30 +37,56 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    #[command(
+        about = "List the sessions in scope, newest first, with the entry where each one ends"
+    )]
     Sessions {
-        #[arg(long, default_value_t = 20, value_parser = parse_limit)]
+        #[arg(long, default_value_t = 20, value_parser = parse_limit, help = "Most sessions to list")]
         limit: usize,
         #[command(flatten)]
         scope: ScopeArgs,
     },
+    #[command(about = "Print the complete conversation around one entry of a session")]
     Show {
-        #[arg(value_parser = parse_id)]
+        #[arg(value_parser = parse_id, help = "Complete session id, from a search hit or a session row")]
         session_id: String,
-        #[arg(long, value_parser = parse_id)]
+        #[arg(long, value_parser = parse_id, help = "Entry id to center the window on")]
         around: String,
-        #[arg(long, default_value_t = 5)]
+        #[arg(
+            long,
+            default_value_t = 5,
+            help = "Conversation entries to print before the anchor"
+        )]
         before: usize,
-        #[arg(long, default_value_t = 5)]
+        #[arg(
+            long,
+            default_value_t = 5,
+            help = "Conversation entries to print after the anchor"
+        )]
         after: usize,
     },
+    #[command(about = "Rank the blocks that contain every keyword term")]
     Search {
-        #[arg(long, value_parser = parse_keyword)]
+        #[arg(
+            long,
+            value_parser = parse_keyword,
+            help = "Words that must all occur in one block, as case-insensitive substrings"
+        )]
         keyword: crate::rank::Terms,
-        #[arg(long, value_delimiter = ',')]
-        include: Vec<String>,
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "Kinds to search, replacing the default user,assistant: user, assistant, thinking, tool_call, tool_result, custom_message, or all"
+        )]
+        kinds: Vec<String>,
+        #[arg(
+            long,
+            value_delimiter = ',',
+            value_name = "KINDS",
+            help = "Kinds to remove from the selection, as in --kinds all --exclude thinking"
+        )]
         exclude: Vec<String>,
-        #[arg(long, default_value_t = 20, value_parser = parse_limit)]
+        #[arg(long, default_value_t = 20, value_parser = parse_limit, help = "Most hits to print")]
         limit: usize,
         #[command(flatten)]
         scope: ScopeArgs,
@@ -48,15 +95,36 @@ pub enum Command {
 
 #[derive(Args)]
 pub struct ScopeArgs {
-    #[arg(long, value_name = "PATH", conflicts_with = "session")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with = "session",
+        help = "Only sessions started in exactly this directory, not its subdirectories"
+    )]
     pub project: Option<std::path::PathBuf>,
-    #[arg(long, value_name = "SESSION_ID", value_parser = parse_id)]
+    #[arg(
+        long,
+        value_name = "SESSION_ID",
+        value_parser = parse_id,
+        help = "Only the session with this complete id"
+    )]
     pub session: Option<String>,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Also read the session you are running in, which is left out by default"
+    )]
     pub include_active: bool,
-    #[arg(long, value_name = "TIME")]
+    #[arg(
+        long,
+        value_name = "TIME",
+        help = "Entries at or after TIME: a local day, YYYY-MM-DD, or an RFC 3339 timestamp"
+    )]
     pub since: Option<String>,
-    #[arg(long, value_name = "TIME")]
+    #[arg(
+        long,
+        value_name = "TIME",
+        help = "Entries before TIME: a local day, YYYY-MM-DD, to its end, or an RFC 3339 timestamp"
+    )]
     pub until: Option<String>,
 }
 
@@ -94,23 +162,23 @@ fn parse_keyword(value: &str) -> Result<crate::rank::Terms, &'static str> {
 }
 
 pub fn searched_kinds(
-    include: &[String],
+    kinds: &[String],
     exclude: &[String],
 ) -> Result<Vec<crate::block::Kind>, String> {
     use crate::block::Kind;
     let parse = |name: &str, option: &str| -> Result<Kind, String> {
-        name.parse().map_err(|_| format!("invalid {option} kind '{name}'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message{}", if option == "--include" { ", all" } else { "" }))
+        name.parse().map_err(|_| format!("invalid {option} kind '{name}'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message{}", if option == "--kinds" { ", all" } else { "" }))
     };
-    let mut selected = if include.is_empty() {
+    let mut selected = if kinds.is_empty() {
         vec![Kind::User, Kind::Assistant]
     } else {
         Vec::new()
     };
-    for name in include {
+    for name in kinds {
         if name == "all" {
             selected.extend(Kind::ALL);
         } else {
-            selected.push(parse(name, "--include")?);
+            selected.push(parse(name, "--kinds")?);
         }
     }
     for name in exclude {

@@ -40,7 +40,7 @@ fn default_search_finds_four_harbor_hits_and_counts_the_unsearched_kinds() {
 
 #[test]
 fn include_all_finds_ten_harbor_hits_and_has_no_unsearched_line() {
-    let output = run(&["search", "--keyword", "harbor", "--include", "all"]);
+    let output = run(&["search", "--keyword", "harbor", "--kinds", "all"]);
     assert_eq!(hits(&output).len(), 10, "{output}");
     assert!(output.ends_with("10 matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions; harness claude-code.\n"), "{output}");
 }
@@ -54,7 +54,7 @@ fn default_search_for_garden_finds_seven_hits() {
 
 #[test]
 fn one_included_kind_replaces_the_default_kinds() {
-    let output = run(&["search", "--keyword", "harbor", "--include", "tool_result"]);
+    let output = run(&["search", "--keyword", "harbor", "--kinds", "tool_result"]);
     assert_eq!(hits(&output).len(), 2, "{output}");
     assert!(
         hits(&output)
@@ -81,7 +81,7 @@ fn hit_line_shows_the_claude_code_session_id_and_entry_id() {
 
 #[test]
 fn a_search_hit_on_a_later_result_names_the_entry_that_show_accepts() {
-    let output = run(&["search", "--keyword", "grep", "--include", "tool_result"]);
+    let output = run(&["search", "--keyword", "grep", "--kinds", "tool_result"]);
     let lines = hits(&output);
     assert_eq!(lines.len(), 1, "{output}");
     assert!(
@@ -112,7 +112,7 @@ fn text_that_is_not_conversation_is_never_found() {
         "markerqueuedlist",
     ] {
         assert_eq!(
-            run(&["search", "--keyword", marker, "--include", "all"]),
+            run(&["search", "--keyword", marker, "--kinds", "all"]),
             "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions; harness claude-code.\n",
             "{marker}"
         );
@@ -127,7 +127,7 @@ fn text_that_is_not_conversation_is_never_found() {
 #[test]
 fn queued_commands_that_are_not_user_prompts_are_custom_messages() {
     for (marker, entry) in [("markerqueuedother", "a13"), ("markerqueuedmeta", "a14")] {
-        let output = run(&["search", "--keyword", marker, "--include", "custom_message"]);
+        let output = run(&["search", "--keyword", marker, "--kinds", "custom_message"]);
         assert_eq!(hits(&output).len(), 1, "{output}");
         assert!(
             output.contains(&format!(

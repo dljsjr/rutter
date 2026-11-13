@@ -126,7 +126,7 @@ fn json_search_limits_hits_without_changing_the_total() {
 fn json_search_keeps_zero_counts_for_every_unsearched_conversation_kind() {
     let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
         "beacon",
-        &["--format", "json", "--include", "tool_result"],
+        &["--format", "json", "--kinds", "tool_result"],
     ))
     .unwrap();
     assert_eq!(document["searched"], json!(["tool_result"]));
@@ -147,7 +147,7 @@ fn json_search_keeps_zero_counts_for_every_unsearched_conversation_kind() {
 fn json_search_including_all_kinds_has_an_empty_unsearched_array() {
     let document: serde_json::Value = serde_json::from_str(&search_keyword_with_options(
         "harbor",
-        &["--format", "json", "--include", "all"],
+        &["--format", "json", "--kinds", "all"],
     ))
     .unwrap();
     assert_eq!(document["hits"].as_array().unwrap().len(), 7);
@@ -358,7 +358,7 @@ fn toon_search_decodes_to_the_same_json_for_both_harnesses_and_empty_results() {
     ] {
         for options in [
             vec![],
-            vec!["--include", "all"],
+            vec!["--kinds", "all"],
             vec!["--project", "/no-sessions"],
         ] {
             let run = |format| {
@@ -489,7 +489,7 @@ fn default_harbor_reports_three_hits_and_unsearched_counts() {
 
 #[test]
 fn included_tool_results_report_beacon_hits_and_other_counts() {
-    let output = search_keyword_with_options("beacon", &["--include", "tool_result"]);
+    let output = search_keyword_with_options("beacon", &["--kinds", "tool_result"]);
     let hits: Vec<_> = output
         .lines()
         .filter(|line| line.contains("  entry "))
@@ -501,7 +501,7 @@ fn included_tool_results_report_beacon_hits_and_other_counts() {
 
 #[test]
 fn all_kinds_harbor_reports_seven_hits_without_unsearched_line() {
-    let output = search_keyword_with_options("harbor", &["--include", "all"]);
+    let output = search_keyword_with_options("harbor", &["--kinds", "all"]);
     assert_eq!(
         output
             .lines()
@@ -519,7 +519,7 @@ fn all_kinds_harbor_reports_seven_hits_without_unsearched_line() {
 fn all_except_tools_harbor_reports_five_hits_and_tool_counts() {
     let output = search_keyword_with_options(
         "harbor",
-        &["--include", "all", "--exclude", "tool_call,tool_result"],
+        &["--kinds", "all", "--exclude", "tool_call,tool_result"],
     );
     assert_eq!(
         output
@@ -534,7 +534,7 @@ fn all_except_tools_harbor_reports_five_hits_and_tool_counts() {
 #[test]
 fn one_excluded_kind_is_reported_on_its_own() {
     let output =
-        search_keyword_with_options("harbor", &["--include", "all", "--exclude", "thinking"]);
+        search_keyword_with_options("harbor", &["--kinds", "all", "--exclude", "thinking"]);
     assert_eq!(
         output
             .lines()
@@ -566,7 +566,7 @@ fn each_new_kind_is_individually_searchable() {
         ("tool_result", "markertoolresult"),
         ("custom_message", "markercustommessage"),
     ] {
-        let output = search_keyword_with_options(marker, &["--include", kind]);
+        let output = search_keyword_with_options(marker, &["--kinds", kind]);
         let hits: Vec<_> = output
             .lines()
             .filter(|line| line.contains("  entry "))
@@ -579,7 +579,7 @@ fn each_new_kind_is_individually_searchable() {
 
 #[test]
 fn tool_call_snippet_shows_name_and_json_arguments() {
-    let output = search_keyword_with_options("markertoolcall", &["--include", "tool_call"]);
+    let output = search_keyword_with_options("markertoolcall", &["--kinds", "tool_call"]);
     assert!(
         output.contains("\n    read {\"path\":\"markertoolcall\"}\n"),
         "{output}"
@@ -597,7 +597,7 @@ fn all_does_not_search_opt_in_kinds_or_subagent_transcripts() {
         "markeroldsubagent",
     ] {
         assert_eq!(
-            search_keyword_with_options(marker, &["--include", "all"]),
+            search_keyword_with_options(marker, &["--kinds", "all"]),
             "No matches in user, assistant, thinking, tool_call, tool_result, custom_message.\nScope: 2 sessions; harness pi.\n",
             "{marker}"
         );
@@ -606,7 +606,7 @@ fn all_does_not_search_opt_in_kinds_or_subagent_transcripts() {
 
 #[test]
 fn custom_marker_only_matches_conversation_custom_message() {
-    let output = search_keyword_with_options("markercustom", &["--include", "all"]);
+    let output = search_keyword_with_options("markercustom", &["--kinds", "all"]);
     let hits: Vec<_> = output
         .lines()
         .filter(|line| line.contains("  entry "))
@@ -1038,7 +1038,7 @@ fn search_keyword_with_options(keyword: &str, options: &[&str]) -> String {
 
 #[test]
 fn include_user_prints_only_user_garden_hits() {
-    let output = search_with_options(&["--include", "user"]);
+    let output = search_with_options(&["--kinds", "user"]);
     assert!(output.contains("  entry a1  ") && output.contains("  entry a2  "));
     assert_eq!(
         output
@@ -1068,7 +1068,7 @@ fn exclude_user_prints_only_assistant_garden_hits() {
 
 #[test]
 fn include_all_keeps_default_hits_and_names_all_kinds() {
-    let output = search_with_options(&["--include", "all"]);
+    let output = search_with_options(&["--kinds", "all"]);
     let hits: Vec<_> = output
         .lines()
         .filter(|line| line.contains("  entry "))
@@ -1095,7 +1095,7 @@ fn include_all_keeps_default_hits_and_names_all_kinds() {
 #[test]
 fn include_thinking_has_no_matches_yet() {
     assert_eq!(
-        search_with_options(&["--include", "thinking"]),
+        search_with_options(&["--kinds", "thinking"]),
         "No matches in thinking.\nNot searched: user 2, assistant 2, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; harness pi.\n"
     );
 }
@@ -1103,7 +1103,7 @@ fn include_thinking_has_no_matches_yet() {
 #[test]
 fn repeated_comma_separated_includes_match_default() {
     assert_eq!(
-        search_with_options(&["--include", "user,assistant", "--include", "user"]),
+        search_with_options(&["--kinds", "user,assistant", "--kinds", "user"]),
         search("garden")
     );
 }
@@ -1111,7 +1111,7 @@ fn repeated_comma_separated_includes_match_default() {
 #[test]
 fn user_only_search_changes_user_garden_scores() {
     let default = search("garden");
-    let user = search_with_options(&["--include", "user"]);
+    let user = search_with_options(&["--kinds", "user"]);
     for entry in ["a1", "a2"] {
         let score = |text: &str| {
             text.lines()
@@ -1129,8 +1129,8 @@ fn user_only_search_changes_user_garden_scores() {
 #[test]
 fn invalid_selections_are_usage_errors_in_search() {
     for options in [
-        vec!["--include", "user", "--exclude", "user"],
-        vec!["--include", "nonsense"],
+        vec!["--kinds", "user", "--exclude", "user"],
+        vec!["--kinds", "nonsense"],
         vec!["--exclude", "all"],
     ] {
         clean_command()

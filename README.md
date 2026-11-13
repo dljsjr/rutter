@@ -85,7 +85,7 @@ One command reads one harness. Things to know about Claude Code sessions:
 
 Search defaults to visible user and assistant text. Each whitespace-separated keyword term must occur in a block. Matching ignores case and applies Unicode normalization. Results use BM25, a ranking method based on term frequency and block length.
 
-`--include` replaces the default selection. `--exclude` removes kinds from that selection. Both accept comma-separated lists and repeated flags.
+`--kinds` sets the whole selection, in place of the default. `--exclude` removes kinds from that selection. To add a kind to the default, list the default too, as in `--kinds user,assistant,tool_call`. Both accept comma-separated lists and repeated flags.
 
 | Kind             | Text searched               |
 | ---------------- | --------------------------- |
@@ -97,8 +97,8 @@ Search defaults to visible user and assistant text. Each whitespace-separated ke
 | `custom_message` | Extension message content   |
 
 ```sh
-./target/release/rutter --root fixtures/sessions search --keyword beacon --include tool_result
-./target/release/rutter --root fixtures/sessions search --keyword harbor --include all --exclude thinking
+./target/release/rutter --root fixtures/sessions search --keyword beacon --kinds tool_result
+./target/release/rutter --root fixtures/sessions search --keyword harbor --kinds all --exclude thinking
 ```
 
 `all` includes these six kinds. Each search counts matching blocks in conversation kinds outside its selection. It omits the `Not searched` line when all six kinds are searched.

@@ -827,9 +827,9 @@ fn search_accepts_repeated_comma_separated_kind_options() {
         "search",
         "--keyword",
         "garden",
-        "--include",
+        "--kinds",
         "user,assistant",
-        "--include",
+        "--kinds",
         "thinking",
         "--exclude",
         "user,assistant",
@@ -837,22 +837,19 @@ fn search_accepts_repeated_comma_separated_kind_options() {
         "tool_call",
     ])
     .unwrap();
-    let rutter::cli::Command::Search {
-        include, exclude, ..
-    } = cli.command
-    else {
+    let rutter::cli::Command::Search { kinds, exclude, .. } = cli.command else {
         panic!("expected search command");
     };
-    assert_eq!(include, ["user", "assistant", "thinking"]);
+    assert_eq!(kinds, ["user", "assistant", "thinking"]);
     assert_eq!(exclude, ["user", "assistant", "tool_call"]);
 }
 
 #[test]
 fn invalid_kind_selections_exit_with_usage_error() {
     for args in [
-        vec!["--include", "nonsense"],
+        vec!["--kinds", "nonsense"],
         vec!["--exclude", "all"],
-        vec!["--include", "user", "--exclude", "user"],
+        vec!["--kinds", "user", "--exclude", "user"],
     ] {
         clean_command()
             .args([
@@ -1383,4 +1380,90 @@ fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
         );
         assert_eq!(scope.active, expected);
     }
+}
+
+#[test]
+fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
+    clean_command()
+        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "beacon",
+            "--kinds",
+            "tool_result",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 matches in tool_result.\n"));
+    clean_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "beacon",
+            "--kinds",
+            "nonsense",
+        ])
+        .assert()
+        .code(2)
+        .stderr("invalid --kinds kind 'nonsense'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message, all\n");
+    clean_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "beacon",
+            "--include",
+            "tool_result",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--include"));
+}
+
+#[test]
+fn search_help_lists_the_kind_names_and_says_kinds_replaces_the_default() {
+    clean_command()
+        .args(["search", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "user, assistant, thinking, tool_call, tool_result, custom_message, or all",
+        ))
+        .stdout(predicate::str::contains(
+            "replacing the default user,assistant",
+        ));
+}
+
+#[test]
+fn every_command_and_option_has_a_description() {
+    use clap::CommandFactory;
+    let mut command = rutter::cli::Cli::command();
+    command.build();
+    let mut missing = Vec::new();
+    if command.get_about().is_none() {
+        missing.push("rutter".to_owned());
+    }
+    for subcommand in command.get_subcommands() {
+        if subcommand.get_about().is_none() {
+            missing.push(subcommand.get_name().to_owned());
+        }
+        for argument in subcommand.get_arguments() {
+            if argument.get_help().is_none() {
+                missing.push(format!("{} {}", subcommand.get_name(), argument.get_id()));
+            }
+        }
+    }
+    for argument in command.get_arguments() {
+        if argument.get_help().is_none() {
+            missing.push(format!("rutter {}", argument.get_id()));
+        }
+    }
+    assert!(missing.is_empty(), "no description: {missing:?}");
 }
