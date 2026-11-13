@@ -116,6 +116,11 @@ pub struct ScopeArgs {
     pub include_active: bool,
     #[arg(
         long,
+        help = "Also read session files nested under each selected session, such as sub-agent transcripts"
+    )]
+    pub nested: bool,
+    #[arg(
+        long,
         value_name = "TIME",
         help = "Entries at or after TIME: a local day, YYYY-MM-DD, or an RFC 3339 timestamp"
     )]
@@ -199,6 +204,7 @@ pub fn scope(
     project: Option<&std::path::Path>,
     session: Option<String>,
     include_active: bool,
+    nested: bool,
     active: Vec<String>,
     cwd: &std::path::Path,
 ) -> crate::scope::Scope {
@@ -210,6 +216,7 @@ pub fn scope(
     };
     Scope {
         target,
+        nested,
         active: active
             .into_iter()
             .filter(|id| !id.is_empty() && !include_active)

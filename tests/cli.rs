@@ -136,6 +136,7 @@ fn scope_uses_the_selected_harness_project_rule() {
         Some(std::path::Path::new("./a/../b")),
         None,
         false,
+        false,
         vec![],
         std::path::Path::new("/work"),
     );
@@ -499,6 +500,44 @@ fn search_and_sessions_preserve_the_session_id() {
                 .as_deref(),
             Some(" id ")
         );
+    }
+}
+
+#[test]
+fn search_and_sessions_parse_nested_and_default_to_top_level_only() {
+    for command in ["search", "sessions"] {
+        assert!(!parsed_scope(command, &[]).nested);
+        assert!(parsed_scope(command, &["--nested"]).nested);
+    }
+}
+
+#[test]
+fn nested_search_ends_its_scope_line_with_the_nested_clause() {
+    clean_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--keyword",
+            "harbor",
+            "--nested",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::ends_with("; nested sessions included.\n"));
+}
+
+#[test]
+fn search_and_sessions_help_describes_nested_session_files() {
+    for command in ["search", "sessions"] {
+        clean_command()
+            .args([command, "--help"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("--nested"))
+            .stdout(predicate::str::contains(
+                "Also read session files nested under each selected session, such as sub-agent transcripts",
+            ));
     }
 }
 
@@ -867,11 +906,36 @@ fn invalid_kind_selections_exit_with_usage_error() {
 }
 
 #[test]
+fn scope_preserves_the_nested_option() {
+    for nested in [false, true] {
+        let scope = rutter::cli::scope(
+            Harness::Pi,
+            None,
+            None,
+            false,
+            nested,
+            vec![],
+            std::path::Path::new("/work"),
+        );
+        assert_eq!(scope.nested, nested);
+    }
+}
+
+#[test]
 fn scope_defaults_to_all_sessions_without_an_active_id() {
     use std::path::Path;
     assert_eq!(
-        rutter::cli::scope(Harness::Pi, None, None, false, vec![], Path::new("/work")),
+        rutter::cli::scope(
+            Harness::Pi,
+            None,
+            None,
+            false,
+            false,
+            vec![],
+            Path::new("/work")
+        ),
         rutter::scope::Scope {
+            nested: false,
             target: rutter::scope::Target::All,
             active: vec![]
         }
@@ -893,6 +957,7 @@ fn scope_keeps_only_nonempty_active_ids_unless_included() {
             None,
             None,
             include,
+            false,
             active.into_iter().map(str::to_owned).collect(),
             Path::new("/work"),
         );
@@ -914,6 +979,7 @@ fn scope_resolves_projects_and_preserves_session_ids() {
             Some(Path::new("./project")),
             None,
             false,
+            false,
             vec![],
             cwd
         )
@@ -925,7 +991,16 @@ fn scope_resolves_projects_and_preserves_session_ids() {
         ))
     );
     assert_eq!(
-        rutter::cli::scope(Harness::Pi, None, Some(" id ".into()), false, vec![], cwd).target,
+        rutter::cli::scope(
+            Harness::Pi,
+            None,
+            Some(" id ".into()),
+            false,
+            false,
+            vec![],
+            cwd
+        )
+        .target,
         Target::Session(" id ".into())
     );
 }
@@ -1375,6 +1450,7 @@ fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
             None,
             None,
             include,
+            false,
             vec!["".into(), "one".into(), "".into(), "two".into()],
             std::path::Path::new("/work"),
         );

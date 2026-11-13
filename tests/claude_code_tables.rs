@@ -16,7 +16,10 @@ fn run<T: serde::de::DeserializeOwned>(root: &Path, select: &str) -> Vec<T> {
         harness: Harness::ClaudeCode,
         location: Location::Root(root.to_path_buf()),
     })
-    .unwrap();
+    .unwrap()
+    .into_iter()
+    .filter(|file| file.parent.is_none())
+    .collect::<Vec<_>>();
     let list = FileList::new(&files).unwrap();
     let tables = Harness::ClaudeCode.tables(list.sql());
     query(&format!("WITH {tables} {select}")).unwrap()
@@ -896,6 +899,8 @@ fn grouping_messages_preserves_every_block_text_and_kind() {
         location: Location::Root(fixture_root()),
     })
     .unwrap()
+    .into_iter()
+    .filter(|file| file.parent.is_none())
     {
         let source = std::fs::read_to_string(&file.path).unwrap();
         let lines: Vec<String> = source
@@ -981,4 +986,156 @@ fn blocks_of_an_entry_follow_the_lines_before_the_elements_of_a_line() {
     );
     let texts: Vec<_> = rows.into_iter().map(|row| row.text).collect();
     assert_eq!(texts, ["one", "two", "three"]);
+}
+
+const NESTED_ID: &str = "11111111-0000-4000-8000-000000000001/subagents/agent-a1b2c3";
+
+fn all_files() -> Vec<rutter::scope::SessionFile> {
+    list(&Source {
+        harness: Harness::ClaudeCode,
+        location: Location::Root(fixture_root()),
+    })
+    .unwrap()
+}
+
+fn nested_files() -> Vec<rutter::scope::SessionFile> {
+    all_files()
+        .into_iter()
+        .filter(|file| file.session_id == NESTED_ID)
+        .collect()
+}
+
+fn with_ids<T: serde::de::DeserializeOwned>(
+    files: &[rutter::scope::SessionFile],
+    select: &str,
+) -> Vec<(String, T)> {
+    let list = FileList::new(files).unwrap();
+    let tables = Harness::ClaudeCode.tables(list.sql());
+    let rows: Vec<serde_json::Value> = query(&format!("WITH {tables} {select}")).unwrap();
+    rows.into_iter()
+        .map(|row| {
+            let filename = row["filename"].as_str().unwrap();
+            (
+                list.session_id(filename).unwrap(),
+                serde_json::from_value(row).unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn nested<T: serde::de::DeserializeOwned>(select: &str) -> Vec<(String, T)> {
+    let files = nested_files();
+    assert_eq!(files.len(), 1);
+    with_ids(&files, select)
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+struct EntryRow {
+    id: String,
+    parent_id: Option<String>,
+    timestamp: String,
+    role: Option<String>,
+}
+
+#[test]
+fn nested_file_gives_its_sidechain_entries_under_the_nested_id() {
+    let rows: Vec<(String, EntryRow)> =
+        nested("SELECT filename, id, parent_id, timestamp, role FROM entries ORDER BY id");
+    let expected = [
+        ("s01", None, "2026-01-01T09:00:30.000Z", "user"),
+        ("s02", Some("s01"), "2026-01-01T09:00:31.000Z", "assistant"),
+    ]
+    .map(|(id, parent_id, timestamp, role)| EntryRow {
+        id: id.into(),
+        parent_id: parent_id.map(Into::into),
+        timestamp: timestamp.into(),
+        role: Some(role.into()),
+    });
+    assert!(rows.iter().all(|(session, _)| session == NESTED_ID));
+    let rows: Vec<EntryRow> = rows.into_iter().map(|(_, row)| row).collect();
+    assert_eq!(rows, expected);
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+struct BlockRow {
+    id: String,
+    ordinal: i64,
+    kind: String,
+    text: String,
+}
+
+#[test]
+fn nested_file_gives_its_marker_blocks_under_the_nested_id() {
+    let rows: Vec<(String, BlockRow)> =
+        nested("SELECT filename, id, ordinal, kind, text FROM blocks ORDER BY id");
+    let expected = [
+        ("s01", "user", "markersubagent harbor"),
+        ("s02", "assistant", "markersubagent garden"),
+    ]
+    .map(|(id, kind, text)| BlockRow {
+        id: id.into(),
+        ordinal: 1,
+        kind: kind.into(),
+        text: text.into(),
+    });
+    assert!(rows.iter().all(|(session, _)| session == NESTED_ID));
+    let rows: Vec<BlockRow> = rows.into_iter().map(|(_, row)| row).collect();
+    assert_eq!(rows, expected);
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+struct SessionRow {
+    started: String,
+    cwd: String,
+    name: Option<String>,
+}
+
+#[test]
+fn nested_sidechain_only_file_gives_a_sessions_row_with_its_first_entry_time_and_cwd() {
+    let rows: Vec<(String, SessionRow)> =
+        nested("SELECT filename, started, cwd, name FROM sessions");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, NESTED_ID);
+    assert_eq!(
+        rows[0].1,
+        SessionRow {
+            started: "2026-01-01T09:00:30.000Z".into(),
+            cwd: "/Users/me/proj-a".into(),
+            name: None,
+        }
+    );
+}
+
+#[test]
+fn nested_file_is_a_session_apart_from_its_parent_although_both_carry_one_session_id() {
+    let rows: Vec<(String, SessionRow)> = with_ids(
+        &all_files(),
+        "SELECT filename, started, cwd, name FROM sessions",
+    );
+    let mut ids: Vec<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [FIRST, NESTED_ID, SECOND]);
+}
+
+#[test]
+fn nested_file_summary_has_the_nested_id_counts_and_last_entry() {
+    let summaries = rutter::summary::summaries(
+        Harness::ClaudeCode,
+        &nested_files(),
+        &rutter::time::TimeRange::default(),
+    )
+    .unwrap();
+    assert_eq!(summaries.len(), 1);
+    let summary = &summaries[0];
+    assert_eq!(summary.session_id, NESTED_ID);
+    assert_eq!(summary.started, "2026-01-01T09:00:30.000Z");
+    assert_eq!(summary.cwd, "/Users/me/proj-a");
+    assert_eq!(summary.user_messages, 1);
+    assert_eq!(summary.assistant_messages, 1);
+    assert_eq!(summary.last_entry_id, "s02");
+    assert_eq!(summary.last_activity, "2026-01-01T09:00:31.000Z");
+    assert_eq!(
+        summary.first_user_text.as_deref(),
+        Some("markersubagent harbor")
+    );
 }

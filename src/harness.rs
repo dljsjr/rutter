@@ -26,6 +26,18 @@ impl std::fmt::Display for Harness {
 }
 
 impl Harness {
+    pub fn starts_session(self, first_line: &str) -> bool {
+        let Ok(object) =
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(first_line)
+        else {
+            return false;
+        };
+        match self {
+            Self::Pi => object.get("type").and_then(serde_json::Value::as_str) == Some("session"),
+            Self::ClaudeCode => object.contains_key("sessionId"),
+        }
+    }
+
     pub fn detect(ai_agent: Option<&str>) -> Self {
         match ai_agent {
             Some(value) if value.starts_with("claude-code") => Self::ClaudeCode,

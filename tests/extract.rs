@@ -13,7 +13,10 @@ use rutter::time::{self, TimeRange};
 fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
     rutter::extract::text_blocks(
         rutter::harness::Harness::Pi,
-        &discover(&source(root))?,
+        &discover(&source(root))?
+            .into_iter()
+            .filter(|file| file.parent.is_none())
+            .collect::<Vec<_>>(),
         &TimeRange::default(),
     )
 }
@@ -667,6 +670,7 @@ fn quote_in_a_listed_path_does_not_alter_the_sql() {
         path,
         session_id: "quoted-id".into(),
         project_dir: Some("it's ') broken".into()),
+        parent: None,
     };
     let blocks =
         rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[file], &TimeRange::default())

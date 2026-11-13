@@ -60,6 +60,7 @@ fn scope_options(
         args.project.as_deref(),
         args.session,
         args.include_active,
+        args.nested,
         active,
         &cwd,
     );

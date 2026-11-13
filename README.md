@@ -113,13 +113,14 @@ rutter search --keyword 'compaction threshold' --project . --since 2026-11-10
 rutter search --keyword 'compaction threshold' --session <SESSION_ID>
 ```
 
-| Option             | Effect                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| `--project <PATH>` | Search the sessions that were started in that directory. It cannot be used with `--session` |
-| `--session <ID>`   | Search one session, by its complete id                                                      |
-| `--since <TIME>`   | Search entries at or after that time                                                        |
-| `--until <TIME>`   | Search entries before that time                                                             |
-| `--include-active` | Also search the session that the caller is running in                                       |
+| Option             | Effect                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `--project <PATH>` | Search the sessions that were started in that directory. It cannot be used with `--session`     |
+| `--session <ID>`   | Search one session, by its complete id                                                          |
+| `--since <TIME>`   | Search entries at or after that time                                                            |
+| `--until <TIME>`   | Search entries before that time                                                                 |
+| `--include-active` | Also search the session that the caller is running in                                           |
+| `--nested`         | Also search the session files nested under each selected session, such as sub-agent transcripts |
 
 `<TIME>` is a day, `YYYY-MM-DD`, or a timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day and `--until` runs to its end, so the same day in both options covers exactly that day.
 
@@ -132,6 +133,17 @@ Every search ends with a `Scope` line. It gives the number of session files read
 ```text
 Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
 ```
+
+## Search sub-agent transcripts
+
+Sub-agents write their transcripts below the session that started them. fling, a pi extension, writes `<SESSION>/subagents/<NAME>-<ID>.jsonl`, and Claude Code writes `<SESSION>/subagents/agent-<NAME>-<HASH>.jsonl`. `--nested` adds these nested sessions to `search` and `sessions`:
+
+```sh
+rutter search --keyword 'contrast ratio' --project . --nested
+rutter sessions --project . --nested --limit 8
+```
+
+rutter knows no extension's layout. A nested session is any `.jsonl` file below a session's directory, the directory named after the session file without `.jsonl`, whose first line starts a session of the harness. Its id is its parent's id, `/`, and its path below that directory, such as `aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f`. `show` and `--session` take that id. A nested session follows its parent: `--project` includes the nested sessions of the project's sessions, and the active session is left out with its nested sessions. The `Scope` line ends with `nested sessions included`.
 
 ## List sessions
 
@@ -217,7 +229,7 @@ For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-pr
 
 ## Current limits
 
-Search supports keywords only. Output is plain text, JSON or TOON. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, without sub-agent transcripts. Times must be absolute: there is no form such as `7d`.
+Search supports keywords only. Output is plain text, JSON or TOON. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, and the nested session files below them only with `--nested`. Times must be absolute: there is no form such as `7d`.
 
 Regex search, opt-in kinds, custom-type and tool-name filters, and JSONL, table and CSV output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
 

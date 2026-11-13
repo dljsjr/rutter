@@ -28,7 +28,7 @@ Use the journal, tasks and docs first. When they answer the question, answer fro
    Leave out `--project .` when the topic may belong to another project, or when the user asks about all sessions.
 
 3. Read `hits`, best first. Each hit has a `session_id`, an `entry_id`, a timestamp and a snippet. `total` counts every match. When it is larger than the number of hits, raise `--limit`, which defaults to 20.
-4. If no hit fits, read `not_searched`. It counts matches in the kinds that the search left out: `thinking`, `tool_call`, `tool_result` and `custom_message`. Search them with `--kinds all`, which keeps `user` and `assistant`, or list every kind you want, as in `--kinds user,assistant,tool_call`. `--kinds` sets the whole list: `--kinds tool_call` alone searches tool calls only. `--exclude` removes kinds from the list, as in `--kinds all --exclude thinking`. Otherwise try other words, or drop `--project`.
+4. If no hit fits, read `not_searched`. It counts matches in the kinds that the search left out: `thinking`, `tool_call`, `tool_result` and `custom_message`. Search them with `--kinds all`, which keeps `user` and `assistant`, or list every kind you want, as in `--kinds user,assistant,tool_call`. `--kinds` sets the whole list: `--kinds tool_call` alone searches tool calls only. `--exclude` removes kinds from the list, as in `--kinds all --exclude thinking`. Otherwise try other words, add `--nested` when the work may have happened in a sub-agent, or drop `--project`.
 5. Open the context of the best hit:
 
    ```sh
@@ -80,6 +80,7 @@ grep -n -A1 -E '^    (user|assistant)$' /tmp/rutter-end.txt
 | `--since TIME`     | Entries at or after that time                                                                                                                                                                                                     |
 | `--until TIME`     | Entries before that time                                                                                                                                                                                                          |
 | `--include-active` | Also search the session you are running in, which is left out by default. `active_excluded` in `scope` says whether it was among the files read. Your own rutter commands and their output are in that session, so they can match |
+| `--nested`         | Also read sub-agent transcripts and other session files nested under each selected session. A nested session's id is its parent's id, `/`, and a path                                                                             |
 
 Output times are UTC. TIME is a local day, `YYYY-MM-DD`, or a timestamp with `Z` or an offset. There is no relative form such as `7d`: compute the day with `date`, for example `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux. The same day in both options covers exactly that day.
 
@@ -94,7 +95,7 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 ## Limits
 
 - Keywords only: no regex and no phrase search.
-- Sub-agent transcripts are not searched.
+- Sub-agent transcripts are searched only with `--nested`.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
 - One command reads one harness.
 

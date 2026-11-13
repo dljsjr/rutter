@@ -10,7 +10,10 @@ fn fixture_values_match_the_documented_rows() {
         harness: rutter::harness::Harness::Pi,
         location: rutter::scope::Location::Root(Path::new("fixtures/sessions").into()),
     })
-    .unwrap();
+    .unwrap()
+    .into_iter()
+    .filter(|file| file.parent.is_none())
+    .collect::<Vec<_>>();
     let rows = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default()).unwrap();
     let expected = [
         (
@@ -65,6 +68,7 @@ fn session(dir: &Path, id: &str, entries: &[serde_json::Value]) -> SessionFile {
         path,
         session_id: id.into(),
         project_dir: None,
+        parent: None,
     }
 }
 

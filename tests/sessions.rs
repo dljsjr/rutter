@@ -39,6 +39,7 @@ fn json_listing_prints_the_exact_versioned_document_for_the_newest_session() {
             "    \"session\": null,\n",
             "    \"since\": null,\n",
             "    \"until\": null,\n",
+            "    \"nested\": false,\n",
             "    \"active_excluded\": false\n",
             "  }\n",
             "}\n"
@@ -72,6 +73,7 @@ fn toon_listing_prints_the_exact_versioned_table_for_the_newest_session() {
             "  session: null\n",
             "  since: null\n",
             "  until: null\n",
+            "  nested: false\n",
             "  active_excluded: false\n"
         ));
 }
@@ -220,6 +222,7 @@ fn json_scope_object_states_project_session_since_until_and_exclusion() {
             "session": null,
             "since": null,
             "until": null,
+            "nested": false,
             "active_excluded": false
         })
     );
@@ -233,6 +236,7 @@ fn json_scope_object_states_project_session_since_until_and_exclusion() {
             "session": "aaaaaaaa-0000-4000-8000-000000000001",
             "since": null,
             "until": null,
+            "nested": false,
             "active_excluded": false
         })
     );
@@ -287,6 +291,7 @@ fn json_zero_sessions_is_an_empty_array_with_a_zero_total() {
                 "session": null,
                 "since": null,
                 "until": null,
+                "nested": false,
                 "active_excluded": false
             }
         })

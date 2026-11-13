@@ -2,6 +2,42 @@ use rutter::harness::Harness;
 use std::path::Path;
 
 #[test]
+fn pi_starts_sessions_only_with_a_session_header() {
+    for (line, expected) in [
+        (r#"{"type":"session","id":"one"}"#, true),
+        (r#"{"type":"message"}"#, false),
+        (r#"{"sessionId":"one"}"#, false),
+        (r#"{"type":null}"#, false),
+        (r#"[{"type":"session"}]"#, false),
+        ("null", false),
+        ("{invalid", false),
+        ("", false),
+    ] {
+        assert_eq!(Harness::Pi.starts_session(line), expected, "{line:?}");
+    }
+}
+
+#[test]
+fn claude_code_starts_sessions_only_with_a_session_id_key() {
+    for (line, expected) in [
+        (r#"{"sessionId":"one","type":"user"}"#, true),
+        (r#"{"sessionId":null}"#, true),
+        (r#"{"type":"session"}"#, false),
+        (r#"{"type":"started"}"#, false),
+        (r#"[{"sessionId":"one"}]"#, false),
+        ("null", false),
+        ("{invalid", false),
+        ("", false),
+    ] {
+        assert_eq!(
+            Harness::ClaudeCode.starts_session(line),
+            expected,
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
 fn tables_dispatches_to_each_harness() {
     assert_eq!(
         Harness::Pi.tables("['file.jsonl']"),

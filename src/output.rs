@@ -109,6 +109,7 @@ pub struct ScopeLine {
     pub session: Option<String>,
     pub since: Option<String>,
     pub until: Option<String>,
+    pub nested: bool,
     pub active_excluded: bool,
 }
 
@@ -140,6 +141,7 @@ pub fn selection_scope(
         },
         since: range.since.as_ref().map(ToString::to_string),
         until: range.until.as_ref().map(ToString::to_string),
+        nested: scope.nested,
         active_excluded: selection.active_excluded,
     }
 }
@@ -161,6 +163,9 @@ pub fn scope_line(scope: &ScopeLine) -> String {
         if let Some(value) = value {
             let _ = write!(line, "; {name} {value}");
         }
+    }
+    if scope.nested {
+        line.push_str("; nested sessions included");
     }
     if scope.active_excluded {
         line.push_str("; active session excluded");

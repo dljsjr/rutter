@@ -57,16 +57,19 @@ fn files_are_sorted_by_path_with_id_and_project_directory() {
             SessionFile {
                 path: root.path().join("a-dir/2025_zero.jsonl"),
                 session_id: "zero".into(),
+                parent: None,
                 project_dir: Some("a-dir".into())
             },
             SessionFile {
                 path: root.path().join("a-dir/2026_one.jsonl"),
                 session_id: "one".into(),
+                parent: None,
                 project_dir: Some("a-dir".into())
             },
             SessionFile {
                 path: root.path().join("b-dir/2026_two.jsonl"),
                 session_id: "two".into(),
+                parent: None,
                 project_dir: Some("b-dir".into())
             },
         ]
@@ -106,6 +109,205 @@ fn deeper_files_and_other_extensions_are_left_out() {
 }
 
 #[test]
+fn root_listing_adds_nested_sessions_with_parent_ids_and_projects_in_path_order() {
+    for (harness, header) in [
+        (Harness::Pi, r#"{"type":"session"}"#),
+        (Harness::ClaudeCode, r#"{"sessionId":"ignored"}"#),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "project/stamp_parent.jsonl");
+        touch(root.path(), "project/stamp_parent/worker_name.jsonl");
+        let nested_path = root.path().join("project/stamp_parent/worker_name.jsonl");
+        fs::write(&nested_path, header).unwrap();
+        let files = discover(&Source {
+            harness,
+            location: Location::Root(root.path().to_path_buf()),
+        })
+        .unwrap();
+        let parent_id = harness.session_id("stamp_parent");
+        assert_eq!(
+            files,
+            [
+                SessionFile {
+                    path: nested_path,
+                    session_id: format!("{parent_id}/worker_name"),
+                    project_dir: Some("project".into()),
+                    parent: Some(parent_id.clone()),
+                },
+                SessionFile {
+                    path: root.path().join("project/stamp_parent.jsonl"),
+                    session_id: parent_id,
+                    project_dir: Some("project".into()),
+                    parent: None,
+                },
+            ]
+        );
+    }
+}
+
+#[test]
+fn nested_files_at_any_depth_belong_to_the_top_level_session_for_both_sources() {
+    for (harness, header) in [
+        (Harness::Pi, r#"{"type":"session"}"#),
+        (Harness::ClaudeCode, r#"{"sessionId":"other"}"#),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "project/stamp_parent.jsonl");
+        for relative in ["worker.jsonl", "worker/level_two/deeper.jsonl"] {
+            let path = format!("project/stamp_parent/{relative}");
+            touch(root.path(), &path);
+            fs::write(
+                root.path().join(path),
+                format!("{header}\nnot json afterwards\n"),
+            )
+            .unwrap();
+        }
+        for location in [
+            Location::Root(root.path().to_path_buf()),
+            Location::SessionDir(root.path().join("project")),
+        ] {
+            let project = matches!(location, Location::Root(_)).then_some("project");
+            let files = discover(&Source { harness, location }).unwrap();
+            assert_eq!(files.len(), 3);
+            let parent_id = harness.session_id("stamp_parent");
+            let nested: Vec<_> = files.iter().filter(|file| file.parent.is_some()).collect();
+            assert_eq!(
+                nested
+                    .iter()
+                    .map(|file| file.session_id.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    format!("{parent_id}/worker/level_two/deeper"),
+                    format!("{parent_id}/worker"),
+                ]
+            );
+            for file in nested {
+                assert_eq!(file.parent.as_deref(), Some(parent_id.as_str()));
+                assert_eq!(file.project_dir.as_deref(), project);
+            }
+            assert!(files.windows(2).all(|pair| pair[0].path < pair[1].path));
+        }
+    }
+}
+
+#[test]
+fn nested_listing_ignores_non_sessions_other_extensions_and_unrelated_directories() {
+    for (harness, header) in [
+        (Harness::Pi, r#"{"type":"session"}"#),
+        (Harness::ClaudeCode, r#"{"sessionId":"one"}"#),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "project/parent.jsonl");
+        for (relative, content) in [
+            ("parent/log.jsonl", "{\"type\":\"started\"}\n"),
+            ("parent/invalid.jsonl", "not json\n"),
+            ("parent/empty.jsonl", ""),
+            ("parent/blank.jsonl", "\n"),
+            (
+                "parent/later.jsonl",
+                "\n{\"sessionId\":\"one\",\"type\":\"session\"}\n",
+            ),
+            ("parent/notes.txt", header),
+            ("unrelated/worker.jsonl", header),
+        ] {
+            let relative = format!("project/{relative}");
+            touch(root.path(), &relative);
+            fs::write(root.path().join(relative), content).unwrap();
+        }
+        for location in [
+            Location::Root(root.path().to_path_buf()),
+            Location::SessionDir(root.path().join("project")),
+        ] {
+            let files = discover(&Source { harness, location }).unwrap();
+            assert_eq!(files.len(), 1);
+            assert_eq!(files[0].session_id, "parent");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nested_listing_does_not_follow_symlinked_session_or_descendant_directories() {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("worker.jsonl"), r#"{"type":"session"}"#).unwrap();
+    touch(root.path(), "project/linked.jsonl");
+    touch(root.path(), "project/real.jsonl");
+    fs::create_dir(root.path().join("project/real")).unwrap();
+    symlink(outside.path(), root.path().join("project/linked")).unwrap();
+    symlink(outside.path(), root.path().join("project/real/link")).unwrap();
+    symlink(
+        root.path().join("project/real"),
+        root.path().join("project/real/cycle"),
+    )
+    .unwrap();
+    for location in [
+        Location::Root(root.path().to_path_buf()),
+        Location::SessionDir(root.path().join("project")),
+    ] {
+        let files = discover(&source(location)).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().all(|file| file.parent.is_none()));
+    }
+}
+
+#[test]
+fn unreadable_first_lines_are_not_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/parent.jsonl");
+    touch(root.path(), "project/parent/bad.jsonl");
+    fs::write(root.path().join("project/parent/bad.jsonl"), b"\xff\n").unwrap();
+    let files = discover(&source(Location::Root(root.path().to_path_buf()))).unwrap();
+    assert_eq!(files.len(), 1);
+    assert!(files[0].parent.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn nested_files_that_cannot_be_opened_are_errors_for_both_sources() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/parent.jsonl");
+    touch(root.path(), "project/parent/locked.jsonl");
+    let path = root.path().join("project/parent/locked.jsonl");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    for location in [
+        Location::Root(root.path().to_path_buf()),
+        Location::SessionDir(root.path().join("project")),
+    ] {
+        let error = rutter::scope::list(&source(location)).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn discover_still_requires_a_top_level_file_even_when_deeper_files_start_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/parent/worker.jsonl");
+    fs::write(
+        root.path().join("project/parent/worker.jsonl"),
+        r#"{"type":"session"}"#,
+    )
+    .unwrap();
+    for location in [
+        Location::Root(root.path().to_path_buf()),
+        Location::SessionDir(root.path().join("project")),
+    ] {
+        let source = source(location);
+        assert!(rutter::scope::list(&source).unwrap().is_empty());
+        assert_eq!(
+            discover(&source).unwrap_err().to_string(),
+            format!("no session files under {}", source.path().display())
+        );
+    }
+}
+
+#[test]
 fn missing_root_fails_naming_the_root() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("missing");
@@ -135,6 +337,7 @@ mod selection {
         SessionFile {
             path: PathBuf::from(format!("/root/{project_dir}/2026_{id}.jsonl")),
             session_id: id.to_owned(),
+            parent: None,
             project_dir: Some(project_dir.to_owned()),
         }
     }
@@ -159,9 +362,154 @@ mod selection {
         )
     }
 
+    fn nested_file(project_dir: &str, parent: &str, name: &str) -> SessionFile {
+        let mut nested = file(project_dir, &format!("{parent}/{name}"));
+        nested.parent = Some(parent.into());
+        nested
+    }
+
+    #[test]
+    fn all_without_nested_selects_only_top_level_files() {
+        let scope = Scope {
+            target: Target::All,
+            active: vec![],
+            nested: false,
+        };
+        let mut files = files();
+        files.insert(1, nested_file("--a--", "s1", "worker"));
+        let selection = select(files, &scope).unwrap();
+        assert_eq!(ids(&selection.files), ["s1", "s2", "s3"]);
+        assert!(!selection.active_excluded);
+    }
+
+    #[test]
+    fn project_selection_adds_only_its_nested_files_when_requested() {
+        for nested in [false, true] {
+            let scope = Scope {
+                target: Target::Project(Project {
+                    path: "/a".into(),
+                    dir_name: "--a--".into(),
+                }),
+                active: vec![],
+                nested,
+            };
+            let files = vec![
+                file("--a--", "s1"),
+                nested_file("--a--", "s1", "worker"),
+                file("--b--", "s2"),
+                nested_file("--b--", "s2", "worker"),
+                file("--a--", "s3"),
+            ];
+            let selection = select(files, &scope).unwrap();
+            let expected = if nested {
+                vec!["s1", "s1/worker", "s3"]
+            } else {
+                vec!["s1", "s3"]
+            };
+            assert_eq!(ids(&selection.files), expected);
+            assert!(!selection.active_excluded);
+        }
+    }
+
+    #[test]
+    fn active_parents_and_their_nested_files_are_excluded_from_all_and_projects() {
+        for target in [
+            Target::All,
+            Target::Project(Project {
+                path: "/a".into(),
+                dir_name: "--a--".into(),
+            }),
+        ] {
+            let scope = Scope {
+                target,
+                active: vec!["s1".into(), "s3".into(), "missing".into()],
+                nested: true,
+            };
+            let files = vec![
+                file("--a--", "s1"),
+                nested_file("--a--", "s1", "worker"),
+                nested_file("--a--", "s1", "workflow/worker"),
+                file("--a--", "s2"),
+                nested_file("--a--", "s2", "worker"),
+                file("--a--", "s3"),
+                nested_file("--a--", "s3", "worker"),
+            ];
+            let selection = select(files, &scope).unwrap();
+            assert_eq!(ids(&selection.files), ["s2", "s2/worker"]);
+            assert!(selection.active_excluded);
+        }
+    }
+
+    #[test]
+    fn a_top_level_session_target_adds_its_nested_files_only_when_requested_even_if_active() {
+        for nested in [false, true] {
+            let scope = Scope {
+                target: Target::Session("s1".into()),
+                active: vec!["s1".into()],
+                nested,
+            };
+            let files = vec![
+                file("--a--", "s1"),
+                nested_file("--a--", "s1", "worker"),
+                nested_file("--a--", "s1", "workflow/worker"),
+                file("--a--", "s10"),
+                nested_file("--a--", "s10", "worker"),
+            ];
+            let selection = select(files, &scope).unwrap();
+            let expected = if nested {
+                vec!["s1", "s1/worker", "s1/workflow/worker"]
+            } else {
+                vec!["s1"]
+            };
+            assert_eq!(ids(&selection.files), expected);
+            assert!(!selection.active_excluded);
+        }
+    }
+
+    #[test]
+    fn a_nested_session_target_matches_exactly_with_or_without_nested_even_if_active() {
+        for nested in [false, true] {
+            let scope = Scope {
+                target: Target::Session("s1/worker".into()),
+                active: vec!["s1".into(), "s1/worker".into()],
+                nested,
+            };
+            let files = vec![
+                file("--a--", "s1"),
+                nested_file("--a--", "s1", "worker"),
+                nested_file("--a--", "s1", "worker/deep"),
+            ];
+            let selection = select(files, &scope).unwrap();
+            assert_eq!(ids(&selection.files), ["s1/worker"]);
+            assert!(!selection.active_excluded);
+        }
+    }
+
+    #[test]
+    fn all_with_nested_and_no_active_set_keeps_every_file_in_order() {
+        let scope = Scope {
+            target: Target::All,
+            active: vec![],
+            nested: true,
+        };
+        let files = vec![
+            file("--a--", "s1"),
+            nested_file("--a--", "s1", "worker"),
+            file("--b--", "s2"),
+            nested_file("--b--", "s2", "workflow/worker"),
+        ];
+        let selection = select(files, &scope).unwrap();
+        assert_eq!(
+            ids(&selection.files),
+            ["s1", "s1/worker", "s2", "s2/workflow/worker"]
+        );
+        assert!(!selection.active_excluded);
+    }
+
     #[test]
     fn all_target_keeps_every_file_in_order() {
         let scope = Scope {
+            nested: false,
             target: Target::All,
             active: vec![],
         };
@@ -173,6 +521,7 @@ mod selection {
     #[test]
     fn project_target_keeps_files_of_that_folder_in_order() {
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
@@ -186,6 +535,7 @@ mod selection {
     #[test]
     fn project_without_files_selects_nothing_and_is_not_an_error() {
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project {
                 path: PathBuf::from("/z"),
                 dir_name: "--z--".into(),
@@ -201,6 +551,7 @@ mod selection {
         let mut orphan = file("--a--", "s9");
         orphan.project_dir = None;
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
@@ -214,6 +565,7 @@ mod selection {
     #[test]
     fn session_target_keeps_files_with_that_id() {
         let scope = Scope {
+            nested: false,
             target: Target::Session("s2".into()),
             active: vec![],
         };
@@ -224,6 +576,7 @@ mod selection {
     #[test]
     fn missing_session_id_is_an_error() {
         let scope = Scope {
+            nested: false,
             target: Target::Session("nope".into()),
             active: vec![],
         };
@@ -234,6 +587,7 @@ mod selection {
     #[test]
     fn every_matching_active_id_is_removed() {
         let scope = Scope {
+            nested: false,
             target: Target::All,
             active: vec!["s1".into(), "missing".into(), "s3".into()],
         };
@@ -245,6 +599,7 @@ mod selection {
     #[test]
     fn active_session_is_removed_under_all() {
         let scope = Scope {
+            nested: false,
             target: Target::All,
             active: vec!["s2".into()],
         };
@@ -256,6 +611,7 @@ mod selection {
     #[test]
     fn active_session_is_removed_under_project() {
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
@@ -270,6 +626,7 @@ mod selection {
     #[test]
     fn active_session_is_kept_under_session_target() {
         let scope = Scope {
+            nested: false,
             target: Target::Session("s2".into()),
             active: vec!["s2".into()],
         };
@@ -281,6 +638,7 @@ mod selection {
     #[test]
     fn active_id_matching_no_selected_file_is_not_reported_as_excluded() {
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project {
                 path: PathBuf::from("/a"),
                 dir_name: "--a--".into(),
@@ -350,11 +708,13 @@ mod session_directory {
                 SessionFile {
                     path: dir.path().join("2025_one.jsonl"),
                     session_id: "one".into(),
+                    parent: None,
                     project_dir: None
                 },
                 SessionFile {
                     path: dir.path().join("2026_two.jsonl"),
                     session_id: "two".into(),
+                    parent: None,
                     project_dir: None
                 },
             ]

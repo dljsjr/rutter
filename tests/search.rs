@@ -69,6 +69,7 @@ fn json_search_prints_the_exact_versioned_fixture_report() {
             "    \"session\": null,\n",
             "    \"since\": null,\n",
             "    \"until\": null,\n",
+            "    \"nested\": false,\n",
             "    \"active_excluded\": false\n",
             "  }\n",
             "}\n",
@@ -104,6 +105,7 @@ fn toon_search_prints_the_exact_versioned_fixture_report() {
             "  session: null\n",
             "  since: null\n",
             "  until: null\n",
+            "  nested: false\n",
             "  active_excluded: false\n",
         ));
 }
@@ -188,7 +190,7 @@ fn json_search_scope_keeps_the_project_and_normalized_time_bounds() {
         json!({
             "sessions":1, "harness":"pi", "project":"/Users/me/proj-b", "session":null,
             "since":"2026-01-02T09:00:03.000Z", "until":"2026-01-02T09:00:07.000Z",
-            "active_excluded":false
+            "nested":false, "active_excluded":false
         })
     );
 }
@@ -207,7 +209,7 @@ fn json_search_scope_names_the_selected_session() {
         document["scope"],
         json!({
             "sessions":1, "harness":"pi", "project":null, "session":session_id,
-            "since":null, "until":null, "active_excluded":false
+            "since":null, "until":null, "nested":false, "active_excluded":false
         })
     );
 }
@@ -240,7 +242,7 @@ fn json_search_scope_reports_when_the_active_session_was_excluded() {
         document["scope"],
         json!({
             "sessions":1, "harness":"pi", "project":null, "session":null,
-            "since":null, "until":null, "active_excluded":true
+            "since":null, "until":null, "nested":false, "active_excluded":true
         })
     );
 }
@@ -283,7 +285,7 @@ fn json_search_with_zero_sessions_keeps_empty_hits_zero_counts_and_scope() {
             ],
             "scope":{
                 "sessions":0, "harness":"pi", "project":"/no-sessions", "session":null,
-                "since":null, "until":null, "active_excluded":false
+                "since":null, "until":null, "nested":false, "active_excluded":false
             }
         })
     );
@@ -345,7 +347,7 @@ fn json_search_reports_claude_code_hits_counts_and_harness() {
         document["scope"],
         json!({
             "sessions":2, "harness":"claude-code", "project":null, "session":null,
-            "since":null, "until":null, "active_excluded":false
+            "since":null, "until":null, "nested":false, "active_excluded":false
         })
     );
 }
@@ -996,6 +998,7 @@ fn search_filters_blocks_before_ranking() {
     };
     let terms = rutter::rank::terms("garden").unwrap();
     let scope = rutter::scope::Scope {
+        nested: false,
         target: rutter::scope::Target::All,
         active: vec![],
     };

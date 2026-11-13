@@ -383,6 +383,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
             active_excluded: false,
         },
         &rutter::scope::Scope {
+            nested: false,
             target: rutter::scope::Target::All,
             active: vec![],
         },
@@ -390,7 +391,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
     );
     assert_eq!(
         serde_json::to_string(&report).unwrap(),
-        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"session\":null,\"since\":null,\"until\":null,\"active_excluded\":false}"
+        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"session\":null,\"since\":null,\"until\":null,\"nested\":false,\"active_excluded\":false}"
     );
 }
 
@@ -405,6 +406,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             path: "session.jsonl".into(),
             session_id: "chosen".into(),
             project_dir: None,
+            parent: None,
         }],
         active_excluded: true,
     };
@@ -427,6 +429,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             ),
         ] {
             let scope = Scope {
+                nested: true,
                 target,
                 active: vec![],
             };
@@ -438,7 +441,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             assert_eq!(
                 serde_json::to_string(&report).unwrap(),
                 format!(
-                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"active_excluded\":true}}",
+                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"nested\":true,\"active_excluded\":true}}",
                     serde_json::to_string(&project).unwrap(),
                     serde_json::to_string(&session).unwrap()
                 )
@@ -459,6 +462,7 @@ mod selection_scope_line {
                 path: "session.jsonl".into(),
                 session_id: "abc".into(),
                 project_dir: None,
+                parent: None,
             }],
             active_excluded: false,
         }
@@ -467,6 +471,7 @@ mod selection_scope_line {
     #[test]
     fn excluded_active_session_comes_from_the_selection() {
         let scope = Scope {
+            nested: false,
             target: Target::All,
             active: vec!["active".into()],
         };
@@ -502,6 +507,7 @@ mod selection_scope_line {
             until: Some(rutter::time::until("2026-01-02T09:00:00Z", &zone).unwrap()),
         };
         let scope = Scope {
+            nested: false,
             target: Target::All,
             active: vec![],
         };
@@ -514,6 +520,7 @@ mod selection_scope_line {
     #[test]
     fn session_uses_the_target_id() {
         let scope = Scope {
+            nested: false,
             target: Target::Session("chosen".into()),
             active: vec![],
         };
@@ -531,6 +538,7 @@ mod selection_scope_line {
     #[test]
     fn project_uses_the_resolved_path_and_selected_file_count() {
         let scope = Scope {
+            nested: false,
             target: Target::Project(Project::resolve(
                 rutter::harness::Harness::Pi,
                 Path::new("./project"),
@@ -561,6 +569,7 @@ mod scope_line {
             session: None,
             since: None,
             until: None,
+            nested: false,
             active_excluded: false,
         }
     }
@@ -629,6 +638,41 @@ mod scope_line {
     }
 
     #[test]
+    fn nested_clause_follows_filters_and_precedes_active_exclusion() {
+        for (line, expected) in [
+            (
+                ScopeLine {
+                    nested: true,
+                    ..base(1)
+                },
+                "Scope: 1 session; harness pi; nested sessions included.\n",
+            ),
+            (
+                ScopeLine {
+                    nested: true,
+                    active_excluded: true,
+                    ..base(1)
+                },
+                "Scope: 1 session; harness pi; nested sessions included; active session excluded.\n",
+            ),
+            (
+                ScopeLine {
+                    project: Some("/p".into()),
+                    session: Some("s".into()),
+                    since: Some("A".into()),
+                    until: Some("B".into()),
+                    nested: true,
+                    active_excluded: true,
+                    ..base(1)
+                },
+                "Scope: 1 session; harness pi; project /p; session s; since A; until B; nested sessions included; active session excluded.\n",
+            ),
+        ] {
+            assert_eq!(scope_line(&line), expected);
+        }
+    }
+
+    #[test]
     fn active_excluded_clause_alone() {
         let line = ScopeLine {
             active_excluded: true,
@@ -649,6 +693,7 @@ mod scope_line {
             session: Some("s".into()),
             since: Some("A".into()),
             until: Some("B".into()),
+            nested: false,
             active_excluded: true,
         };
         assert_eq!(
