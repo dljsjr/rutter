@@ -383,16 +383,15 @@ fn sessions_name_is_null_without_a_title_or_with_an_empty_one() {
 }
 
 #[test]
-fn sessions_name_is_the_greatest_title_in_text_order() {
+fn sessions_name_is_the_custom_title_written_last() {
     assert_eq!(
         name_of(&[
-            r#"{"type":"custom-title","customTitle":"Beta","sessionId":"s"}"#,
+            r#"{"type":"custom-title","customTitle":"Zebra notes","sessionId":"s"}"#,
             ENTRY,
-            r#"{"type":"custom-title","customTitle":"Alpha","sessionId":"s"}"#,
-            r#"{"type":"ai-title","aiTitle":"Zulu","sessionId":"s"}"#,
+            r#"{"type":"custom-title","customTitle":"Final name","sessionId":"s"}"#,
         ])
         .as_deref(),
-        Some("Beta")
+        Some("Final name")
     );
 }
 
@@ -991,7 +990,7 @@ fn blocks_of_an_entry_follow_the_lines_before_the_elements_of_a_line() {
 const NESTED_ID: &str = "11111111-0000-4000-8000-000000000001/subagents/agent-a1b2c3";
 
 fn all_files() -> Vec<rutter::scope::SessionFile> {
-    list(&Source {
+    rutter::scope::list_nested(&Source {
         harness: Harness::ClaudeCode,
         location: Location::Root(fixture_root()),
     })
@@ -1138,4 +1137,99 @@ fn nested_file_summary_has_the_nested_id_counts_and_last_entry() {
         summary.first_user_text.as_deref(),
         Some("markersubagent harbor")
     );
+}
+
+#[test]
+fn a_custom_title_beats_an_ai_title_written_after_it() {
+    assert_eq!(
+        name_of(&[
+            r#"{"type":"custom-title","customTitle":"Mine","sessionId":"s"}"#,
+            ENTRY,
+            r#"{"type":"ai-title","aiTitle":"Generated","sessionId":"s"}"#,
+        ])
+        .as_deref(),
+        Some("Mine")
+    );
+}
+
+#[test]
+fn the_ai_title_written_last_names_a_session_without_a_custom_title() {
+    assert_eq!(
+        name_of(&[
+            r#"{"type":"ai-title","aiTitle":"Zulu","sessionId":"s"}"#,
+            ENTRY,
+            r#"{"type":"ai-title","aiTitle":"Alpha","sessionId":"s"}"#,
+        ])
+        .as_deref(),
+        Some("Alpha")
+    );
+}
+
+#[test]
+fn an_empty_title_written_last_does_not_replace_an_earlier_one() {
+    assert_eq!(
+        name_of(&[
+            r#"{"type":"custom-title","customTitle":"Kept","sessionId":"s"}"#,
+            ENTRY,
+            r#"{"type":"custom-title","customTitle":"","sessionId":"s"}"#,
+        ])
+        .as_deref(),
+        Some("Kept")
+    );
+}
+
+fn write_bytes(root: &Path, name: &str, bytes: &[u8]) {
+    let directory = root.join("p");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(name), bytes).unwrap();
+}
+
+#[test]
+fn a_half_written_last_line_with_invalid_utf8_is_skipped() {
+    let root = tempfile::tempdir().unwrap();
+    let mut bytes = ENTRY.as_bytes().to_vec();
+    bytes.extend_from_slice(
+        b"\n{\"type\":\"user\",\"uuid\":\"x2\",\"message\":{\"content\":\"caf\xc3",
+    );
+    write_bytes(root.path(), "s.jsonl", &bytes);
+    let rows: Vec<Text> = run(root.path(), "SELECT text FROM blocks");
+    assert_eq!(
+        rows,
+        [Text {
+            text: "hello".into()
+        }]
+    );
+}
+
+#[test]
+fn valid_lines_of_a_file_with_invalid_utf8_keep_their_text_exactly() {
+    let root = tempfile::tempdir().unwrap();
+    let first = r#"{"type":"user","uuid":"x1","parentUuid":null,"timestamp":"2026-01-03T09:00:00.000Z","sessionId":"s","cwd":"/w","message":{"role":"user","content":"caf\u00e9 é 🦊 back\\x41 \"q\""}}"#;
+    let last = r#"{"type":"user","uuid":"x3","parentUuid":"x1","timestamp":"2026-01-03T09:00:02.000Z","sessionId":"s","cwd":"/w","message":{"role":"user","content":"after"}}"#;
+    let mut bytes = first.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\n{\"uuid\":\"x2\",\"message\":\"bad \xff\xfe bytes\"}\n");
+    bytes.extend_from_slice(last.as_bytes());
+    write_bytes(root.path(), "s.jsonl", &bytes);
+    let rows: Vec<Text> = run(root.path(), "SELECT text FROM blocks ORDER BY id");
+    let texts: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+    assert_eq!(texts, ["café é 🦊 back\\x41 \"q\"", "after"]);
+}
+
+#[test]
+fn line_order_survives_invalid_utf8_when_naming_a_session() {
+    let root = tempfile::tempdir().unwrap();
+    let lines = [
+        br#"{"type":"custom-title","customTitle":"Zebra notes","sessionId":"s"}"#.as_slice(),
+        ENTRY.as_bytes(),
+        b"{\"uuid\":\"bad\xff\"}",
+        br#"{"type":"custom-title","customTitle":"Final name","sessionId":"s"}"#,
+    ];
+    let mut bytes = Vec::new();
+    for line in lines {
+        bytes.extend_from_slice(line);
+        bytes.push(b'\n');
+    }
+    write_bytes(root.path(), "s.jsonl", &bytes);
+    let rows: Vec<Name> = run(root.path(), "SELECT name FROM sessions");
+    assert_eq!(rows[0].name.as_deref(), Some("Final name"));
 }

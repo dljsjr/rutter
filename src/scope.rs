@@ -12,13 +12,25 @@ pub struct SessionFile {
     pub parent: Option<String>,
 }
 
-fn read_dir_or_empty(path: &Path) -> io::Result<Vec<fs::DirEntry>> {
-    let entries = match fs::read_dir(path) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
+fn read_or_missing<T>(result: io::Result<T>, path: &Path) -> anyhow::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(anyhow::anyhow!("cannot read {}: {error}", path.display())),
+    }
+}
+
+fn read_dir_or_empty(path: &Path) -> anyhow::Result<Vec<fs::DirEntry>> {
+    let Some(entries) = read_or_missing(fs::read_dir(path), path)? else {
+        return Ok(Vec::new());
     };
-    entries.collect()
+    let mut found = Vec::new();
+    for entry in entries {
+        if let Some(entry) = read_or_missing(entry, path)? {
+            found.push(entry);
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +65,10 @@ fn session_files(
         if path
             .extension()
             .is_none_or(|extension| extension != "jsonl")
-            || !path.is_file()
+        {
+            continue;
+        }
+        if !read_or_missing(fs::metadata(&path), &path)?.is_some_and(|metadata| metadata.is_file())
         {
             continue;
         }
@@ -66,17 +81,6 @@ fn session_files(
             parent: None,
         });
     }
-    let mut nested = Vec::new();
-    for entry in entries {
-        if entry.file_type()?.is_dir()
-            && let Some(parent) = files
-                .iter()
-                .find(|file| file.path.with_extension("") == entry.path())
-        {
-            nested.extend(nested_files(harness, parent)?);
-        }
-    }
-    files.extend(nested);
     Ok(files)
 }
 
@@ -87,22 +91,36 @@ fn nested_files(harness: Harness, parent: &SessionFile) -> anyhow::Result<Vec<Se
     while let Some(current) = directories.pop() {
         for entry in read_dir_or_empty(&current)? {
             let path = entry.path();
-            if entry.file_type()?.is_dir() {
+            let Some(file_type) = read_or_missing(entry.file_type(), &path)? else {
+                continue;
+            };
+            if file_type.is_dir() {
                 directories.push(path);
                 continue;
             }
             if path
                 .extension()
                 .is_none_or(|extension| extension != "jsonl")
-                || !path.is_file()
+            {
+                continue;
+            }
+            if !read_or_missing(fs::metadata(&path), &path)?
+                .is_some_and(|metadata| metadata.is_file())
             {
                 continue;
             }
             let mut first_line = String::new();
-            let file = fs::File::open(&path)?;
-            if io::BufReader::new(file).read_line(&mut first_line).is_err()
-                || !harness.starts_session(&first_line)
+            let Some(file) = read_or_missing(fs::File::open(&path), &path)? else {
+                continue;
+            };
+            let read = io::BufReader::new(file).read_line(&mut first_line);
+            if read
+                .as_ref()
+                .is_err_and(|error| error.kind() == io::ErrorKind::InvalidData)
             {
+                continue;
+            }
+            if read_or_missing(read, &path)?.is_none() || !harness.starts_session(&first_line) {
                 continue;
             }
             let relative = path.strip_prefix(&directory)?.with_extension("");
@@ -129,7 +147,9 @@ pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
             let mut files = Vec::new();
             for entry in read_dir_or_empty(root)? {
                 let directory = entry.path();
-                if !directory.is_dir() {
+                if !read_or_missing(fs::metadata(&directory), &directory)?
+                    .is_some_and(|metadata| metadata.is_dir())
+                {
                     continue;
                 }
                 let project_dir = directory
@@ -150,8 +170,31 @@ pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
     Ok(files)
 }
 
+pub fn list_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    let mut files = list(source)?;
+    let mut nested = Vec::new();
+    for parent in &files {
+        let directory = parent.path.with_extension("");
+        if read_or_missing(fs::symlink_metadata(&directory), &directory)?
+            .is_some_and(|metadata| metadata.is_dir())
+        {
+            nested.extend(nested_files(source.harness, parent)?);
+        }
+    }
+    files.extend(nested);
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
 pub fn discover(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
-    let files = list(source)?;
+    require_files(source, list(source)?)
+}
+
+pub fn discover_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    require_files(source, list_nested(source)?)
+}
+
+fn require_files(source: &Source, files: Vec<SessionFile>) -> anyhow::Result<Vec<SessionFile>> {
     if files.is_empty() {
         anyhow::bail!("no session files under {}", source.path().display());
     }
@@ -198,6 +241,7 @@ pub enum Target {
 pub struct Scope {
     pub target: Target,
     pub active: Vec<String>,
+    pub active_file: Option<PathBuf>,
     pub nested: bool,
 }
 
@@ -236,11 +280,43 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
             });
         }
     };
+    let caller = scope
+        .active_file
+        .as_ref()
+        .and_then(|path| path.canonicalize().ok());
+    let caller_id = caller
+        .as_ref()
+        .and_then(|caller| {
+            chosen
+                .iter()
+                .find(|file| file.path.canonicalize().ok().as_ref() == Some(caller))
+        })
+        .map(|file| file.session_id.clone());
+    let caller_parent = caller
+        .as_ref()
+        .and_then(|caller| {
+            chosen.iter().find(|file| {
+                file.parent.is_none()
+                    && file
+                        .path
+                        .with_extension("")
+                        .canonicalize()
+                        .ok()
+                        .is_some_and(|directory| caller.starts_with(directory))
+            })
+        })
+        .map(|file| file.session_id.clone());
     let before = chosen.len();
     let files: Vec<SessionFile> = chosen
         .into_iter()
         .filter(|file| {
-            !scope.active.contains(&file.session_id)
+            Some(&file.session_id) != caller_id.as_ref()
+                && Some(&file.session_id) != caller_parent.as_ref()
+                && !file
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| Some(parent) == caller_id.as_ref())
+                && !scope.active.contains(&file.session_id)
                 && !file
                     .parent
                     .as_ref()
@@ -251,6 +327,12 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
         active_excluded: files.len() < before,
         files,
     })
+}
+
+impl Scope {
+    pub fn needs_nested(&self) -> bool {
+        self.nested || matches!(&self.target, Target::Session(id) if id.contains('/'))
+    }
 }
 
 pub struct FileList<'a> {

@@ -39,7 +39,7 @@ const NESTED_ID: &str = "aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1
 
 fn nested_files() -> Vec<rutter::scope::SessionFile> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/sessions");
-    list(&Source {
+    rutter::scope::list_nested(&Source {
         harness: Harness::Pi,
         location: Location::Root(root),
     })
@@ -162,7 +162,7 @@ fn nested_file_summary_has_the_nested_id_counts_and_last_entry() {
 #[test]
 fn nested_file_is_a_session_apart_from_its_parent_although_its_header_has_its_own_id() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/sessions");
-    let files = list(&Source {
+    let files = rutter::scope::list_nested(&Source {
         harness: Harness::Pi,
         location: Location::Root(root),
     })

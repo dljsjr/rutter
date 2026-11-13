@@ -23,7 +23,12 @@ struct Block {
 }
 
 fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<PathBuf> {
-    let mut matching = scope::list(source)?
+    let files = if session_id.contains('/') {
+        scope::list_nested(source)?
+    } else {
+        scope::list(source)?
+    };
+    let mut matching = files
         .into_iter()
         .filter(|file| file.session_id == session_id);
     match (matching.next(), matching.next()) {

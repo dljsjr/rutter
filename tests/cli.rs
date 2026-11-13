@@ -85,7 +85,8 @@ fn pi_binary_uses_home_for_the_default_root() {
     let home = tempfile::tempdir().unwrap();
     clean_command()
         .env("HOME", home.path())
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .arg("sessions")
         .assert()
@@ -112,7 +113,8 @@ fn explicit_pi_matches_the_default_harness_for_every_command() {
         let run = |explicit| {
             let mut command = crate::clean_command();
             command
-                .env_remove("SANDPIPER_SESSION_ID")
+                .env_remove("PI_SESSION_ID")
+                .env_remove("PI_SESSION_FILE")
                 .env_remove("CLAUDE_CODE_SESSION_ID")
                 .args(["--root", "fixtures/sessions"]);
             if explicit {
@@ -937,7 +939,8 @@ fn scope_defaults_to_all_sessions_without_an_active_id() {
         rutter::scope::Scope {
             nested: false,
             target: rutter::scope::Target::All,
-            active: vec![]
+            active: vec![],
+            active_file: None,
         }
     );
 }
@@ -1100,7 +1103,8 @@ mod session_dir {
     fn rutter() -> Command {
         let mut command = crate::clean_command();
         command
-            .env_remove("SANDPIPER_SESSION_ID")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("PI_SESSION_FILE")
             .env_remove("CLAUDE_CODE_SESSION_ID");
         command
     }
@@ -1270,7 +1274,7 @@ mod session_dir {
     fn the_active_session_is_left_out_of_a_session_directory_unless_included() {
         let run = |extra: &[&str]| {
             rutter()
-                .env("SANDPIPER_SESSION_ID", SESSION_B)
+                .env("PI_SESSION_ID", SESSION_B)
                 .env_remove("CLAUDE_CODE_SESSION_ID")
                 .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
                 .args(extra)
@@ -1358,7 +1362,8 @@ mod session_dir {
 #[test]
 fn root_option_names_the_session_root_and_dir_is_not_an_option() {
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args([
             "--root",
@@ -1385,11 +1390,99 @@ fn root_option_names_the_session_root_and_dir_is_not_an_option() {
         .stderr(predicate::str::contains("--dir"));
 }
 
+#[test]
+fn a_closed_standard_output_exits_successfully_without_a_message() {
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    for variable in [
+        "AI_AGENT",
+        "PI_SESSION_ID",
+        "PI_SESSION_FILE",
+        "CLAUDE_CODE_SESSION_ID",
+        "SANDPIPER_SESSION_ID",
+        "SANDPIPER_SESSION_FILE",
+    ] {
+        command.env_remove(variable);
+    }
+    let mut child = command
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "--around",
+            "a1",
+            "--after",
+            "300",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn project_expands_a_lone_tilde_to_home_for_each_harness() {
+    for (harness, root) in [
+        ("pi", "fixtures/sessions"),
+        ("claude-code", "fixtures/claude-code/projects"),
+    ] {
+        clean_command()
+            .env("HOME", "/Users/me/proj-a")
+            .args([
+                "--harness",
+                harness,
+                "--root",
+                root,
+                "sessions",
+                "--project=~",
+            ])
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(predicate::str::ends_with(format!(
+                "Scope: 1 session; harness {harness}; project /Users/me/proj-a.\n"
+            )));
+    }
+}
+
+#[test]
+fn project_expands_a_leading_tilde_slash_before_resolving_parent_components() {
+    for (harness, root) in [
+        ("pi", "fixtures/sessions"),
+        ("claude-code", "fixtures/claude-code/projects"),
+    ] {
+        clean_command()
+            .env("HOME", "/Users/me")
+            .args([
+                "--harness",
+                harness,
+                "--root",
+                root,
+                "search",
+                "--keyword",
+                "harbor",
+                "--project=~/other/../proj-a",
+            ])
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(predicate::str::ends_with(format!(
+                "Scope: 1 session; harness {harness}; project /Users/me/proj-a.\n"
+            )));
+    }
+}
+
 fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
+        "PI_SESSION_FILE",
         "SANDPIPER_SESSION_FILE",
         "CLAUDE_CODE_SESSION_ID",
     ] {
@@ -1461,7 +1554,8 @@ fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
 #[test]
 fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args([
             "--root",

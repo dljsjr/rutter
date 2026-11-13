@@ -2,11 +2,17 @@ pub fn tables(files: &str) -> String {
     SQL.replace("__FILES__", files)
 }
 
+// A file with invalid UTF-8 is split into lines on its escaped text (BLOB to VARCHAR
+// writes every non-ASCII byte as \xNN and a backslash as \x5C, so `\x0A` is only a
+// newline). A line that does not decode becomes NULL and is dropped by the WHERE below.
 const SQL: &str = r#"
 src_json AS (
     SELECT filename, n, TRY(from_json(line, '{"type":"VARCHAR","uuid":"VARCHAR","parentUuid":"VARCHAR","logicalParentUuid":"VARCHAR","timestamp":"VARCHAR","cwd":"VARCHAR","isMeta":"BOOLEAN","isCompactSummary":"BOOLEAN","customTitle":"VARCHAR","aiTitle":"VARCHAR","attachment":{"type":"VARCHAR","prompt":"JSON","commandMode":"VARCHAR","isMeta":"BOOLEAN"},"message":{"id":"VARCHAR","content":"JSON"}}')) AS j
     FROM (SELECT filename, unnest(lines) AS line, generate_subscripts(lines, 1) AS n
-          FROM (SELECT filename, string_split(content, chr(10)) AS lines FROM read_text(__FILES__)))
+          FROM (SELECT filename,
+                       CASE WHEN text IS NOT NULL THEN string_split(text, chr(10))
+                            ELSE list_transform(string_split(content::VARCHAR, '\x0A'), lambda l: TRY(decode(l::BLOB))) END AS lines
+                FROM (SELECT filename, content, TRY(decode(content)) AS text FROM read_blob(__FILES__))))
     WHERE contains(line, '"uuid"') OR contains(line, 'Title"')
 ), src_raw AS (
     SELECT filename, n, j.type AS type, j.uuid AS id, coalesce(j.parentUuid, j.logicalParentUuid) AS raw_parent, j.timestamp AS timestamp, j.cwd AS cwd,
@@ -92,7 +98,8 @@ src_json AS (
 ), sessions AS (
     SELECT filename, min(timestamp) FILTER (WHERE id IS NOT NULL) AS started,
            arg_min(cwd, timestamp) FILTER (WHERE id IS NOT NULL) AS cwd,
-           nullif(coalesce(max(customTitle), max(aiTitle)), '') AS name
+           coalesce(arg_max(customTitle, n) FILTER (WHERE customTitle <> ''),
+                    arg_max(aiTitle, n) FILTER (WHERE aiTitle <> '')) AS name
     FROM src_raw GROUP BY filename HAVING count(id) > 0
 )
 "#;

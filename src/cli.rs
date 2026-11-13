@@ -217,6 +217,7 @@ pub fn scope(
     Scope {
         target,
         nested,
+        active_file: None,
         active: active
             .into_iter()
             .filter(|id| !id.is_empty() && !include_active)

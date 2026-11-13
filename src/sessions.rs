@@ -62,7 +62,12 @@ pub fn sessions(
     limit: usize,
     format: Format,
 ) -> anyhow::Result<String> {
-    let selection = crate::scope::select(crate::scope::discover(source)?, scope)?;
+    let files = if scope.needs_nested() {
+        crate::scope::discover_nested(source)?
+    } else {
+        crate::scope::discover(source)?
+    };
+    let selection = crate::scope::select(files, scope)?;
     let mut sessions = crate::summary::summaries(source.harness, &selection.files, range)?;
     let total = sessions.len();
     sessions.truncate(limit);

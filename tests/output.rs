@@ -386,6 +386,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
             nested: false,
             target: rutter::scope::Target::All,
             active: vec![],
+            active_file: None,
         },
         &rutter::time::TimeRange::default(),
     );
@@ -432,6 +433,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
                 nested: true,
                 target,
                 active: vec![],
+                active_file: None,
             };
             let report = selection_scope(harness, &selection, &scope, &range);
             assert_eq!(
@@ -474,6 +476,7 @@ mod selection_scope_line {
             nested: false,
             target: Target::All,
             active: vec!["active".into()],
+            active_file: None,
         };
         assert_eq!(
             selection_scope_line(
@@ -510,6 +513,7 @@ mod selection_scope_line {
             nested: false,
             target: Target::All,
             active: vec![],
+            active_file: None,
         };
         assert_eq!(
             selection_scope_line(rutter::harness::Harness::Pi, &selection(), &scope, &range),
@@ -523,6 +527,7 @@ mod selection_scope_line {
             nested: false,
             target: Target::Session("chosen".into()),
             active: vec![],
+            active_file: None,
         };
         assert_eq!(
             selection_scope_line(
@@ -545,6 +550,7 @@ mod selection_scope_line {
                 Path::new("/work"),
             )),
             active: vec![],
+            active_file: None,
         };
         assert_eq!(
             selection_scope_line(
@@ -701,4 +707,31 @@ mod scope_line {
             "Scope: 3 sessions; harness pi; project /p; session s; since A; until B; active session excluded.\n"
         );
     }
+}
+
+#[test]
+fn match_found_only_after_normalization_is_centred() {
+    let text = format!("{}ＨＡＲＢＯＲ{}", "x".repeat(100), "y".repeat(150));
+    assert_eq!(
+        snippet(&text, &["harbor".into()]),
+        format!("…{}ＨＡＲＢＯＲ{}…", "x".repeat(60), "y".repeat(94))
+    );
+}
+
+#[test]
+fn characters_that_expand_when_normalized_do_not_shift_the_match() {
+    let text = format!("{}term!{}", "ﬃ".repeat(100), "y".repeat(150));
+    assert_eq!(
+        snippet(&text, &["term".into()]),
+        format!("…{}term!{}…", "ﬃ".repeat(60), "y".repeat(95))
+    );
+}
+
+#[test]
+fn match_across_a_base_letter_and_a_combining_mark_is_found() {
+    let text = format!("{}cafe\u{301}!{}", "x".repeat(100), "y".repeat(150));
+    assert_eq!(
+        snippet(&text, &["café".into()]),
+        format!("…{}cafe\u{301}!{}…", "x".repeat(60), "y".repeat(94))
+    );
 }

@@ -5,6 +5,105 @@ use rutter::summary::{SessionSummary, summaries};
 use rutter::time::{self, TimeRange};
 
 #[test]
+fn missing_pi_file_alone_gives_no_summaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = SessionFile {
+        path: dir.path().join("missing.jsonl"),
+        session_id: "missing".into(),
+        project_dir: None,
+        parent: None,
+    };
+    assert!(
+        summaries(
+            rutter::harness::Harness::Pi,
+            &[missing],
+            &TimeRange::default()
+        )
+        .unwrap()
+        .is_empty()
+    );
+}
+
+#[test]
+fn missing_claude_code_file_alone_gives_no_summaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = SessionFile {
+        path: dir.path().join("missing.jsonl"),
+        session_id: "missing".into(),
+        project_dir: None,
+        parent: None,
+    };
+    assert!(
+        summaries(
+            rutter::harness::Harness::ClaudeCode,
+            &[missing],
+            &TimeRange::default()
+        )
+        .unwrap()
+        .is_empty()
+    );
+}
+
+#[test]
+fn missing_files_among_real_sessions_keep_the_real_summaries_for_both_harnesses() {
+    use rutter::harness::Harness;
+
+    for (harness, fixture) in [
+        (
+            Harness::Pi,
+            "fixtures/sessions/--Users-me-proj-a--/2026-01-01T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl",
+        ),
+        (
+            Harness::ClaudeCode,
+            "fixtures/claude-code/projects/-Users-me-proj-a/11111111-0000-4000-8000-000000000001.jsonl",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let real = SessionFile {
+            path: dir.path().join("real.jsonl"),
+            session_id: "real".into(),
+            project_dir: None,
+            parent: None,
+        };
+        std::fs::copy(fixture, &real.path).unwrap();
+        let expected =
+            summaries(harness, std::slice::from_ref(&real), &TimeRange::default()).unwrap();
+        let missing = SessionFile {
+            path: dir.path().join("vanished.jsonl"),
+            session_id: "missing".into(),
+            project_dir: None,
+            parent: None,
+        };
+        let actual = summaries(harness, &[missing, real], &TimeRange::default()).unwrap();
+        assert!(!expected.is_empty());
+        assert_eq!(actual, expected, "{harness:?}");
+    }
+}
+
+#[test]
+fn non_session_files_with_typed_entries_are_not_summarized() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        "fixtures/sessions/--Users-me-proj-a--/2026-01-01T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl",
+        dir.path().join("session.jsonl"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("notes.jsonl"),
+        r#"{"type":"probe","id":"p1","timestamp":"2026-01-01T00:00:00.000Z"}"#,
+    )
+    .unwrap();
+    let files = discover(&Source {
+        harness: rutter::harness::Harness::Pi,
+        location: rutter::scope::Location::SessionDir(dir.path().into()),
+    })
+    .unwrap();
+    let rows = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].session_id, "session");
+}
+
+#[test]
 fn fixture_values_match_the_documented_rows() {
     let files = discover(&Source {
         harness: rutter::harness::Harness::Pi,

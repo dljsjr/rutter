@@ -1,7 +1,42 @@
 use crate::block::{Kind, TextBlock};
+use crate::normalize::normalize;
 use crate::scope::{Scope, Selection, Target};
 use crate::time::TimeRange;
 use std::fmt::Write;
+
+fn first_match_position(text: &str, terms: &[String]) -> usize {
+    if terms.is_empty() {
+        return 0;
+    }
+    let normalized = normalize(text);
+    let Some(first) = terms.iter().filter_map(|term| normalized.find(term)).min() else {
+        return 0;
+    };
+    if text.is_ascii() {
+        return first;
+    }
+    let ends: Vec<usize> = text
+        .char_indices()
+        .map(|(index, c)| index + c.len_utf8())
+        .collect();
+    let covers = |chars: usize| {
+        chars
+            .checked_sub(1)
+            .and_then(|last| ends.get(last))
+            .and_then(|end| text.get(..*end))
+            .is_some_and(|prefix| normalize(prefix).len() > first)
+    };
+    let (mut low, mut high) = (1, ends.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if covers(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low.saturating_sub(1)
+}
 
 pub fn snippet(text: &str, terms: &[String]) -> String {
     let mut result = String::new();
@@ -17,20 +52,7 @@ pub fn snippet(text: &str, terms: &[String]) -> String {
             whitespace = false;
         }
     }
-    let lowercase = result.to_lowercase();
-    let first = terms.iter().filter_map(|term| lowercase.find(term)).min();
-    let mut offset = 0;
-    let mut position: usize = 0;
-    if let Some(first) = first {
-        for c in result.chars() {
-            let next = offset + c.to_lowercase().map(char::len_utf8).sum::<usize>();
-            if next > first {
-                break;
-            }
-            offset = next;
-            position += 1;
-        }
-    }
+    let position = first_match_position(&result, terms);
     let start = position.saturating_sub(60);
     let count = result.chars().count();
     let mut snippet = String::new();

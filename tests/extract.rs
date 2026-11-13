@@ -29,6 +29,83 @@ fn sorted(mut blocks: Vec<TextBlock>) -> Vec<TextBlock> {
 }
 
 #[test]
+fn missing_pi_file_alone_gives_no_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = SessionFile {
+        path: dir.path().join("missing.jsonl"),
+        session_id: "missing".into(),
+        project_dir: None,
+        parent: None,
+    };
+    assert!(
+        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[file], &TimeRange::default(),)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn missing_claude_code_file_alone_gives_no_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = SessionFile {
+        path: dir.path().join("missing.jsonl"),
+        session_id: "missing".into(),
+        project_dir: None,
+        parent: None,
+    };
+    assert!(
+        rutter::extract::text_blocks(
+            rutter::harness::Harness::ClaudeCode,
+            &[missing],
+            &TimeRange::default(),
+        )
+        .unwrap()
+        .is_empty()
+    );
+}
+
+#[test]
+fn missing_files_among_real_sessions_keep_the_real_blocks_for_both_harnesses() {
+    use rutter::harness::Harness;
+
+    for (harness, fixture) in [
+        (
+            Harness::Pi,
+            "fixtures/sessions/--Users-me-proj-a--/2026-01-01T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl",
+        ),
+        (
+            Harness::ClaudeCode,
+            "fixtures/claude-code/projects/-Users-me-proj-a/11111111-0000-4000-8000-000000000001.jsonl",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let real = SessionFile {
+            path: dir.path().join("real.jsonl"),
+            session_id: "real".into(),
+            project_dir: None,
+            parent: None,
+        };
+        std::fs::copy(fixture, &real.path).unwrap();
+        let expected = rutter::extract::text_blocks(
+            harness,
+            std::slice::from_ref(&real),
+            &TimeRange::default(),
+        )
+        .unwrap();
+        let missing = SessionFile {
+            path: dir.path().join("vanished 'é\nfile.jsonl"),
+            session_id: "missing".into(),
+            project_dir: None,
+            parent: None,
+        };
+        let actual =
+            rutter::extract::text_blocks(harness, &[missing, real], &TimeRange::default()).unwrap();
+        assert!(!expected.is_empty());
+        assert_eq!(sorted(actual), sorted(expected), "{harness:?}");
+    }
+}
+
+#[test]
 fn tool_results_extract_string_list_and_text_beside_image() {
     let blocks = text_blocks(Path::new("fixtures/sessions")).unwrap();
     let actual = sorted(

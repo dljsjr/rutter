@@ -32,3 +32,10 @@ fn normalize_all_preserves_order_and_matches_normalize() {
     let expected: Vec<_> = texts.iter().map(|text| normalize(text)).collect();
     assert_eq!(normalize_all(&texts), expected);
 }
+
+#[test]
+fn normalize_folds_compatibility_capitals_to_lowercase() {
+    assert_eq!(normalize("𝐇𝐚𝐫𝐛𝐨𝐫"), "harbor");
+    assert_eq!(normalize("ＨＡＲＢＯＲ"), "harbor");
+    assert_eq!(normalize("ℝust"), "rust");
+}

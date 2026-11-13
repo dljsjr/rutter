@@ -42,8 +42,7 @@ fn scope_options(
     if harness == rutter::harness::Harness::ClaudeCode
         && !args.include_active
         && args.session.is_none()
-        && let Some(path) =
-            std::env::var_os("SANDPIPER_SESSION_FILE").filter(|path| !path.is_empty())
+        && let Some(path) = std::env::var_os("PI_SESSION_FILE").filter(|path| !path.is_empty())
     {
         let path = std::path::PathBuf::from(path);
         active.extend(
@@ -55,15 +54,35 @@ fn scope_options(
             })?,
         );
     }
-    let scope = rutter::cli::scope(
+    let active_file = if harness == rutter::harness::Harness::Pi
+        && !args.include_active
+        && args.session.is_none()
+    {
+        std::env::var_os("PI_SESSION_FILE")
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+    } else {
+        None
+    };
+    let project = args.project.map(|path| {
+        if let Ok(relative) = path.strip_prefix("~")
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            std::path::PathBuf::from(home).join(relative)
+        } else {
+            path
+        }
+    });
+    let mut scope = rutter::cli::scope(
         harness,
-        args.project.as_deref(),
+        project.as_deref(),
         args.session,
         args.include_active,
         args.nested,
         active,
         &cwd,
     );
+    scope.active_file = active_file;
     Ok((scope, TimeRange { since, until }))
 }
 
@@ -112,12 +131,14 @@ fn run(cli: Cli) -> Result<String, Error> {
 }
 
 fn main() -> ExitCode {
-    let result = run(Cli::parse()).and_then(|output| {
-        std::io::stdout()
-            .write_all(output.as_bytes())
-            .map_err(anyhow::Error::from)
-            .map_err(Error::Runtime)
-    });
+    let result =
+        run(Cli::parse()).and_then(
+            |output| match std::io::stdout().write_all(output.as_bytes()) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+                Err(error) => Err(Error::Runtime(error.into())),
+            },
+        );
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

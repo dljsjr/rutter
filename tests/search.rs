@@ -217,10 +217,7 @@ fn json_search_scope_names_the_selected_session() {
 #[test]
 fn json_search_scope_reports_when_the_active_session_was_excluded() {
     let output = clean_command()
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "bbbbbbbb-0000-4000-8000-000000000002",
-        )
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args([
             "--root",
             "fixtures/sessions",
@@ -452,7 +449,8 @@ fn json_search_hits_keep_the_text_rank_coordinates_rounded_scores_and_snippets()
 
 fn search(keyword: &str) -> String {
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .args([
             "--root",
             "fixtures/sessions",
@@ -637,7 +635,8 @@ fn unsearched_counts_normalize_block_text_with_nfkc_and_lowercase() {
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("session.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"ＨＡＲＢＯＲ\"}}\n").unwrap();
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "harbor"])
@@ -662,7 +661,8 @@ fn unsearched_blocks_do_not_change_rank_statistics() {
     let tool = "{\"type\":\"message\",\"id\":\"b\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"role\":\"toolResult\",\"content\":\"harbor harbor harbor and much more text\"}}\n";
     let run = || {
         let output = crate::clean_command()
-            .env_remove("SANDPIPER_SESSION_ID")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("PI_SESSION_FILE")
             .arg("--root")
             .arg(root.path())
             .args(["search", "--keyword", "harbor"])
@@ -687,7 +687,8 @@ fn unsearched_blocks_do_not_change_rank_statistics() {
 #[test]
 fn limit_keeps_two_hits_and_reports_the_total() {
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .args([
             "--root",
             "fixtures/sessions",
@@ -884,7 +885,8 @@ fn first_hit_line_has_exact_fields_and_two_decimal_score() {
 fn empty_root_reports_the_directory_and_exits_one() {
     let root = tempfile::tempdir().unwrap();
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "garden"])
@@ -904,7 +906,8 @@ fn missing_duckdb_reports_path_and_exits_one() {
     use predicates::prelude::*;
     let empty_path = tempfile::tempdir().unwrap();
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env("PATH", empty_path.path())
         .args([
             "--root",
@@ -932,7 +935,8 @@ fn failing_duckdb_reports_its_stderr_and_exits_one() {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env("PATH", directory.path())
         .args([
             "--root",
@@ -956,7 +960,8 @@ fn equal_hits_in_one_session_are_ordered_by_entry_id() {
         "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"same text\"}}\n"
     )).unwrap();
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .arg("--root")
         .arg(root.path())
         .args(["search", "--keyword", "same"])
@@ -1001,6 +1006,7 @@ fn search_filters_blocks_before_ranking() {
         nested: false,
         target: rutter::scope::Target::All,
         active: vec![],
+        active_file: None,
     };
     let output = rutter::search::search(
         &root,
@@ -1022,7 +1028,8 @@ fn search_with_options(options: &[&str]) -> String {
 
 fn search_keyword_with_options(keyword: &str, options: &[&str]) -> String {
     let output = crate::clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .args([
             "--root",
             "fixtures/sessions",
@@ -1137,7 +1144,8 @@ fn invalid_selections_are_usage_errors_in_search() {
         vec!["--exclude", "all"],
     ] {
         clean_command()
-            .env_remove("SANDPIPER_SESSION_ID")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("PI_SESSION_FILE")
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -1180,11 +1188,9 @@ fn session_option_selects_an_exact_id_and_states_it() {
 fn active_session_is_excluded_by_default_and_reported() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "bbbbbbbb-0000-4000-8000-000000000002",
-        )
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args([
             "--root",
             "fixtures/sessions",
@@ -1207,11 +1213,9 @@ fn active_session_is_excluded_by_default_and_reported() {
 fn include_active_searches_the_active_session_without_an_exclusion_clause() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "bbbbbbbb-0000-4000-8000-000000000002",
-        )
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args([
             "--root",
             "fixtures/sessions",
@@ -1233,11 +1237,9 @@ fn include_active_searches_the_active_session_without_an_exclusion_clause() {
 fn naming_the_active_session_searches_it_without_an_exclusion_clause() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "aaaaaaaa-0000-4000-8000-000000000001",
-        )
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
+        .env("PI_SESSION_ID", "aaaaaaaa-0000-4000-8000-000000000001")
         .args([
             "--root",
             "fixtures/sessions",
@@ -1263,7 +1265,7 @@ fn project_without_sessions_succeeds_without_duckdb_and_reports_zero_counts() {
     use predicates::prelude::*;
     let empty_path = tempfile::tempdir().unwrap();
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID").env_remove("PI_SESSION_FILE")
         .env("PATH", empty_path.path())
         .args(["--root", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/no-sessions"])
         .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; harness pi; project /no-sessions.\n")).stderr(predicate::str::is_empty());
@@ -1273,7 +1275,8 @@ fn project_without_sessions_succeeds_without_duckdb_and_reports_zero_counts() {
 fn missing_session_is_a_runtime_error_without_stdout() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .args([
             "--root",
             "fixtures/sessions",
@@ -1308,7 +1311,8 @@ fn relative_project_uses_the_binary_working_directory() {
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("relative.jsonl"), "{\"type\":\"message\",\"id\":\"a\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"harbor\"}}\n").unwrap();
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .current_dir(&cwd)
         .arg("--root")
         .arg(root.path())
@@ -1343,7 +1347,8 @@ fn since_option_filters_entries_and_states_the_utc_bound() {
 fn until_date_uses_the_system_zone_and_the_next_local_midnight() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env("TZ", "America/Chicago")
         .args([
             "--root",
@@ -1388,7 +1393,7 @@ fn both_time_bounds_limit_hits_and_unsearched_counts() {
 fn same_local_date_bounds_cover_exactly_that_day() {
     use predicates::prelude::*;
     clean_command()
-        .env_remove("SANDPIPER_SESSION_ID").env("TZ", "America/Chicago")
+        .env_remove("PI_SESSION_ID").env_remove("PI_SESSION_FILE").env("TZ", "America/Chicago")
         .args(["--root", "fixtures/sessions", "search", "--keyword", "garden", "--since", "2026-01-01", "--until", "2026-01-01"])
         .assert().success().stdout(predicate::str::contains("4 matches in user, assistant.\n").and(predicate::str::ends_with("Scope: 2 sessions; harness pi; since 2026-01-01T06:00:00.000Z; until 2026-01-02T06:00:00.000Z.\n")));
 }
@@ -1415,7 +1420,7 @@ fn project_time_and_active_scope_clauses_are_reported_together() {
     use predicates::prelude::*;
     let empty_path = tempfile::tempdir().unwrap();
     clean_command()
-        .env("SANDPIPER_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002").env("PATH", empty_path.path())
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002").env("PATH", empty_path.path())
         .args(["--root", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/Users/me/proj-b", "--since", "2026-01-02T00:00:00Z", "--until", "2026-01-03T00:00:00Z"])
         .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; harness pi; project /Users/me/proj-b; since 2026-01-02T00:00:00.000Z; until 2026-01-03T00:00:00.000Z; active session excluded.\n"));
 }
@@ -1424,7 +1429,9 @@ fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
+        "PI_SESSION_FILE",
         "SANDPIPER_SESSION_FILE",
         "CLAUDE_CODE_SESSION_ID",
     ] {

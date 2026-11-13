@@ -7,7 +7,8 @@ const SESSION_B: &str = "22222222-0000-4000-8000-000000000002";
 fn command() -> Command {
     let mut command = crate::clean_command();
     command
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(["--harness", "claude-code", "--root", ROOT]);
     command
@@ -171,7 +172,8 @@ fn project_b_selects_the_other_folder() {
 fn bare() -> Command {
     let mut command = crate::clean_command();
     command
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(["--harness", "claude-code"]);
     command
@@ -264,7 +266,7 @@ fn the_active_claude_code_session_is_left_out_and_reported() {
 fn the_sandpiper_variable_does_not_name_the_active_session_under_claude_code() {
     let mut command = command();
     command
-        .env("SANDPIPER_SESSION_ID", SESSION_A)
+        .env("PI_SESSION_ID", SESSION_A)
         .args(["search", "--keyword", "harbor"]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 4, "{output}");
@@ -504,7 +506,8 @@ fn a_sessions_row_gives_the_ids_that_open_the_end_of_the_session() {
 fn the_pi_harness_finds_nothing_in_claude_code_files() {
     let mut command = crate::clean_command();
     command
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args([
             "--harness",
@@ -525,7 +528,8 @@ fn the_pi_harness_finds_nothing_in_claude_code_files() {
 fn the_pi_harness_still_finds_three_harbor_matches_in_the_pi_fixtures() {
     let mut command = crate::clean_command();
     command
-        .env_remove("SANDPIPER_SESSION_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args([
             "--root",
@@ -546,7 +550,9 @@ fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
+        "PI_SESSION_FILE",
         "SANDPIPER_SESSION_FILE",
         "CLAUDE_CODE_SESSION_ID",
     ] {
@@ -566,7 +572,7 @@ fn active_pi_copy_is_excluded_from_claude_code_search() {
     let file = linked_session_file();
     let mut command = command();
     command
-        .env("SANDPIPER_SESSION_FILE", file.path())
+        .env("PI_SESSION_FILE", file.path())
         .args(["search", "--keyword", "harbor"]);
     let output = stdout(command);
     assert!(
@@ -582,7 +588,7 @@ fn unreadable_active_file_reports_a_runtime_error() {
     let path = directory.path().join("missing");
     let reason = std::fs::File::open(&path).unwrap_err();
     command()
-        .env("SANDPIPER_SESSION_FILE", &path)
+        .env("PI_SESSION_FILE", &path)
         .args(["search", "--keyword", "harbor"])
         .assert()
         .code(1)
@@ -597,7 +603,7 @@ fn unreadable_active_file_reports_a_runtime_error() {
 fn include_active_does_not_read_the_active_file() {
     let directory = tempfile::tempdir().unwrap();
     command()
-        .env("SANDPIPER_SESSION_FILE", directory.path().join("missing"))
+        .env("PI_SESSION_FILE", directory.path().join("missing"))
         .args(["search", "--keyword", "harbor", "--include-active"])
         .assert()
         .success()
@@ -610,7 +616,7 @@ fn include_active_does_not_read_the_active_file() {
 fn explicit_session_does_not_read_the_active_file() {
     let directory = tempfile::tempdir().unwrap();
     command()
-        .env("SANDPIPER_SESSION_FILE", directory.path().join("missing"))
+        .env("PI_SESSION_FILE", directory.path().join("missing"))
         .args(["search", "--keyword", "harbor", "--session", SESSION_A])
         .assert()
         .success()
@@ -625,7 +631,7 @@ fn active_pi_copy_is_kept_when_requested() {
     for options in [vec!["--include-active"], vec!["--session", SESSION_A]] {
         let mut command = command();
         command
-            .env("SANDPIPER_SESSION_FILE", file.path())
+            .env("PI_SESSION_FILE", file.path())
             .args(["search", "--keyword", "harbor"])
             .args(&options);
         let output = stdout(command);
@@ -638,7 +644,7 @@ fn active_pi_copy_is_kept_when_requested() {
 fn linked_and_direct_active_ids_are_combined() {
     let file = linked_session_file();
     command()
-        .env("SANDPIPER_SESSION_FILE", file.path())
+        .env("PI_SESSION_FILE", file.path())
         .env("CLAUDE_CODE_SESSION_ID", SESSION_B)
         .args(["search", "--keyword", "harbor"])
         .assert()
@@ -656,7 +662,7 @@ fn pi_ignores_the_active_session_file() {
         file.path().with_extension("missing"),
     ] {
         clean_command()
-            .env("SANDPIPER_SESSION_FILE", path)
+            .env("PI_SESSION_FILE", path)
             .args([
                 "--harness",
                 "pi",
@@ -679,23 +685,23 @@ fn sessions_applies_the_linked_active_session_rules() {
     let file = linked_session_file();
     let missing = file.path().with_extension("missing");
     command()
-        .env("SANDPIPER_SESSION_FILE", file.path())
+        .env("PI_SESSION_FILE", file.path())
         .arg("sessions")
         .assert()
         .success()
         .stdout(predicates::str::ends_with(
             "Scope: 1 session; harness claude-code; active session excluded.\n",
         ));
-    command().env("SANDPIPER_SESSION_FILE", file.path()).env("CLAUDE_CODE_SESSION_ID", SESSION_B).arg("sessions").assert().success().stdout("No sessions with entries.\nScope: 0 sessions; harness claude-code; active session excluded.\n");
+    command().env("PI_SESSION_FILE", file.path()).env("CLAUDE_CODE_SESSION_ID", SESSION_B).arg("sessions").assert().success().stdout("No sessions with entries.\nScope: 0 sessions; harness claude-code; active session excluded.\n");
     for path in [file.path(), missing.as_path()] {
         command()
-            .env("SANDPIPER_SESSION_FILE", path)
+            .env("PI_SESSION_FILE", path)
             .args(["sessions", "--include-active"])
             .assert()
             .success()
             .stdout(sessions_text());
         command()
-            .env("SANDPIPER_SESSION_FILE", path)
+            .env("PI_SESSION_FILE", path)
             .args(["sessions", "--session", SESSION_A])
             .assert()
             .success()
@@ -705,7 +711,7 @@ fn sessions_applies_the_linked_active_session_rules() {
     }
     let reason = std::fs::File::open(&missing).unwrap_err();
     command()
-        .env("SANDPIPER_SESSION_FILE", &missing)
+        .env("PI_SESSION_FILE", &missing)
         .arg("sessions")
         .assert()
         .code(1)
@@ -719,7 +725,7 @@ fn sessions_applies_the_linked_active_session_rules() {
 #[test]
 fn an_empty_active_file_variable_names_no_file() {
     command()
-        .env("SANDPIPER_SESSION_FILE", "")
+        .env("PI_SESSION_FILE", "")
         .args(["search", "--keyword", "harbor"])
         .assert()
         .success()

@@ -16,7 +16,7 @@ struct Fixture {
 const PI: Fixture = Fixture {
     harness: "pi",
     root: "fixtures/sessions",
-    active_variable: "SANDPIPER_SESSION_ID",
+    active_variable: "PI_SESSION_ID",
     parent: "aaaaaaaa-0000-4000-8000-000000000001",
     nested: "aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f",
     other: "bbbbbbbb-0000-4000-8000-000000000002",
@@ -79,13 +79,138 @@ fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
+        "PI_SESSION_FILE",
         "SANDPIPER_SESSION_FILE",
         "CLAUDE_CODE_SESSION_ID",
     ] {
         command.env_remove(variable);
     }
     command
+}
+
+#[test]
+fn active_nested_pi_caller_leaves_out_itself_and_its_parent_but_not_its_sibling() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("stamp_parent.jsonl");
+    let workers = directory.path().join("stamp_parent/workers");
+    std::fs::create_dir_all(&workers).unwrap();
+    let fixture = "fixtures/sessions/--Users-me-proj-a--/2026-01-01T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl";
+    for path in [
+        &parent,
+        &workers.join("caller.jsonl"),
+        &workers.join("sibling.jsonl"),
+    ] {
+        std::fs::copy(fixture, path).unwrap();
+    }
+    for command in [vec!["sessions"], vec!["search", "--keyword", "harbor"]] {
+        for (options, expected, excluded) in [
+            (vec![], vec![], true),
+            (vec!["--nested"], vec!["parent/workers/sibling"], true),
+            (
+                vec!["--nested", "--include-active"],
+                vec!["parent", "parent/workers/caller", "parent/workers/sibling"],
+                false,
+            ),
+            (
+                vec!["--session", "parent/workers/caller"],
+                vec!["parent/workers/caller"],
+                false,
+            ),
+            (
+                vec!["--session", "parent", "--nested"],
+                vec!["parent", "parent/workers/caller", "parent/workers/sibling"],
+                false,
+            ),
+        ] {
+            let output = clean_command()
+                .env("PI_SESSION_ID", "does-not-match-the-file-id")
+                .env("PI_SESSION_FILE", workers.join("./caller.jsonl"))
+                .args(["--harness", "pi", "--format", "json", "--session-dir"])
+                .arg(directory.path())
+                .args(&command)
+                .args(&options)
+                .assert()
+                .success()
+                .stderr("")
+                .get_output()
+                .stdout
+                .clone();
+            let document: Value = serde_json::from_slice(&output).unwrap();
+            let rows = document[if command[0] == "sessions" {
+                "sessions"
+            } else {
+                "hits"
+            }]
+            .as_array()
+            .unwrap();
+            let ids: std::collections::BTreeSet<_> = rows
+                .iter()
+                .map(|row| row["session_id"].as_str().unwrap())
+                .collect();
+            assert_eq!(ids, expected.into_iter().collect(), "{document}");
+            assert_eq!(document["scope"]["active_excluded"], excluded, "{document}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn commands_read_nested_directories_only_when_the_selection_needs_them() {
+    use std::os::unix::fs::PermissionsExt;
+    for fixture in FIXTURES {
+        let directory = tempfile::tempdir().unwrap();
+        let files = rutter::scope::list(&rutter::scope::Source {
+            harness: if fixture.harness == "pi" {
+                rutter::harness::Harness::Pi
+            } else {
+                rutter::harness::Harness::ClaudeCode
+            },
+            location: rutter::scope::Location::Root(fixture.root.into()),
+        })
+        .unwrap();
+        let original = files
+            .iter()
+            .find(|file| file.session_id == fixture.parent)
+            .unwrap();
+        let parent = directory.path().join(original.path.file_name().unwrap());
+        std::fs::copy(&original.path, &parent).unwrap();
+        let nested = parent.with_extension("");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let reason = std::fs::read_dir(&nested).unwrap_err();
+        let command = || {
+            let mut command = clean_command();
+            command
+                .args(["--harness", fixture.harness, "--session-dir"])
+                .arg(directory.path());
+            command
+        };
+        let anchor = if fixture.harness == "pi" { "a1" } else { "a01" };
+        for args in [
+            vec!["sessions"],
+            vec!["search", "--keyword", "harbor"],
+            vec!["show", fixture.parent, "--around", anchor],
+        ] {
+            command().args(args).assert().success().stderr("");
+        }
+        let nested_id = format!("{}/worker", fixture.parent);
+        for args in [
+            vec!["sessions", "--nested"],
+            vec!["search", "--keyword", "harbor", "--nested"],
+            vec!["sessions", "--session", &nested_id],
+            vec!["show", &nested_id, "--around", anchor],
+        ] {
+            command()
+                .args(args)
+                .assert()
+                .code(1)
+                .stdout("")
+                .stderr(format!("cannot read {}: {reason}\n", nested.display()));
+        }
+        std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
 }
 
 fn session_ids(output: &str) -> Vec<String> {

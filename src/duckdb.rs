@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 use serde::de::DeserializeOwned;
 
+use crate::scope::{FileList, SessionFile};
+
 pub fn query_with<T: DeserializeOwned>(
     program: impl AsRef<OsStr>,
     select: &str,
@@ -44,4 +46,52 @@ pub fn query_with<T: DeserializeOwned>(
 
 pub fn query<T: DeserializeOwned>(select: &str) -> anyhow::Result<Vec<T>> {
     query_with("duckdb", select)
+}
+
+pub fn query_files_with<T: DeserializeOwned>(
+    program: impl AsRef<OsStr>,
+    files: &[SessionFile],
+    select: impl Fn(&str) -> String,
+) -> anyhow::Result<Vec<T>> {
+    let mut remaining = files.to_vec();
+    let mut retries = 0;
+    loop {
+        if remaining.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = FileList::new(&remaining)?;
+        let error = match query_with(&program, &select(list.sql())) {
+            Ok(rows) => return Ok(rows),
+            Err(error) => error,
+        };
+        if retries == 3 {
+            return Err(error);
+        }
+        let message = error.to_string();
+        let Some(index) = remaining.iter().position(|file| {
+            [
+                format!(
+                    "duckdb failed: IO Error: No files found that match the pattern \"{}\"\n",
+                    file.path.display()
+                ),
+                format!(
+                    "duckdb failed: IO Error: Cannot open file \"{}\": No such file or directory\n",
+                    file.path.display()
+                ),
+            ]
+            .iter()
+            .any(|prefix| message.starts_with(prefix))
+        }) else {
+            return Err(error);
+        };
+        remaining.remove(index);
+        retries += 1;
+    }
+}
+
+pub fn query_files<T: DeserializeOwned>(
+    files: &[SessionFile],
+    select: impl Fn(&str) -> String,
+) -> anyhow::Result<Vec<T>> {
+    query_files_with("duckdb", files, select)
 }

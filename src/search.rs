@@ -77,7 +77,12 @@ pub fn search(
     range: &crate::time::TimeRange,
     format: crate::format::Format,
 ) -> anyhow::Result<String> {
-    let selection = scope::select(scope::discover(source)?, scope)?;
+    let files = if scope.needs_nested() {
+        scope::discover_nested(source)?
+    } else {
+        scope::discover(source)?
+    };
+    let selection = scope::select(files, scope)?;
     let blocks = extract::text_blocks(source.harness, &selection.files, range)?;
     let texts: Vec<_> = blocks.iter().map(|block| block.text.as_str()).collect();
     let normalized = normalize::normalize_all(&texts);

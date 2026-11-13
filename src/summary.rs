@@ -41,11 +41,11 @@ pub fn summaries(
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let files = FileList::new(files)?;
-    let tables = harness.tables(files.sql());
     let time = range.sql();
-    let sql = format!(
-        r#"
+    let rows: Vec<Row> = duckdb::query_files(files, |list| {
+        let tables = harness.tables(list);
+        format!(
+            r#"
         WITH {tables}, body AS (
             SELECT * FROM entries WHERE true{time}
         ), stats AS (
@@ -63,10 +63,11 @@ pub fn summaries(
                (SELECT left(text, 1000) FROM blocks b
                 WHERE b.filename = stats.filename AND b.id = stats.first_user_id AND b.kind = 'user'
                 ORDER BY ordinal LIMIT 1) AS first_user_text
-        FROM stats LEFT JOIN sessions USING (filename)
+        FROM stats JOIN sessions USING (filename)
     "#
-    );
-    let rows: Vec<Row> = duckdb::query(&sql)?;
+        )
+    })?;
+    let files = FileList::new(files)?;
     let mut summaries = rows
         .into_iter()
         .map(|row| {

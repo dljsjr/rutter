@@ -59,7 +59,7 @@ fn claude_code_names_its_active_session_variable() {
 
 #[test]
 fn pi_names_its_active_session_variable() {
-    assert_eq!(Harness::Pi.active_variable(), "SANDPIPER_SESSION_ID");
+    assert_eq!(Harness::Pi.active_variable(), "PI_SESSION_ID");
 }
 
 #[test]
@@ -181,6 +181,16 @@ fn linked_sessions_ignores_unrelated_entries_and_malformed_lines() {
     assert_eq!(
         rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
         ["right"]
+    );
+}
+
+#[test]
+fn linked_sessions_skips_non_utf8_lines_and_keeps_links_before_and_after_them() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), b"{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"one\"}}\n\xff\n{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"bad\"},\"extra\":\"\xff\"}\n{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"two\"}}\n\xc3").unwrap();
+    assert_eq!(
+        rutter::harness::pi::linked_claude_code_sessions(file.path()).unwrap(),
+        ["one", "two"]
     );
 }
 

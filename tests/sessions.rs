@@ -254,10 +254,7 @@ fn json_scope_object_states_project_session_since_until_and_exclusion() {
 #[test]
 fn json_scope_marks_the_excluded_active_session() {
     let output = command()
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "bbbbbbbb-0000-4000-8000-000000000002",
-        )
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args([
             "--root",
             "fixtures/sessions",
@@ -430,7 +427,9 @@ const ROW_B: &str = "1. 2026-01-02T09:00:13.000Z  session bbbbbbbb-0000-4000-800
 
 fn command() -> Command {
     let mut command = crate::clean_command();
-    command.env_remove("SANDPIPER_SESSION_ID");
+    command
+        .env_remove("PI_SESSION_ID")
+        .env_remove("PI_SESSION_FILE");
     command
 }
 
@@ -467,7 +466,7 @@ fn since_filters_counts_and_first_text_but_keeps_the_selected_file_count() {
 #[test]
 fn session_option_lists_the_named_active_session() {
     command()
-        .env("SANDPIPER_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args(["--root", "fixtures/sessions", "sessions", "--session", "bbbbbbbb-0000-4000-8000-000000000002"])
         .assert().success()
         .stdout(format!("{ROW_B}1 session with entries.\nScope: 1 session; harness pi; session bbbbbbbb-0000-4000-8000-000000000002.\n"));
@@ -503,7 +502,7 @@ fn session_directory_lists_its_top_level_session_only() {
 fn active_session_is_left_out_by_default() {
     command()
         .env(
-            "SANDPIPER_SESSION_ID",
+            "PI_SESSION_ID",
             "bbbbbbbb-0000-4000-8000-000000000002",
         )
         .args(["--root", "fixtures/sessions", "sessions"])
@@ -517,10 +516,7 @@ fn active_session_is_left_out_by_default() {
 #[test]
 fn include_active_keeps_the_active_session_without_an_exclusion_clause() {
     command()
-        .env(
-            "SANDPIPER_SESSION_ID",
-            "bbbbbbbb-0000-4000-8000-000000000002",
-        )
+        .env("PI_SESSION_ID", "bbbbbbbb-0000-4000-8000-000000000002")
         .args([
             "--root",
             "fixtures/sessions",
@@ -665,7 +661,9 @@ fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
+        "PI_SESSION_FILE",
         "SANDPIPER_SESSION_FILE",
         "CLAUDE_CODE_SESSION_ID",
     ] {

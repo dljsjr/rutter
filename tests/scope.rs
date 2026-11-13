@@ -1,5 +1,5 @@
 use rutter::harness::Harness;
-use rutter::scope::{Location, SessionFile, Source, discover};
+use rutter::scope::{Location, SessionFile, Source, discover_nested as discover};
 use std::fs;
 use std::path::Path;
 
@@ -35,6 +35,101 @@ fn projects_resolve_relative_paths_and_parent_components_for_each_harness() {
         );
         assert_eq!(project.path, Path::new("/Users/me/b/c"));
         assert_eq!(project.dir_name, expected);
+    }
+}
+
+#[test]
+fn active_top_level_file_is_matched_by_canonical_path_and_takes_out_its_children() {
+    use rutter::scope::{Scope, Target, select};
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/stamp_parent.jsonl");
+    touch(root.path(), "project/stamp_parent/worker.jsonl");
+    fs::write(
+        root.path().join("project/stamp_parent/worker.jsonl"),
+        r#"{"type":"session"}"#,
+    )
+    .unwrap();
+    let scope = Scope {
+        target: Target::All,
+        active: vec!["unrelated-header-id".into()],
+        active_file: Some(root.path().join("project/./stamp_parent.jsonl")),
+        nested: true,
+    };
+    let selection = select(
+        discover(&source(Location::Root(root.path().to_path_buf()))).unwrap(),
+        &scope,
+    )
+    .unwrap();
+    assert!(selection.files.is_empty());
+    assert!(selection.active_excluded);
+}
+
+#[test]
+fn active_nested_file_excludes_itself_and_its_parent_but_keeps_siblings() {
+    use rutter::scope::{Scope, Target, select};
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/stamp_parent.jsonl");
+    for name in ["caller", "sibling"] {
+        let relative = format!("project/stamp_parent/workers/{name}.jsonl");
+        touch(root.path(), &relative);
+        fs::write(root.path().join(relative), r#"{"type":"session"}"#).unwrap();
+    }
+    for nested in [false, true] {
+        let scope = Scope {
+            target: Target::All,
+            active: vec!["unrelated-header-id".into()],
+            active_file: Some(
+                root.path()
+                    .join("project/stamp_parent/workers/caller.jsonl"),
+            ),
+            nested,
+        };
+        let source = source(Location::Root(root.path().to_path_buf()));
+        let files = if nested {
+            rutter::scope::discover_nested(&source)
+        } else {
+            rutter::scope::discover(&source)
+        }
+        .unwrap();
+        let selection = select(files, &scope).unwrap();
+        assert_eq!(
+            selection
+                .files
+                .iter()
+                .map(|file| file.session_id.as_str())
+                .collect::<Vec<_>>(),
+            if nested {
+                vec!["parent/workers/sibling"]
+            } else {
+                vec![]
+            }
+        );
+        assert!(selection.active_excluded);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn active_file_follows_symlinks_and_a_missing_file_excludes_nothing() {
+    use rutter::scope::{Scope, Target, select};
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/stamp_parent.jsonl");
+    let alias = root.path().join("caller-link");
+    std::os::unix::fs::symlink(root.path().join("project/stamp_parent.jsonl"), &alias).unwrap();
+    for (path, excluded) in [(alias, true), (root.path().join("missing"), false)] {
+        let scope = Scope {
+            target: Target::All,
+            active: vec![],
+            active_file: Some(path),
+            nested: false,
+        };
+        let selection = select(
+            discover(&source(Location::Root(root.path().to_path_buf()))).unwrap(),
+            &scope,
+        )
+        .unwrap();
+        assert_eq!(selection.files.is_empty(), excluded);
+        assert_eq!(selection.active_excluded, excluded);
     }
 }
 
@@ -265,7 +360,7 @@ fn unreadable_first_lines_are_not_sessions() {
 
 #[cfg(unix)]
 #[test]
-fn nested_files_that_cannot_be_opened_are_errors_for_both_sources() {
+fn unreadable_nested_files_do_not_affect_top_level_listing_for_both_sources() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     touch(root.path(), "project/parent.jsonl");
@@ -276,13 +371,86 @@ fn nested_files_that_cannot_be_opened_are_errors_for_both_sources() {
         Location::Root(root.path().to_path_buf()),
         Location::SessionDir(root.path().join("project")),
     ] {
-        let error = rutter::scope::list(&source(location)).unwrap_err();
-        assert_eq!(
-            error.downcast_ref::<std::io::Error>().unwrap().kind(),
-            std::io::ErrorKind::PermissionDenied
-        );
+        let files = rutter::scope::list(&source(location)).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].session_id, "parent");
     }
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_nested_files_report_the_path_and_reason_on_one_line() {
+    use std::os::unix::fs::PermissionsExt;
+    for harness in [Harness::Pi, Harness::ClaudeCode] {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "project/parent.jsonl");
+        touch(root.path(), "project/parent/locked.jsonl");
+        let path = root.path().join("project/parent/locked.jsonl");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let reason = fs::File::open(&path).unwrap_err();
+        for location in [
+            Location::Root(root.path().to_path_buf()),
+            Location::SessionDir(root.path().join("project")),
+        ] {
+            let error = rutter::scope::list_nested(&Source { harness, location }).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("cannot read {}: {reason}", path.display())
+            );
+        }
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_directories_report_the_path_and_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "project/parent.jsonl");
+    touch(root.path(), "project/parent/locked/worker.jsonl");
+    for relative in ["project/parent/locked", "project", ""] {
+        let path = if relative.is_empty() {
+            root.path().to_path_buf()
+        } else {
+            root.path().join(relative)
+        };
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let reason = fs::read_dir(&path).unwrap_err();
+        let error = rutter::scope::list_nested(&source(Location::Root(root.path().to_path_buf())))
+            .unwrap_err();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            error.to_string(),
+            format!("cannot read {}: {reason}", path.display())
+        );
+    }
+}
+
+#[test]
+fn files_and_directories_removed_during_nested_listing_are_skipped() {
+    for _ in 0..4 {
+        let root = tempfile::tempdir().unwrap();
+        touch(root.path(), "project/parent.jsonl");
+        let nested = root.path().join("project/parent");
+        for number in 0..2000 {
+            let relative = if number < 1000 {
+                format!("project/parent/{number}.jsonl")
+            } else {
+                format!("project/parent/{number}/worker.jsonl")
+            };
+            touch(root.path(), &relative);
+            fs::write(root.path().join(relative), r#"{"type":"session"}"#).unwrap();
+        }
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                fs::remove_dir_all(&nested).unwrap();
+            });
+            rutter::scope::list_nested(&source(Location::Root(root.path().to_path_buf()))).unwrap();
+        });
+    }
 }
 
 #[test]
@@ -373,6 +541,7 @@ mod selection {
         let scope = Scope {
             target: Target::All,
             active: vec![],
+            active_file: None,
             nested: false,
         };
         let mut files = files();
@@ -391,6 +560,7 @@ mod selection {
                     dir_name: "--a--".into(),
                 }),
                 active: vec![],
+                active_file: None,
                 nested,
             };
             let files = vec![
@@ -423,6 +593,7 @@ mod selection {
             let scope = Scope {
                 target,
                 active: vec!["s1".into(), "s3".into(), "missing".into()],
+                active_file: None,
                 nested: true,
             };
             let files = vec![
@@ -446,6 +617,7 @@ mod selection {
             let scope = Scope {
                 target: Target::Session("s1".into()),
                 active: vec!["s1".into()],
+                active_file: None,
                 nested,
             };
             let files = vec![
@@ -472,6 +644,7 @@ mod selection {
             let scope = Scope {
                 target: Target::Session("s1/worker".into()),
                 active: vec!["s1".into(), "s1/worker".into()],
+                active_file: None,
                 nested,
             };
             let files = vec![
@@ -490,6 +663,7 @@ mod selection {
         let scope = Scope {
             target: Target::All,
             active: vec![],
+            active_file: None,
             nested: true,
         };
         let files = vec![
@@ -512,6 +686,7 @@ mod selection {
             nested: false,
             target: Target::All,
             active: vec![],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s2", "s3"]);
@@ -527,6 +702,7 @@ mod selection {
                 dir_name: "--a--".into(),
             }),
             active: vec![],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
@@ -541,6 +717,7 @@ mod selection {
                 dir_name: "--z--".into(),
             }),
             active: vec![],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert!(selection.files.is_empty());
@@ -557,6 +734,7 @@ mod selection {
                 dir_name: "--a--".into(),
             }),
             active: vec![],
+            active_file: None,
         };
         let selection = select(vec![orphan, file("--a--", "s1")], &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
@@ -568,6 +746,7 @@ mod selection {
             nested: false,
             target: Target::Session("s2".into()),
             active: vec![],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
@@ -579,6 +758,7 @@ mod selection {
             nested: false,
             target: Target::Session("nope".into()),
             active: vec![],
+            active_file: None,
         };
         let error = select(files(), &scope).unwrap_err();
         assert_eq!(error.to_string(), "session nope not found");
@@ -590,6 +770,7 @@ mod selection {
             nested: false,
             target: Target::All,
             active: vec!["s1".into(), "missing".into(), "s3".into()],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
@@ -602,6 +783,7 @@ mod selection {
             nested: false,
             target: Target::All,
             active: vec!["s2".into()],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
@@ -617,6 +799,7 @@ mod selection {
                 dir_name: "--a--".into(),
             }),
             active: vec!["s3".into()],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
@@ -629,6 +812,7 @@ mod selection {
             nested: false,
             target: Target::Session("s2".into()),
             active: vec!["s2".into()],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
@@ -644,6 +828,7 @@ mod selection {
                 dir_name: "--a--".into(),
             }),
             active: vec!["s2".into()],
+            active_file: None,
         };
         let selection = select(files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);

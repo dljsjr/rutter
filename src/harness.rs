@@ -54,7 +54,7 @@ impl Harness {
 
     pub fn active_variable(self) -> &'static str {
         match self {
-            Self::Pi => "SANDPIPER_SESSION_ID",
+            Self::Pi => "PI_SESSION_ID",
             Self::ClaudeCode => "CLAUDE_CODE_SESSION_ID",
         }
     }

@@ -3,8 +3,8 @@ use rayon::prelude::*;
 
 pub fn normalize(text: &str) -> String {
     ComposingNormalizer::new_nfkc()
-        .normalize(&text.to_lowercase())
-        .into_owned()
+        .normalize(text)
+        .to_lowercase()
 }
 
 pub fn normalize_all(texts: &[&str]) -> Vec<String> {

@@ -18,9 +18,12 @@ struct LinkData {
 pub fn linked_claude_code_sessions(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
     let file = std::fs::File::open(path)?;
     let mut ids = Vec::new();
-    for line in std::io::BufReader::new(file).lines() {
+    for line in std::io::BufReader::new(file).split(b'\n') {
         let line = line?;
-        let Ok(entry) = serde_json::from_str::<LinkEntry>(&line) else {
+        let Ok(line) = std::str::from_utf8(&line) else {
+            continue;
+        };
+        let Ok(entry) = serde_json::from_str::<LinkEntry>(line) else {
             continue;
         };
         if entry.kind == "custom"

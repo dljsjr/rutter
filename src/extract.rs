@@ -23,13 +23,14 @@ pub fn text_blocks(
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let files = FileList::new(files)?;
-    let tables = harness.tables(files.sql());
     let time = range.sql();
-    let sql = format!(
-        "WITH {tables} SELECT filename, id, timestamp, kind, text FROM blocks WHERE true{time}"
-    );
-    let rows: Vec<Row> = duckdb::query(&sql)?;
+    let rows: Vec<Row> = duckdb::query_files(files, |list| {
+        let tables = harness.tables(list);
+        format!(
+            "WITH {tables} SELECT filename, id, timestamp, kind, text FROM blocks WHERE true{time}"
+        )
+    })?;
+    let files = FileList::new(files)?;
     rows.into_iter()
         .map(|row| {
             let session_id = files.session_id(&row.filename)?;
