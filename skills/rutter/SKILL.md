@@ -1,6 +1,6 @@
 ---
 name: rutter
-description: Searches and reads past coding-agent sessions (Sandpiper, Pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday" or "find the session where", refers to a conversation that is not in the current context, or when the journal, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading the journal or task board.
+description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday" or "find the session where", refers to a conversation that is not in the current context, or when the journal, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading the journal or task board.
 ---
 
 # rutter
@@ -86,8 +86,9 @@ Output times are UTC. TIME is a local day, `YYYY-MM-DD`, or a timestamp with `Z`
 
 ## Other session stores
 
-- A session directory keeps session files directly in one directory, such as `~/agent-sessions`. Name it with `--session-dir DIR`. It works with all three commands, but not with `--project`.
-- `--harness claude-code` reads Claude Code's history in `~/.claude/projects`. Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. Inside Claude Code it therefore reads Claude Code's store. Pass `--harness pi` there to read Sandpiper and Pi sessions.
+- Some setups keep session files directly in one directory, such as `~/agent-sessions`. Name it with `--session-dir DIR`. It works with all three commands, but not with `--project`.
+- `--harness claude-code` reads Claude Code's history in `~/.claude/projects`. Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. Inside Claude Code it therefore reads Claude Code's store. Pass `--harness pi` there to read pi sessions.
+- `--harness pi` reads the first of: the session directory in `PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, `~/.sandpiper/agent/sessions` when `AI_AGENT` is `sandpiper`, and `~/.pi/agent/sessions`. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
 - `--root DIR` names another root with one folder for each working directory.
 
 The global options `--format`, `--harness`, `--root` and `--session-dir` can come before or after the command.

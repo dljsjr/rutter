@@ -1,0 +1,127 @@
+# Search past sessions
+
+This page shows you how to answer common questions about past agent sessions with rutter. The [command reference](commands.md) gives each option.
+
+Run the examples in the project directory that the sessions belong to. A harness is the agent program that writes the sessions, such as pi or Claude Code. Its store is the directory where it keeps its session files. If you give neither `--root` nor `--session-dir`, rutter reads the store of the harness that runs it. [Session stores](harnesses.md) tells you which store that is.
+
+## Recall a discussion
+
+Use this procedure when you want to know what someone said or decided about a topic.
+
+1. Choose one to three rare words from the topic. A hit is one block of text that contains each word, in any order, as a substring. The search ignores case. A word also matches in longer words, so `ask` matches `task`.
+2. Search the current project:
+
+   ```sh
+   rutter search --keyword='compaction threshold' --project .
+   ```
+
+   Keep the `=` in `--keyword=`. Without it, rutter reads a word that starts with `-` as an option. If the topic can belong to another project, leave out `--project .`.
+
+3. Read the hits, best first. Each hit gives a session id and an entry id. An entry is one item of a session, such as a message or a tool result. If the summary line starts with `Showing 20 of`, there are more matches than rutter printed. To see them, increase `--limit`.
+4. Open the conversation around the best hit:
+
+   ```sh
+   rutter show <SESSION_ID> --around <ENTRY_ID> --before 3 --after 3
+   ```
+
+   If the hit is a question, increase `--after` to show the entries up to the answer.
+
+If no hit fits, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts the matches in the kinds of text that the search did not include, such as thinking and tool output. To search them too, add `--kinds all`. You can also try other words, or remove `--project`.
+
+## Find where a session ended
+
+Use this procedure when you want to continue work from the point where a session stopped.
+
+1. List the latest sessions of the project:
+
+   ```sh
+   rutter sessions --project . --limit 5
+   ```
+
+   Each row gives the time of the last activity, the session id and the id of the last entry. It also gives the start of the first user message.
+
+2. Open the end of the session that you chose:
+
+   ```sh
+   rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 30 --after 0
+   ```
+
+   The last entries of a session are often tool calls and results. Thus a short window can miss the last message from the user.
+
+The transcript shows the state of the work at its last entry. Before you treat work as still in progress, look at the repository.
+
+## See what happened on one day
+
+Give the same day to `--since` and `--until`:
+
+```sh
+rutter sessions --project . --since 2026-11-10 --until 2026-11-10
+```
+
+The rows then describe that day only. The counts, the last activity and the last entry come from the entries of that day. A day is a day in your time zone. rutter does not accept a relative time such as `7d`. To get the date of seven days ago, use `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux.
+
+## Search tool output, thinking and other kinds
+
+By default, a search includes user text and assistant text. `--kinds` replaces that selection, and `--exclude` removes kinds from it:
+
+```sh
+rutter search --keyword 'connection refused' --kinds tool_result
+rutter search --keyword 'connection refused' --kinds user,assistant,tool_call
+rutter search --keyword 'connection refused' --kinds all --exclude thinking
+```
+
+To add a kind to the default, list the default kinds too, as in the second command.
+
+## Search sub-agent transcripts
+
+A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:
+
+```sh
+rutter search --keyword 'contrast ratio' --project . --nested
+rutter sessions --project . --nested --limit 8
+```
+
+A nested session has an id such as `aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f`. Give that id to `show` or to `--session`.
+
+## Search another harness's sessions
+
+Name the harness with `--harness`:
+
+```sh
+rutter --harness claude-code sessions --project . --limit 5
+rutter --harness claude-code search --keyword 'compaction threshold'
+rutter --harness pi search --keyword 'compaction threshold'
+```
+
+In Claude Code, rutter reads the store of Claude Code by default. To read the sessions of pi there, use `--harness pi`. One command reads one harness.
+
+## Search a directory of session files
+
+Some configurations keep the session files directly in one directory. The `--session-dir` option of pi writes them this way. To read such a directory, give it to `--session-dir`:
+
+```sh
+rutter --session-dir ~/agent-sessions search --keyword 'compaction threshold'
+rutter --session-dir ~/agent-sessions sessions --limit 5
+```
+
+`--session-dir` works with every command. You cannot use it with `--root` or with `--project`.
+
+## Search your own session
+
+The active session is the session that rutter runs in. By default, rutter leaves out the active session and the sessions nested under it. To include it, add `--include-active`:
+
+```sh
+rutter search --keyword 'compaction threshold' --include-active
+```
+
+The rutter commands that you run in a session, and their output, are part of that session. With `--include-active`, a search can match its own command.
+
+## Use the results in a script
+
+`--format json` and `--format toon` print one document instead of text. To process JSON, pipe it into a tool such as `jq`:
+
+```sh
+rutter --format json sessions --project . --limit 5 | jq -r '.sessions[].session_id'
+```
+
+TOON is a compact form of JSON for language models. [Output formats](commands.md#output-formats) lists the keys of each document.

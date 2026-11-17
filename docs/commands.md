@@ -1,0 +1,225 @@
+# Command reference
+
+```text
+rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
+```
+
+| Command    | Purpose                                                                      |
+| ---------- | ---------------------------------------------------------------------------- |
+| `search`   | Rank the blocks of text that contain every keyword term                      |
+| `show`     | Print the complete conversation around one entry of a session                |
+| `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
+
+`rutter --help` and `rutter <COMMAND> --help` print a one-line description of every command and option.
+
+## Global options
+
+Global options can come before or after the command.
+
+| Option                        | Effect                                                                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--format <FORMAT>`           | `text` (the default), `json` or `toon`. See [Output formats](#output-formats)                                                   |
+| `--harness <HARNESS>`         | The program that wrote the sessions: `pi` or `claude-code`. Default: the harness of the caller, from `AI_AGENT`, otherwise `pi` |
+| `--root <ROOT>`               | A root with one folder of sessions for each working directory. Default: the store of the harness                                |
+| `--session-dir <SESSION_DIR>` | A directory that holds session files directly. You cannot use it with `--root` or `--project`                                   |
+
+[Session stores](harnesses.md) describes the harnesses, their default stores and the two types of source. The store of a harness is the directory where it keeps its session files.
+
+## search
+
+```text
+rutter search --keyword <WORDS> [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
+```
+
+| Option              | Effect                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `--keyword <WORDS>` | Required. Whitespace-separated terms that must all occur in one block                |
+| `--kinds <KINDS>`   | The kinds to search, in place of the default `user,assistant`. `all` selects all six |
+| `--exclude <KINDS>` | Kinds to remove from the selection                                                   |
+| `--limit <N>`       | The maximum number of hits to print. Default 20. Must be positive                    |
+
+`search` also takes the [scope options](#scope-options).
+
+`--kinds` and `--exclude` take comma-separated lists. You can give each of the two options more than one time.
+
+### Matching and ranking
+
+A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. Thus a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches or regular expression searches.
+
+BM25, a standard ranking method for text search, ranks the hits. It weighs how often the terms occur against the length of the block.
+
+### Content kinds
+
+A kind is a type of text in a session. There are six kinds:
+
+| Kind             | Text searched                                      | Default |
+| ---------------- | -------------------------------------------------- | ------- |
+| `user`           | User message text                                  | Yes     |
+| `assistant`      | Visible assistant text                             | Yes     |
+| `thinking`       | Readable assistant thinking                        | No      |
+| `tool_call`      | Tool names and arguments                           | No      |
+| `tool_result`    | Tool result text                                   | No      |
+| `custom_message` | Messages that extensions put into the conversation | No      |
+
+rutter does not search stored extension state, system prompts, compaction summaries, branch summaries, images or encrypted thinking.
+
+### Text output
+
+Each hit gives its rank, timestamp, kind, session id, entry id and score, and a snippet on the next line. After the hits come three lines:
+
+```text
+3 matches in user, assistant.
+Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
+Scope: 2 sessions; harness pi.
+```
+
+- The first line counts the matches. If `--limit` makes the list shorter, the line starts with `Showing <N> of`.
+- `Not searched` counts the matching blocks in the kinds that are not in the selection. If the search includes all six kinds, rutter does not print this line.
+- `Scope` tells you what rutter read. See [The Scope line](#the-scope-line).
+
+## show
+
+```text
+rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>]
+```
+
+| Option                | Effect                                                      |
+| --------------------- | ----------------------------------------------------------- |
+| `<SESSION_ID>`        | The complete session id, from a search hit or a session row |
+| `--around <ENTRY_ID>` | Required. The entry to center the window on                 |
+| `--before <N>`        | Conversation entries to print before the anchor. Default 5  |
+| `--after <N>`         | Conversation entries to print after the anchor. Default 5   |
+
+The window is the part of the session that `show` prints. The anchor is the entry that you give to `--around`. The two counts accept zero. `show` takes a top-level or a nested session id.
+
+The window follows the links from each entry to its parent. It skips metadata entries, and it does not count them in `--before` and `--after`. `show` prints the full text of the six content kinds, without truncation. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
+
+A fork is an entry that has more than one child entry. At a fork, `show` stops. It does not choose a branch, but prints the continuations:
+
+```text
+Stopped at fork <ENTRY_ID>. Continuations: <ID>, <ID>.
+```
+
+To follow one branch, run `show` again with `--around` set to a continuation id.
+
+## sessions
+
+```text
+rutter sessions [--limit <N>] [SCOPE OPTIONS]
+```
+
+| Option        | Effect                                |
+| ------------- | ------------------------------------- |
+| `--limit <N>` | The most sessions to list. Default 20 |
+
+`sessions` also takes the [scope options](#scope-options). It lists the sessions that have an entry in scope, newest first:
+
+```text
+1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-8000-000000000001  last entry a15
+    started 2026-01-01T09:00:00.000Z  cwd /Users/me/proj/a  user 5  assistant 3
+    Amber garden plans grow.
+
+1 session with entries.
+Scope: 1 session; harness pi; project /Users/me/proj-a.
+```
+
+| Line   | Content                                                                               |
+| ------ | ------------------------------------------------------------------------------------- |
+| First  | The time of the last activity, the session id, and the id of the last entry           |
+| Second | The start time, the working directory, and the numbers of user and assistant messages |
+| Last   | The start of the first user message, or `[No user message.]`                          |
+
+A session with a name has a `name:` line before the last line. To open the end of the session, give the session id and the last entry id to `show`.
+
+With `--since` or `--until`, the last activity, the last entry, the counts and the first user message describe only the entries in that time. Thus `--until` shows where a session stood at that time.
+
+## Scope options
+
+`search` and `sessions` take these options:
+
+| Option             | Effect                                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `--project <PATH>` | Only the sessions that started in exactly this directory, not in its subdirectories. You cannot use it with `--session` |
+| `--session <ID>`   | Only the session with this complete id                                                                                  |
+| `--since <TIME>`   | Only entries at or after this time                                                                                      |
+| `--until <TIME>`   | Only entries before this time                                                                                           |
+| `--include-active` | Also read the active session, the session that rutter runs in. By default, rutter leaves it out                         |
+| `--nested`         | Also read the session files nested under each selected session, such as sub-agent transcripts                           |
+
+`--project` builds the folder name from the path as the harness does. It expands `~` alone or a leading `~/` to the home directory. It does not resolve symbolic links, and it does not make sure that the path exists on the disk. [Session stores](harnesses.md) describes the active session and nested sessions.
+
+`<TIME>` is a day, `YYYY-MM-DD`, or an RFC 3339 timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day, and `--until` stops at its end. Thus the same day in the two options selects exactly that day. Output times are UTC.
+
+## The Scope line
+
+`search` and `sessions` end with a `Scope` line. Its clauses are in this order. If a clause does not apply, rutter does not print it:
+
+```text
+Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
+```
+
+| Clause                     | Meaning                                                             |
+| -------------------------- | ------------------------------------------------------------------- |
+| `<N> sessions`             | The number of session files that rutter read, nested files included |
+| `harness <HARNESS>`        | The harness that rutter read                                        |
+| `project <PATH>`           | The `--project` path                                                |
+| `session <ID>`             | The `--session` id                                                  |
+| `since <TIME>`             | The lower time bound, in UTC                                        |
+| `until <TIME>`             | The upper time bound, in UTC                                        |
+| `nested sessions included` | You gave `--nested`                                                 |
+| `active session excluded`  | The active session was one of the files, and rutter left it out     |
+
+## Output formats
+
+`--format json` and `--format toon` print the result of a command as one document instead of text. TOON is a compact form of JSON for language models. Errors stay plain text on standard error.
+
+A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`, which is `1`. The number changes if a release renames or removes a key, or changes the meaning of a value. A new key does not change the number.
+
+| Command    | Keys                                                                                                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                           |
+| `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope` |
+| `show`     | `schema_version`, `session_id`, `anchor_id`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                                  |
+
+`total` counts the hits or sessions before `--limit`. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
+
+```text
+$ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
+schema_version: 1
+hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:
+  aaaaaaaa-0000-4000-8000-000000000001,a13,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+  bbbbbbbb-0000-4000-8000-000000000002,b3,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+total: 3
+searched[2]: user,assistant
+not_searched[4]{kind,count}:
+  thinking,1
+  tool_call,1
+  tool_result,1
+  custom_message,1
+scope:
+  sessions: 2
+  harness: pi
+  project: null
+  session: null
+  since: null
+  until: null
+  nested: false
+  active_excluded: false
+```
+
+For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-printed JSON, and somewhat smaller than the text. A `show` window is mostly long text, and plain text is its smallest form.
+
+## Exit status
+
+| Status | Meaning                                                                             |
+| ------ | ----------------------------------------------------------------------------------- |
+| 0      | Success, also when nothing matched                                                  |
+| 1      | rutter did not complete the command, for example because it did not find a session  |
+| 2      | The command line is not valid, for example because it has two options that conflict |
+
+## Limits
+
+- Search takes keywords only: no regular expressions and no phrase search.
+- Times must be absolute. There is no relative form such as `7d`.
+- One command reads one harness.
+- If someone changed the parent links in a session file by hand, rutter does not repair them.

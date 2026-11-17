@@ -1,261 +1,206 @@
 # rutter
 
-`rutter` is a DuckDB-backed CLI for searching the session history of coding agents. It reads the JSONL session files of Pi and Sandpiper, and those of Claude Code. It aims to replace the old session-memory skill.
+rutter is a command-line tool that searches the session files of coding agents. A session file is the record of one agent session in JSONL. It contains each message, tool call and tool result of the session. rutter reads the session files that [pi](https://github.com/earendil-works/pi) and Claude Code write. Use rutter to find previous discussions, decisions and tool output.
 
-rutter reads the session files on every query. It never modifies them and keeps no cache. DuckDB extracts text in memory. Rust matches and ranks the results.
+rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. DuckDB gets the text from the files in memory. rutter then ranks the matches with BM25, a standard ranking method for text search.
 
-rutter finds evidence in raw transcripts. A memory store keeps selected typed facts. rutter does not write to the memory store.
+rutter has three commands:
 
-## Build and search
+| Command    | What it does                                                          |
+| ---------- | --------------------------------------------------------------------- |
+| `search`   | Finds the blocks of text that contain each keyword, best match first  |
+| `show`     | Shows all the messages around one entry of a session                  |
+| `sessions` | Shows the sessions, newest first, with the last entry of each session |
 
-The build needs Rust. Running rutter also needs the `duckdb` command, version 2.0 or later, on `PATH`.
+The repository is also a pi package and a Claude Code plugin. Each one gives an agent the `rutter` command and a [skill](skills/rutter/SKILL.md). The skill tells the agent how to use rutter for prompts such as "what did we decide about X?" and "where did we leave off?".
+
+## What rutter does
+
+Coding agents do not keep the content of a session after the session ends. The session files keep it: each prompt, decision, correction, command and tool result. rutter lets you and your agents search this record without an import step.
+
+You can use rutter to:
+
+- Find a previous discussion with a keyword search, then read all the messages around the best hit.
+- Continue previous work. Show the latest sessions of a project, then read the end of one session.
+- Find the output of a tool. Search the tool calls and the tool results, and not only the messages.
+- Search the session files of sub-agents. A sub-agent writes its session file below the session that started it.
+- Give data to scripts and agents. Each command can print JSON, or TOON, a compact format for language models.
+
+## Features
+
+- Keyword search with BM25 ranking in six kinds of text: user, assistant, thinking, tool calls, tool results and extension messages.
+- Unicode normalization, so that `Harbor`, `ＨＡＲＢＯＲ` and `harbor` are the same keyword.
+- A count of the matches in the kinds of text that a search does not include. Thus an empty result does not hide a discussion in tool output.
+- Scope by project, by session and by time. `--since` and `--until` accept a local day or a timestamp.
+- No search of the active session. rutter does not search the session that operates it, so that an agent does not find its own prompt.
+- The session files of pi and of Claude Code, with the same commands and the same output.
+- The session files of sub-agents, with `--nested`.
+- Plain text to read, and JSON and TOON documents with a version number for scripts and agents.
+- No cache, no database and no background process. The session files are the only record, and rutter does not write to them.
+
+## Requirements
+
+rutter operates on macOS and on Linux. It does not operate on Windows, because the package scripts use `sh`.
+
+To build rutter, you must have a Rust toolchain, for example from [rustup](https://rustup.rs). rutter builds from source.
+
+To use rutter, you must have the `duckdb` command, version 2.0 or a subsequent version, on `PATH`. On macOS, `brew install duckdb` installs it.
+
+## Install
+
+To give rutter to your agents, install the package for your harness. A harness is the program that writes the session files.
+
+| Harness     | Install                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| pi          | `pi install git:github.com/dljsjr/rutter`                                                 |
+| Claude Code | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter` |
+
+Each harness builds its own copy of rutter. pi builds rutter during the installation. Claude Code builds rutter in the background, when the first session after the installation starts. Until rutter is built, the `rutter` command shows a message that it is not built.
+
+To use rutter in your own shell, build it from a clone and install it in `~/.cargo/bin`:
 
 ```sh
-cargo build --release
-./target/release/rutter search --keyword 'compaction threshold' --limit 5
-```
-
-To put `rutter` on `PATH` in your own shell, install it into `~/.cargo/bin`. Run the same command again after each change, because the installed copy does not follow the repository:
-
-```sh
+git clone https://github.com/dljsjr/rutter
+cd rutter
 cargo install --path . --locked
 ```
 
-## Install for agents
+[Install rutter](docs/install.md) tells you how to update rutter, how to remove it, and what to do if rutter does not build.
 
-The repository is also a pi package and a Claude Code plugin. Either one gives agents the `rutter` command and the [companion skill](skills/rutter/SKILL.md), which teaches them the commands for common questions about past sessions. Both need a Rust toolchain and the `duckdb` command, version 2.0 or later, on the machine.
+## Quick start
 
-Install from GitHub:
-
-| Harness         | Install                                                                                       | Update                               |
-| --------------- | --------------------------------------------------------------------------------------------- | ------------------------------------ |
-| pi or Sandpiper | `pi install git:github.com/dljsjr/rutter` or `sandpiper install git:github.com/dljsjr/rutter` | `pi update` or `sandpiper update`    |
-| Claude Code     | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter`     | `claude plugin update rutter@rutter` |
-
-Each harness works from its own clone and builds it with `scripts/setup.sh`: pi when it installs or updates the package, and Claude Code at the start of the first session after an install or update, in the background. A Claude Code session reports a failed build to the agent. Until the build finishes, `rutter` says that it is not built yet.
-
-Both harnesses put the package's `bin/` after the directories already on `PATH`. A `rutter` that you installed yourself, for example with `cargo install`, therefore comes first. Keep it current, or remove it, so that it matches the skill.
-
-## Develop the package
-
-To try a checkout in one session without installing it, run one of these from the repository root:
+The repository contains invented session files in `fixtures/`. You can use them to try rutter without your own session files. From the root of a clone, build rutter and search the fixtures for the keyword "harbor":
 
 ```sh
-sandpiper -e .
-claude --plugin-dir .
-```
-
-Both load the checkout in place and copy nothing. At the start of each session, `scripts/setup.sh` rebuilds `target/release/rutter` when a source file is newer than it, and does nothing otherwise. A pi package installed from a local path behaves the same way, at every session start of every agent, so agents then run whatever the checkout holds.
-
-Do not install the checkout through a Claude Code marketplace added from a local path. Claude Code then copies the whole checkout, `target/` and `.jj` included, into its plugin cache.
-
-The default session root is Pi's, `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
-
-```sh
+cargo build --release
 ./target/release/rutter --root fixtures/sessions search --keyword harbor
 ```
 
-This prints three hits, followed by:
+rutter shows three hits. Each hit gives a time, a kind, a session id, an entry id, a score and a snippet. A kind is the type of text, for example user text or tool results. The output ends with the third hit and a summary:
 
 ```text
+3. 2026-01-02T09:00:05.000Z  assistant  session bbbbbbbb-0000-4000-8000-000000000002  entry b5  score 0.33
+    …sand. The village wakes slowly as boats leave the sheltered harbor. At the lighthouse a brass bell hangs beside the door, and a narrow stair winds upward throug…
+
 3 matches in user, assistant.
 Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
 Scope: 2 sessions; harness pi.
 ```
 
-## Search an isolated session store
+The summary tells you what rutter searched. It searched user and assistant text, and it read two session files. The `Not searched` line counts the matches in the kinds of text that the search did not include, for example tool results.
 
-A root has one folder for each working directory. Some agents keep their session files directly in one directory instead, as Pi's own `--session-dir` option writes them. Name such a directory with `--session-dir`:
-
-```sh
-rutter --session-dir ~/agent-sessions search --keyword 'compaction threshold'
-rutter --session-dir ~/agent-sessions show <SESSION_ID> --around <ENTRY_ID>
-```
-
-`--session-dir` works with every command. It cannot be used with `--root` or with `--project`.
-
-## Read another harness's sessions
-
-A harness is a program that writes session files. `--harness` says which one wrote the store. Every command and option then works the same way.
-
-| `--harness`   | Default root                      | Active session variable            |
-| ------------- | --------------------------------- | ---------------------------------- |
-| `pi`          | `$HOME/.sandpiper/agent/sessions` | `PI_SESSION_ID`, `PI_SESSION_FILE` |
-| `claude-code` | `$HOME/.claude/projects`          | `CLAUDE_CODE_SESSION_ID`           |
-
-Without `--harness`, rutter reads the harness that called it. A harness puts its name in the variable `AI_AGENT` for the commands it runs. `pi` and `sandpiper` give `pi`. A value that starts with `claude-code` gives `claude-code`. In a normal terminal, where `AI_AGENT` is not set, the harness is `pi`. The `Scope` line always names the harness that was read.
-
-```sh
-rutter --harness claude-code sessions --project . --limit 5
-rutter --harness claude-code search --keyword 'compaction threshold'
-rutter --harness claude-code show <SESSION_ID> --around <ENTRY_ID>
-```
-
-One command reads one harness. Things to know about Claude Code sessions:
-
-- Tool results are `tool_result`, although Claude Code stores them in user entries. Text that Claude Code itself put into the conversation is `custom_message`. A message that you sent while the assistant was working is `user`.
-- Claude Code writes one line for each part of a reply. rutter joins the lines of one reply into one entry, and the results of its tool calls into the next entry. An entry id is the `uuid` of the entry's first line.
-- `show` stops at an entry with two entries after it. That is a rewind or an edited prompt, a failed request beside its retry, or text that Claude Code put in beside another message.
-- A program that runs `claude -p`, such as a pi extension that uses Claude Code as its model, also writes sessions here. They repeat what the other program's own sessions hold. Inside a Sandpiper session, rutter leaves out the copies of that session together with the active session. It finds them through `PI_SESSION_FILE`.
-
-## Search scope
-
-Search defaults to visible user and assistant text. Each whitespace-separated keyword term must occur in a block. Matching ignores case and applies Unicode normalization. Results use BM25, a ranking method based on term frequency and block length.
-
-`--kinds` sets the whole selection, in place of the default. `--exclude` removes kinds from that selection. To add a kind to the default, list the default too, as in `--kinds user,assistant,tool_call`. Both accept comma-separated lists and repeated flags.
-
-| Kind             | Text searched               |
-| ---------------- | --------------------------- |
-| `user`           | User message text           |
-| `assistant`      | Visible assistant text      |
-| `thinking`       | Readable assistant thinking |
-| `tool_call`      | Tool names and arguments    |
-| `tool_result`    | Tool result text            |
-| `custom_message` | Extension message content   |
-
-```sh
-./target/release/rutter --root fixtures/sessions search --keyword beacon --kinds tool_result
-./target/release/rutter --root fixtures/sessions search --keyword harbor --kinds all --exclude thinking
-```
-
-`all` includes these six kinds. Each search counts matching blocks in conversation kinds outside its selection. It omits the `Not searched` line when all six kinds are searched.
-
-Hits include a session id, entry id, timestamp, kind, score and snippet. `--limit` defaults to 20 and must be positive.
-
-## Limit a search to a project, a session or a time
-
-```sh
-rutter search --keyword 'compaction threshold' --project .
-rutter search --keyword 'compaction threshold' --project . --since 2026-11-10
-rutter search --keyword 'compaction threshold' --session <SESSION_ID>
-```
-
-| Option             | Effect                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| `--project <PATH>` | Search the sessions that were started in that directory. It cannot be used with `--session`     |
-| `--session <ID>`   | Search one session, by its complete id                                                          |
-| `--since <TIME>`   | Search entries at or after that time                                                            |
-| `--until <TIME>`   | Search entries before that time                                                                 |
-| `--include-active` | Also search the session that the caller is running in                                           |
-| `--nested`         | Also search the session files nested under each selected session, such as sub-agent transcripts |
-
-`<TIME>` is a day, `YYYY-MM-DD`, or a timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day and `--until` runs to its end, so the same day in both options covers exactly that day.
-
-`--project` selects the folder that Pi made for exactly that directory. Sessions started in a subdirectory are in another folder and are not included. The path is not checked against the disk, and symbolic links are not resolved.
-
-Pi and Sandpiper set `PI_SESSION_ID` and `PI_SESSION_FILE` for every command an agent runs. rutter leaves that session out of a search, so that an agent does not find its own questions. When the caller is a sub-agent, a nested session, rutter also leaves out the parent session that started it, where its brief lives; the parent's other sub-agents stay searchable. `--include-active` and `--session` turn this off. In a normal terminal the variables are not set, and nothing is left out.
-
-Every search ends with a `Scope` line. It gives the number of session files read, the harness, the filters as rutter understood them, and whether the active session was left out:
-
-```text
-Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
-```
-
-## Search sub-agent transcripts
-
-Sub-agents write their transcripts below the session that started them. fling, a pi extension, writes `<SESSION>/subagents/<NAME>-<ID>.jsonl`, and Claude Code writes `<SESSION>/subagents/agent-<NAME>-<HASH>.jsonl`. `--nested` adds these nested sessions to `search` and `sessions`:
-
-```sh
-rutter search --keyword 'contrast ratio' --project . --nested
-rutter sessions --project . --nested --limit 8
-```
-
-rutter knows no extension's layout. A nested session is any `.jsonl` file below a session's directory, the directory named after the session file without `.jsonl`, whose first line starts a session of the harness. Its id is its parent's id, `/`, and its path below that directory, such as `aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f`. `show` and `--session` take that id. A nested session follows its parent: `--project` includes the nested sessions of the project's sessions, and the active session is left out with its nested sessions. The `Scope` line ends with `nested sessions included`.
-
-## List sessions
-
-`sessions` lists the sessions in scope, newest first. It takes the same scope options as `search`, and `--limit`, which defaults to 20.
-
-```sh
-rutter sessions --project . --limit 5
-rutter sessions --since 2026-11-10
-rutter --session-dir ~/agent-sessions sessions
-```
-
-```text
-1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-8000-000000000001  last entry a15
-    started 2026-01-01T09:00:00.000Z  cwd /Users/me/proj/a  user 5  assistant 3
-    Amber garden plans grow.
-
-1 session with entries.
-Scope: 1 session; harness pi; project /Users/me/proj-a.
-```
-
-The first line gives the time of the last activity, the session id and the id of the last entry. The second gives the start time, the working directory and the numbers of user and assistant messages. The last is the start of the first user message. A session with a name has a `name:` line before it.
-
-To read where a session ended, give its id and last entry to `show`:
-
-```sh
-rutter show aaaaaaaa-0000-4000-8000-000000000001 --around a15 --before 10 --after 0
-```
-
-With `--since` or `--until`, a session is listed when it has an entry in that time. The last activity, the last entry, the counts and the first user message then describe only the entries in that time. `--until` therefore shows where a session stood at that time.
-
-## Read context around a hit
-
-Use the complete session id and entry id from a search hit:
+To read the messages around the third hit, give its session id and its entry id to `show`:
 
 ```sh
 ./target/release/rutter --root fixtures/sessions show bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 1 --after 1
 ```
 
-This shows the full lighthouse paragraph, with the adjacent tool-call and user entries. The `>` marker identifies the requested entry.
+`show` prints the full paragraph about the lighthouse, with one entry before it and one entry after it. A `>` shows the entry that you selected.
 
-`show` defaults to five conversation entries before and after the anchor. Both counts accept zero. It prints the six conversation kinds in full, without truncating text or collapsing whitespace.
+## Use rutter on your own session files
 
-The window follows parent links and skips metadata without spending the count. At a fork, it stops and prints continuation ids rather than choosing a branch. Stored state, system text, summaries, images and encrypted thinking are not printed.
-
-## Structured output
-
-`--format json` and `--format toon` print the result of a command as one document instead of plain text. TOON is a compact form of JSON for language models. The default is `text`. `--format` can come before or after the command.
+If you do not give `--root`, rutter reads the session store of your harness. You can use these commands in a project directory:
 
 ```sh
-rutter --format toon search --keyword 'compaction threshold' --project .
-rutter --format json sessions --limit 5 | jq -r '.sessions[].session_id'
+rutter search --keyword 'compaction threshold' --project .
+rutter sessions --project . --limit 5
+rutter show <SESSION_ID> --around <ENTRY_ID>
 ```
 
+`--project .` selects only the sessions that started in the current directory. rutter does not search the session that operates it, so that an agent does not find its own prompt.
+
+### Where rutter looks for sessions
+
+`--harness` selects the harness that wrote the sessions: `pi` or `claude-code`. If you do not give `--harness`, rutter gets the harness from the variable `AI_AGENT`. In a terminal without an agent, rutter uses `pi`.
+
+For `--harness pi`, if you do not give `--root` or `--session-dir`, rutter uses the rules of pi. It tries `PI_CODING_AGENT_SESSION_DIR`, then `PI_CODING_AGENT_DIR`, then the store of the program that operates rutter. The default store is `~/.pi/agent/sessions`. [Default stores](docs/harnesses.md#default-stores) gives the full sequence. For `--harness claude-code`, the root is `~/.claude/projects`.
+
+## Examples
+
 ```sh
-./target/release/rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
+# Search the sessions of this project for two keywords that must both occur
+rutter search --keyword 'retry limit' --project .
+
+# Search the tool calls and the tool results too
+rutter search --keyword 'connection refused' --kinds all --project .
+
+# Search only one day
+rutter search --keyword deploy --since 2026-11-10 --until 2026-11-10
+
+# Include the session files of sub-agents
+rutter search --keyword 'contrast ratio' --project . --nested
+
+# Show the five latest sessions of this project, then read the end of one session
+rutter sessions --project . --limit 5
+rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0
+
+# Read the session files of Claude Code, not the session files of pi
+rutter --harness claude-code sessions --limit 5
+
+# Read a directory that contains the session files directly
+rutter --session-dir ~/agent-sessions search --keyword migration
+```
+
+A keyword search finds a block only if the block contains each keyword. A keyword can be a part of a word, in uppercase or lowercase. Use one to three rare keywords, because frequent words occur in almost all long messages. [Search past sessions](docs/search-history.md) gives more examples.
+
+## Output for scripts and agents
+
+To get one document and not plain text, add `--format json` or `--format toon` to a command. Each document starts with `schema_version`. It contains the session ids and the entry ids that a subsequent `show` command uses:
+
+```sh
+rutter --root fixtures/sessions --format toon sessions --limit 1
 ```
 
 ```text
 schema_version: 1
-hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:
-  aaaaaaaa-0000-4000-8000-000000000001,a13,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
-  bbbbbbbb-0000-4000-8000-000000000002,b3,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
-total: 3
-searched[2]: user,assistant
-not_searched[4]{kind,count}:
-  thinking,1
-  tool_call,1
-  tool_result,1
-  custom_message,1
-scope:
-  sessions: 2
-  harness: pi
-  project: null
-  session: null
-  since: null
-  until: null
-  nested: false
-  active_excluded: false
+sessions[1]{session_id,last_activity,last_entry_id,started,cwd,name,user_messages,assistant_messages,first_user_snippet}:
+  aaaaaaaa-0000-4000-8000-000000000001,"2026-01-02T09:01:05.000Z",a15,"2026-01-01T09:00:00.000Z",/Users/me/proj/a,null,5,3,Amber garden plans grow.
+total: 2
 ```
 
-A document holds the same facts as the text: the hits, the session rows or the context window, the totals, and, for `search` and `sessions`, a `scope` object with the facts of the `Scope` line. Every key is always present, and a missing value is `null`. Each document starts with `schema_version`. It changes when a key is renamed or removed, or when the meaning of a value changes. Errors stay plain text on standard error.
+In one measurement, TOON documents of hits and sessions were 26% to 34% smaller in tokens than JSON documents with indentation. [Command reference](docs/commands.md) gives each key.
 
-For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-printed JSON, and somewhat smaller than the text. A `show` window is mostly long text, and plain text is its smallest form. [Sprint 7](.sandpiper/docs/sprints/sprint-07.md) lists every key and the measurements.
+## Use rutter from an agent
 
-## Current limits
+The pi package and the Claude Code plugin put `rutter` on the `PATH` of the agent, and they add a skill. The skill tells the agent when to search previous sessions. It also tells the agent how to select keywords, how to make a search wider, and how to read the messages around a hit.
 
-Search supports keywords only. Output is plain text, JSON or TOON. Pi supplies required entry metadata and parent links without cycles. rutter does not repair manually corrupted session graphs. It reads `<SESSION_ROOT>/*/*.jsonl`, and the nested session files below them only with `--nested`. Times must be absolute: there is no form such as `7d`.
+Give your agent prompts such as:
 
-Regex search, opt-in kinds, custom-type and tool-name filters, and JSONL, table and CSV output remain unimplemented. The [product requirements](docs/prd.md) distinguish the available behavior from the remaining requirements.
+- "Do you remember what we decided about the cache?"
+- "Where did we leave off on this project?"
+- "What did we do yesterday?"
+
+The agent gives you the data from the sessions that it finds. It tells you when the data comes from a previous session.
+
+## How it works
+
+For each query, rutter makes a list of the session files in scope and gives the list to DuckDB. DuckDB reads the files in memory and gets the text of each entry. rutter then normalizes the text, finds the blocks that contain each keyword, and ranks them with BM25. rutter keeps no cache, so a search also finds the session that an agent writes at this time.
+
+In one measurement, a search of the sessions of one project took less than one second. A search of a full store of 576 sessions took approximately 2 seconds. [How rutter works](docs/design.md) tells the causes of this structure.
+
+## Limits
+
+At this time, rutter has these limits:
+
+- It does keyword searches only. It does not do regex searches or phrase searches.
+- One command reads the session files of one harness: pi or Claude Code.
+- `show` prints the full text, tool output included. Thus a large window can be long.
+- It does not read Codex sessions.
 
 ## Documentation
 
-- [Product requirements](docs/prd.md)
-- [Search design and measurements](.sandpiper/docs/research/search-design.md)
-- [Implementation status and verification](.sandpiper/docs/work-plan.md)
+| Page                                           | Use it to                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Install rutter](docs/install.md)              | Install, update or remove the package, and correct a build problem                  |
+| [Search past sessions](docs/search-history.md) | Find a previous discussion, find the end of a session, and search other stores      |
+| [Command reference](docs/commands.md)          | Find each command, option, kind of text and output format                           |
+| [Session stores](docs/harnesses.md)            | Find how rutter finds and reads the sessions of each harness                        |
+| [How rutter works](docs/design.md)             | Find how rutter reads the files directly, keeps no cache and filters for each query |
+| [Contributing](docs/contributing.md)           | Build rutter, and do the checks for a change                                        |
+
+## Contributing
+
+To build rutter, use `cargo build`. To examine a change, use `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run`. The tests use `duckdb` on `PATH`, and they do not read your session files. To try the pi package or the Claude Code plugin from a clone, use `pi -e .` or `claude --plugin-dir .` in the root of the repository. [Contributing](docs/contributing.md) gives more instructions.
 
 ## License
 

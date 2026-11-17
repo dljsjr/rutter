@@ -28,7 +28,7 @@ pub struct Cli {
         long,
         global = true,
         conflicts_with = "root",
-        help = "Directory that holds session files directly, such as an identity store"
+        help = "Directory that holds session files directly instead of in one folder for each working directory"
     )]
     pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
