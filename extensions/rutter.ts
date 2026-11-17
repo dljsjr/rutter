@@ -12,7 +12,7 @@ export default function (pi: ExtensionAPI) {
     "PATH";
   const entries = (process.env[key] ?? "").split(delimiter).filter(Boolean);
   if (!entries.includes(bin)) {
-    process.env[key] = [bin, ...entries].join(delimiter);
+    process.env[key] = [...entries, bin].join(delimiter);
   }
 
   pi.on("session_start", (_event, ctx) => {

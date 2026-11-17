@@ -25,12 +25,29 @@ cargo install --path . --locked
 
 The repository is also a pi package and a Claude Code plugin. Either one gives agents the `rutter` command and the [companion skill](skills/rutter/SKILL.md), which teaches them the commands for common questions about past sessions. Both need a Rust toolchain and the `duckdb` command, version 2.0 or later, on the machine.
 
-| Harness         | Install                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| pi or Sandpiper | `pi install <SOURCE>` or `sandpiper install <SOURCE>`, where the source is a local checkout or `git:` followed by the repository URL |
-| Claude Code     | `claude plugin marketplace add <SOURCE>`, then `claude plugin install rutter@rutter`                                                 |
+Install from the repository's git URL:
 
-Each builds its own copy of the source with `scripts/setup.sh`: pi when it installs or updates the package, and Claude Code at the start of each session. The script does nothing when the binary is newer than every source file, so the check is quick. A Claude Code session reports a failed build to the agent. Until the build finishes, `rutter` says that it is not built yet. A pi package installed from a local checkout runs no install step, so its extension also runs the script at the start of each session.
+| Harness         | Install                                                                                  | Update                               |
+| --------------- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
+| pi or Sandpiper | `pi install git:<REPOSITORY>` or `sandpiper install git:<REPOSITORY>`                    | `pi update` or `sandpiper update`    |
+| Claude Code     | `claude plugin marketplace add <REPOSITORY>`, then `claude plugin install rutter@rutter` | `claude plugin update rutter@rutter` |
+
+Each harness works from its own clone and builds it with `scripts/setup.sh`: pi when it installs or updates the package, and Claude Code at the start of the first session after an install or update, in the background. A Claude Code session reports a failed build to the agent. Until the build finishes, `rutter` says that it is not built yet.
+
+Both harnesses put the package's `bin/` after the directories already on `PATH`. A `rutter` that you installed yourself, for example with `cargo install`, therefore comes first. Keep it current, or remove it, so that it matches the skill.
+
+## Develop the package
+
+To try the checkout in one session without installing it:
+
+```sh
+sandpiper -e .
+claude --plugin-dir .
+```
+
+Both load the checkout in place and copy nothing. At the start of each session, `scripts/setup.sh` rebuilds `target/release/rutter` when a source file is newer than it, and does nothing otherwise. A pi package installed from a local path behaves the same way, at every session start of every agent, so agents then run whatever the checkout holds.
+
+Do not install the checkout through a Claude Code marketplace added from a local path. Claude Code then copies the whole checkout, `target/` and `.jj` included, into its plugin cache.
 
 The default session root is Pi's, `$HOME/.sandpiper/agent/sessions`. `--root` names another root. To search the included fixtures instead:
 

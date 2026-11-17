@@ -71,7 +71,7 @@ Tests run inside a real agent session. A test that runs the binary removes or se
 
 ## Packaging
 
-The repository root is also a pi package (`package.json`, `extensions/rutter.ts`) and a Claude Code plugin and marketplace (`.claude-plugin/`, `hooks/hooks.json`). Both build this checkout with `scripts/setup.sh` and run it through `bin/rutter`. Both scripts are POSIX `sh`. The skill is `skills/rutter/SKILL.md`. [Sprint 8](.sandpiper/docs/sprints/sprint-08.md#package) records the design.
+The repository root is also a pi package (`package.json`, `extensions/rutter.ts`) and a Claude Code plugin and marketplace (`.claude-plugin/`, `hooks/hooks.json`). Both build this checkout with `scripts/setup.sh` and run it through `bin/rutter`. Both scripts are POSIX `sh`. The skill is `skills/rutter/SKILL.md`. [Sprint 8](.sandpiper/docs/sprints/sprint-08.md#package) records the design, and [sprint 9](.sandpiper/docs/sprints/sprint-09.md#install-and-develop) separates installing from a git remote from developing the checkout. To try the checkout in a session, run `sandpiper -e .` or `claude --plugin-dir .`.
 
 Check a change to these files with:
 
