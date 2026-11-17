@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-76.md
++++ b/RUTTER-76.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Bring the public docs pages to STE Strict"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-17T22:44:52.626Z
+-updated_at: 2026-11-17T22:44:52.626Z
++updated_at: 2026-11-17T22:44:52.894Z
+ ---
+ 
+ # Bring the public docs pages to STE Strict
+ 
+ docs/install.md, search-history.md, commands.md, harnesses.md, design.md, contributing.md: ASD-STE100 Simplified Technical English with strict vocabulary, as the README. Fold into the documentation commit of main.
++
++---
++
++# Activity Log
++
++## 2026-11-17T22:44:52.898Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT
