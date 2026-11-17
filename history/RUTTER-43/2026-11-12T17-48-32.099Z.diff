@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-43.md
++++ b/RUTTER-43.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Turn Claude Code session files into the three tables"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T17:37:46.019Z
+-updated_at: 2026-11-12T17:37:46.019Z
++updated_at: 2026-11-12T17:48:32.098Z
+ ---
+ 
+ # Turn Claude Code session files into the three tables
+ 
+ Specification: .sandpiper/docs/sprints/sprint-06.md. After RUTTER-41, parallel with RUTTER-42. Own src/harness/claude_code.rs, fixtures/claude-code/ with its README, tests/claude_code_tables.rs. Implement the mapping table and its rules; test the tables directly with rutter::duckdb::query.
++
++---
++
++# Activity Log
++
++## 2026-11-12T17:48:32.099Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

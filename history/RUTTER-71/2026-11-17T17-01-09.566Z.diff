@@ -1,0 +1,31 @@
+===================================================================
+--- a/RUTTER-71.md
++++ b/RUTTER-71.md
+@@ -5,19 +5,25 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-17T16:57:34.770Z
+-updated_at: 2026-11-17T16:57:34.818Z
++updated_at: 2026-11-17T17:01:09.564Z
+ ---
+ 
+ # Prepare the repository for GitHub
+ 
+-User request 2026-11-17: make the project ready for GitHub, stopping short of creating the repository and pushing. License, manifests and Cargo metadata, README install commands with the real URL, .gitignore, a scan of tracked files and history for secrets and private data, a main bookmark, and the exact commands to create and push.
++User request 2026-11-17: make the project ready for GitHub, stopping short of creating the repository and pushing.
+ 
++Done 2026-11-17: MIT LICENSE (same text as agent-journal and fling-agents); license and repository https://github.com/dljsjr/rutter in Cargo.toml, package.json and .claude-plugin/plugin.json; README installs from github.com/dljsjr/rutter, develops from the repository root, has a License section; .DS_Store ignored. Scan of 429 tracked files: no secrets, no census data or raw transcripts. A fresh clone built through bun install (postinstall) in 25 s and bin/rutter worked. Bookmark main created; no remote added, nothing pushed.
++
+ ---
+ 
+ # Activity Log
+ 
+ ## 2026-11-17T16:57:34.819Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-17T17:01:09.566Z
++
++- **description**: 1 line → updated (3 lines)

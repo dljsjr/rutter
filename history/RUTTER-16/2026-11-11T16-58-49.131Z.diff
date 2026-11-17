@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-16.md
++++ b/RUTTER-16.md
+@@ -5,13 +5,14 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T16:58:16.443Z
+-updated_at: 2026-11-11T16:58:49.063Z
++updated_at: 2026-11-11T16:58:49.130Z
+ ---
+ 
+ # Correct documentation for the no-cache design and implemented CLI
+ 
++Correct README.md, docs/prd.md and .sandpiper/docs/work-plan.md to match the settled no-cache design and the implemented search CLI. Update their routing and cross-references in AGENTS.md and search-design.md. Verify documented commands against fixtures, resolve Markdown links, and run the Rust checks. No product behavior or sprint 3 scope changes.
+ 
+ ---
+ 
+ # Activity Log
+@@ -19,4 +20,8 @@
+ ## 2026-11-11T16:58:49.064Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-11T16:58:49.131Z
++
++- **description**: added (1 line)

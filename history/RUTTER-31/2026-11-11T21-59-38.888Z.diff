@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-31.md
++++ b/RUTTER-31.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Parse --since and --until into UTC bounds and filter extracted entries by time"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T20:58:51.963Z
+-updated_at: 2026-11-11T21:11:16.918Z
++updated_at: 2026-11-11T21:59:38.888Z
+ ---
+ 
+ # Parse --since and --until into UTC bounds and filter extracted entries by time
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-11T21:11:16.918Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T21:59:38.888Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

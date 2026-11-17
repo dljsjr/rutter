@@ -1,0 +1,39 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-09T18:08:12.466Z
++updated_at: 2026-11-09T18:18:02.314Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -19,12 +19,13 @@
+ ## Requirements
+ 
+ - Embed the JSON Schema from RUTTER-3 in the system prompt with explicit "output only JSON matching this schema" instructions.
+ - Use one shared prompt for all three classifiers so differences come from the model, not the instructions.
+-- Briefs are self-contained: sub-agents do not see the parent conversation. Include absolute paths to the census output, the raw sample, and the Pi format spec.
++- Each batch runs on a fresh sub-agent. The brief is per batch and self-contained: sub-agents do not see the parent conversation. Include absolute paths to the batch file, the census output, and the Pi format spec.
+ - Explain what rutter is for (session-history recall for agents) so value judgments have a basis.
+ - Do not state our hypotheses about which shapes, roles, or tools are noise (RUTTER-1). The structural spec is fine; value judgments are the classifiers' job.
+-- Fit within the smallest classifier context window (GPT-6 Luna, 272k).
++- Fit prompt, batch, and output within the smallest classifier context window (GPT-6 Luna, 272k).
++- The exploratory run needs its own brief: same schema and stance, but the classifier chooses what to read. Write it after the curated run.
+ 
+ ## Classifier configuration
+ 
+ | Model | Model id | Thinking |
+@@ -43,4 +44,8 @@
+ 
+ ## 2026-11-09T18:08:12.468Z
+ 
+ - **description**: 21 lines → updated (22 lines)
++
++## 2026-11-09T18:18:02.315Z
++
++- **description**: 22 lines → updated (23 lines)

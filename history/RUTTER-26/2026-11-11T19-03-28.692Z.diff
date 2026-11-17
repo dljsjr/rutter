@@ -1,0 +1,23 @@
+===================================================================
+--- a/RUTTER-26.md
++++ b/RUTTER-26.md
+@@ -5,9 +5,18 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: AGENT
+ created_at: 2026-11-11T19:02:13.814Z
+-updated_at: 2026-11-11T19:02:13.814Z
++updated_at: 2026-11-11T19:03:28.691Z
+ ---
+ 
+ # Carry checked search terms and remove redundant search guards
+ 
++Specification: sprint-03.md Cleanup contract. Own src/rank.rs, src/search.rs, src/cli.rs, src/main.rs, tests/rank.rs, tests/search.rs and tests/cli.rs. Introduce private nonempty rank::Terms via rank::terms returning Result, parse once at CLI boundary, pass checked terms through search/rank/count. Remove redundant empty checks, zero-length scoring fallback, impossible hit-index filtering and excluded-kind fallback. Preserve rankings, matching, counts, CLI errors and valid output. Keep code small; no new dependencies, silent drop paths or defensive replacements. Do not edit output.rs or .sandpiper. Baseline-green refactor; test changed boundary behavior first.
++
++---
++
++# Activity Log
++
++## 2026-11-11T19:03:28.692Z
++
++- **description**: added (1 line)

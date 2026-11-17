@@ -1,0 +1,48 @@
+===================================================================
+--- a/RUTTER-3.md
++++ b/RUTTER-3.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.690Z
+-updated_at: 2026-11-10T01:26:36.292Z
++updated_at: 2026-11-10T01:58:10.685Z
+ depends_on:
+   - RUTTER-2
+ ---
+ 
+@@ -24,13 +24,22 @@
+ - Leave room for findings that do not fit any category, and for comments that challenge the PRD.
+ - Outputs from every batch, classifier, and run must be joinable for comparison.
+ - Validatable with a standard JSON Schema validator after each batch.
+ 
++## Schema version 1 (2026-11-09)
++
++- File: `schemas/classification.v1.schema.json`. Validator: `scripts/validate_classification.py SCHEMA BATCH_FILE OUTPUT` (tests: `sh tests/validate_classification_test.sh`).
++- Grain: one judgment per batch line, plus rules the classifier proposes and free observations.
++- Categories: none. Each judgment carries one retrieval value from 0 to 3 (never worth retrieving; helps a reader make sense of neighbours; worth finding for some questions; exactly what someone recovering context would look for), a confidence, and the classifier's own words for what the entry is (`what`) and why it has that value (`why`). `value_paths` names the fields that hold the value. `partial` marks an entry the classifier could not read whole.
++- Coordinates: the line number in the batch file and the entry's own `id`. The validator checks that every line is judged exactly once and that each `id` matches the entry. `manifest.tsv` maps a batch line to its source file and line.
++- Rule selectors use `type`, `role`, `custom_type`, `tool_name` and a free-text `condition`, so rules from different classifiers can be grouped.
++- The envelope repeats `run`, `batch` and `classifier` from the task brief.
++- Pilot: the two outputs that completed (Haiku, Luna) both validated. Validity did not catch templated judgments or judgments made from clipped lines; see RUTTER-4.
++
+ ## Open questions
+ 
+-- Classification grain. Value may vary within one structural shape: two tool results can differ completely in usefulness. Likely shape: per-entry judgments, plus classifier-proposed rules that generalize them (a shape plus discriminating fields such as tool name).
+ - Rules from separate batches arrive independently and will overlap or conflict; reconciliation needs to merge them.
+-- Categories. Choose them after the census, not from the stale PRD buckets, and without encoding our own noise hypotheses (RUTTER-1).
++- The exploratory run has no batch files. It needs a per-judgment source file field, which version 1 lacks.
+ 
+ ---
+ 
+ # Activity Log
+@@ -46,4 +55,8 @@
+ ## 2026-11-10T01:26:36.299Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-10T01:58:10.687Z
++
++- **description**: 17 lines → updated (26 lines)

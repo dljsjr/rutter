@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-54.md
++++ b/RUTTER-54.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Field test the rutter skill with sub-agents"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T22:23:28.063Z
+-updated_at: 2026-11-12T22:23:28.063Z
++updated_at: 2026-11-12T22:28:39.709Z
+ ---
+ 
+ # Field test the rutter skill with sub-agents
+ 
+ Field test: one or two fresh sub-agents with only a brief (skill path, prompt, scratch folder, notes on the skill). User approves runs first. Prompts and expected outcomes in .sandpiper/docs/sprints/sprint-08.md.
++
++---
++
++# Activity Log
++
++## 2026-11-12T22:28:39.711Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-36.md
++++ b/RUTTER-36.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Add the sessions command line and share the scope options"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T22:12:25.543Z
+-updated_at: 2026-11-11T22:12:25.543Z
++updated_at: 2026-11-11T22:12:26.128Z
+ ---
+ 
+ # Add the sessions command line and share the scope options
+ 
+ Specification: .sandpiper/docs/sprints/sprint-05.md. First, alone. Own src/cli.rs, src/main.rs, src/output.rs (selection_scope_line), its call in src/search.rs, src/lib.rs, src/summary.rs (SessionSummary type only), empty src/sessions_output.rs and src/sessions.rs, tests/cli.rs, tests/output.rs. Move the five scope options into cli::ScopeArgs with flatten, make one main.rs function from ScopeArgs to Scope and TimeRange, add Command::Sessions with a not-implemented error. search behavior stays the same.
++
++---
++
++# Activity Log
++
++## 2026-11-11T22:12:26.129Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

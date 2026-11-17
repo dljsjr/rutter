@@ -1,0 +1,60 @@
+===================================================================
+--- a/RUTTER-1.md
++++ b/RUTTER-1.md
+@@ -5,22 +5,26 @@
+ priority: HIGH
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:35.373Z
+-updated_at: 2026-11-09T17:48:35.373Z
++updated_at: 2026-11-09T18:08:12.286Z
+ ---
+ 
+ # Census and classify session JSONL shapes
+ 
+-Survey the real Sandpiper session corpus and classify every entry shape found, before any more design or implementation work.
++Survey the real Sandpiper session corpus and have independent classifiers judge, from raw data, what looks like useful retrievable content and what looks like noise. Do this before any more design or implementation work.
+ 
+ ## Why this comes first
+ 
+ The PRD and work plan were bootstrapped on 2026-05-31. Since then the session format, the extensions writing to it, and our understanding of what agents find valuable have all moved. The census and classification results feed a deliberate revisit of `docs/prd.md` and `.sandpiper/docs/work-plan.md`. Treat both docs as stale hypotheses until that revisit happens.
+ 
++## Decisions
++
++- **No relevance pre-filtering (2026-11-09).** Classifiers look at raw data. We do not decide in advance which shapes, roles, or tools are noise. Any grouping or sampling done before classification must be mechanical (structure, randomness, size bounds), never a judgment about value. Classifier prompts must not carry our hypotheses about what is noise.
++
+ ## Scope
+ 
+-In scope: the census script, the classifier output schema, the classifier prompts, running the classifiers, and reconciling their outputs.
++In scope: the census, the classifier input sample, the classifier output schema, the classifier prompts, running the classifiers, and reconciling their outputs.
+ 
+ Out of scope until the PRD revisit: fixtures, DuckDB schema, materializer, CLI commands.
+ 
+ ## Classification approach
+@@ -43,11 +47,24 @@
+ - Corpus: `~/.sandpiper/agent/sessions`, 606 files, all header version 3. 358 real sessions (609 MB); 248 temp-dir test sessions (5.5 MB).
+ - A naive DuckDB `read_json_auto` over the whole corpus ran out of memory at 12.7 GB.
+ - Branching: 14 of 358 real sessions branch; 5 contain `branch_summary`; 1 forked header.
+ - Shapes not in the PRD data model: `custom`, `context_edit`, `model_change`, `thinking_level_change`, `label`, system-role messages with `sections`, `bashExecution`, `tool_reference` content blocks.
++- Most assistant turns already ran on OpenAI or Anthropic providers.
+ 
++## Prior art
++
++Codex history-notes extension: `.sandpiper/docs/research/codex-history-notes.md`.
++
+ ## Acceptance
+ 
+-- Census script runs over the real corpus and its output is committed or reproducible.
+-- All three classifiers ran against the same census input; each output validates against the schema.
++- Census and classifier sample are reproducible from the real corpus.
++- All three classifiers ran against the same input; each output validates against the schema.
+ - A reconciled classification records agreement and disagreement between classifiers.
+ - Findings that challenge the PRD or work plan are listed for the revisit.
++
++---
++
++# Activity Log
++
++## 2026-11-09T18:08:12.292Z
++
++- **description**: 40 lines → updated (49 lines)

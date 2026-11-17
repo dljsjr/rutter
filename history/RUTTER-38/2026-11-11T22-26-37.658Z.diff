@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-38.md
++++ b/RUTTER-38.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Render session rows and the summary line"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T22:12:25.796Z
+-updated_at: 2026-11-11T22:20:20.807Z
++updated_at: 2026-11-11T22:26:37.657Z
+ ---
+ 
+ # Render session rows and the summary line
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-11T22:20:20.808Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-11T22:26:37.658Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

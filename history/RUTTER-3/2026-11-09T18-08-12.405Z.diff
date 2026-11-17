@@ -1,0 +1,41 @@
+===================================================================
+--- a/RUTTER-3.md
++++ b/RUTTER-3.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.690Z
+-updated_at: 2026-11-09T17:48:40.690Z
++updated_at: 2026-11-09T18:08:12.404Z
+ depends_on:
+   - RUTTER-2
+ ---
+ 
+@@ -16,13 +16,23 @@
+ Define the JSON Schema that every classifier sub-agent output must satisfy.
+ 
+ ## Requirements
+ 
+-- One record per census shape key, so outputs from all three classifiers can be joined and compared.
+ - Version the schema from day one (`schema_version` field).
++- Every judgment is traceable to raw sample coordinates (source file and entry id or line).
+ - Capture the classifier's judgment with a short rationale and a confidence.
+ - Leave room for findings that do not fit any category, and for comments that challenge the PRD.
++- Outputs from all three classifiers must be joinable for comparison.
+ - Validatable with a standard JSON Schema validator after each run.
+ 
+-## Open question
++## Open questions
+ 
+-Choose the classification categories after the census, not from the stale PRD buckets. The PRD's revisit depends on this output, so the categories must not assume the PRD's current data model.
++- Classification grain. Value may vary within one structural shape: two tool results can differ completely in usefulness. Likely shape: per-entry judgments over the raw sample, plus classifier-proposed rules that generalize them (a shape plus discriminating fields such as tool name).
++- Categories. Choose them after the census, not from the stale PRD buckets, and without encoding our own noise hypotheses (RUTTER-1).
++
++---
++
++# Activity Log
++
++## 2026-11-09T18:08:12.405Z
++
++- **description**: 13 lines → updated (15 lines)

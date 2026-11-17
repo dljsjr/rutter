@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-40.md
++++ b/RUTTER-40.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 6: read Claude Code sessions through a harness seam"
+-status: NEEDS REVIEW
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-12T17:37:45.882Z
+-updated_at: 2026-11-12T19:02:59.544Z
++updated_at: 2026-11-12T19:28:35.098Z
+ ---
+ 
+ # Sprint 6: read Claude Code sessions through a harness seam
+ 
+@@ -32,4 +32,8 @@
+ 
+ ## 2026-11-12T19:02:59.545Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-12T19:28:35.099Z
++
++- **status**: NEEDS REVIEW → IN PROGRESS

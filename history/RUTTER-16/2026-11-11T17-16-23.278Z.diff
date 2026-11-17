@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-16.md
++++ b/RUTTER-16.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Correct documentation for the no-cache design and implemented CLI"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: BUG
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T16:58:16.443Z
+-updated_at: 2026-11-11T17:02:15.744Z
++updated_at: 2026-11-11T17:16:23.260Z
+ ---
+ 
+ # Correct documentation for the no-cache design and implemented CLI
+ 
+@@ -28,4 +29,9 @@
+ 
+ ## 2026-11-11T17:02:15.749Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T17:16:23.278Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

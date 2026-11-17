@@ -1,0 +1,37 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-10T02:09:02.980Z
++updated_at: 2026-11-10T02:14:30.277Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -52,9 +52,12 @@
+ 
+ ## What the pilot showed
+ 
+ - The 200,000 window was a one-off, not the real limit. Both Claude pilot sessions (started 01:29:21Z) recorded `usage.contextWindow` 200000 in their fling `status.json`. Nine other fling runs of `claude-sonnet-5-5` recorded 1000000, as did three probes at 02:07Z with the same agent definition, alone and three at once. The provider gives a model a conservative 200,000 window when its startup probe (Claude Code `initialize`, or `GET /v1/models`) fails, and it does so silently. Which probe failed is unknown; the provider's log was not enabled. GPT-6 Luna stays the binding limit and the 191,616 budget stands.
+-- Reported to the provider's maintainer on 2026-11-10: the silent 200,000 fallback, the empty compaction summary and hang, and the tool-result limit below.
++- Reported to the provider's maintainer on 2026-11-10: the silent 200,000 fallback, the empty compaction summary and hang, and the tool-result limit below. The reply, from reading the provider's code, not from measurement:
++  - The 200,000 fallback is deliberate, with no retry, no log line and no setting to pin the window. Checking the window after spawn is the reliable guard.
++  - Threshold compaction that pi starts is a known open problem on this provider. The empty summary was not known. At the correct window the threshold would not have fired.
++  - The 50,000-character limit is Claude Code's, not the provider's, and has no setting today. Reads under 45,000 characters are the right workaround.
+ - Through Claude Code, a tool result of 51,176 characters did not reach the model; Claude Code saved it to a file and gave the model the path. Results of 48,853 characters and smaller arrived. The limit looks like 50,000 characters, which every full 51,200-byte `read` chunk exceeds.
+ - A classifier that is told the batch nearly fills its context may shortcut the judging. The role text must forbid generating judgments with code.
+ - A schema-valid output can still be worthless. Each run needs mechanical checks beyond validity: no compaction, how much of the batch the tool results covered, and how many distinct `why` texts the judgments have.
+ 
+@@ -87,4 +90,8 @@
+ 
+ ## 2026-11-10T02:09:02.980Z
+ 
+ - **description**: 48 lines → updated (49 lines)
++
++## 2026-11-10T02:14:30.281Z
++
++- **description**: 49 lines → updated (52 lines)

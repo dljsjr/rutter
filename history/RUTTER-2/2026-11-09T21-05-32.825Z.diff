@@ -1,0 +1,38 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T20:59:34.647Z
++updated_at: 2026-11-09T21:05:32.824Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -35,11 +35,12 @@
+ - **Raw lines, byte for byte. No truncation and no modification of any kind.**
+ - Split into batches sized for the smallest classifier window (GPT-6 Luna, 272k) with room for the prompt and output. A whole-session window never straddles batches.
+ - An entry larger than the batch budget is not dropped or cut. It gets a batch to itself, and the classifier reads as much as its own tools allow. On 2026-11-09, 21 top-level entries exceeded 1 MB (all `read` tool results carrying images) and 408 exceeded 100 KB.
+ 
+-## Notes
++## Progress
+ 
+-`jq` handles the census but has no random number generator. Choose the implementation language when building the sampler.
++- Census: done 2026-11-09. `scripts/census.sh [-r ROOT] OUT_DIR` writes `files.tsv` (snapshot), `entries.tsv` (per-entry index), `shapes.tsv`, and `paths.tsv`. Tests: `sh tests/census_test.sh`. First run: `.sandpiper/census/2026-11-09/` (ignored), 62 seconds, 620 files, 158,036 entries.
++- Sampler: not started. It draws from `entries.tsv` and copies raw lines by file and line number. `jq` has no random number generator, so choose the implementation language when building it.
+ 
+ ---
+ 
+ # Activity Log
+@@ -60,4 +61,8 @@
+ ## 2026-11-09T20:59:34.647Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-09T21:05:32.825Z
++
++- **description**: 28 lines → updated (29 lines)

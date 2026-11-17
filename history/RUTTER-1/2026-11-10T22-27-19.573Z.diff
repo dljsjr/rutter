@@ -1,0 +1,35 @@
+===================================================================
+--- a/RUTTER-1.md
++++ b/RUTTER-1.md
+@@ -5,9 +5,9 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:35.373Z
+-updated_at: 2026-11-10T03:13:13.525Z
++updated_at: 2026-11-10T22:27:19.561Z
+ ---
+ 
+ # Census and classify session JSONL shapes
+ 
+@@ -63,9 +63,10 @@
+ 
+ ## Status (2026-11-10)
+ 
+ - Done: census and token counts (RUTTER-2), schema (RUTTER-3), classifier prompts and the curated run (RUTTER-4). 39 valid runs over 1,082 entries.
+-- Not done: reconciling the three classifiers' judgments and rules, the exploratory run, and the list of findings for the PRD revisit.
++- Set aside: reconciling the classifiers' judgments and rules, rerunning GPT-6 Luna, and the exploratory run. On 2026-11-10 the design moved to query-time filters, which do not need a value classification. This task has not been closed.
++- Findings for the PRD revisit: `.sandpiper/docs/research/search-design.md`.
+ 
+ ## Acceptance
+ 
+ - Census and curated sample are reproducible from the real corpus.
+@@ -97,4 +98,8 @@
+ 
+ ## 2026-11-10T03:13:13.526Z
+ 
+ - **description**: 57 lines → updated (62 lines)
++
++## 2026-11-10T22:27:19.573Z
++
++- **description**: 62 lines → updated (63 lines)

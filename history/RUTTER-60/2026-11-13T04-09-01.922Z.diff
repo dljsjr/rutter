@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-60.md
++++ b/RUTTER-60.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Describe every command and option in the help text"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-13T04:01:29.438Z
+-updated_at: 2026-11-13T04:05:12.736Z
++updated_at: 2026-11-13T04:09:01.921Z
+ ---
+ 
+ # Describe every command and option in the help text
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-13T04:05:12.737Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-13T04:09:01.922Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

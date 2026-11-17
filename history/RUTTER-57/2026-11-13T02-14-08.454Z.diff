@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-57.md
++++ b/RUTTER-57.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Install both packages from this checkout and check them"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T23:23:48.597Z
+-updated_at: 2026-11-13T02:10:05.346Z
++updated_at: 2026-11-13T02:14:08.454Z
+ ---
+ 
+ # Install both packages from this checkout and check them
+ 
+@@ -36,4 +37,9 @@
+ 
+ ## 2026-11-13T02:10:05.347Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-13T02:14:08.454Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

@@ -1,0 +1,37 @@
+===================================================================
+--- a/RUTTER-1.md
++++ b/RUTTER-1.md
+@@ -5,9 +5,9 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:35.373Z
+-updated_at: 2026-11-09T21:05:32.624Z
++updated_at: 2026-11-10T03:13:13.525Z
+ ---
+ 
+ # Census and classify session JSONL shapes
+ 
+@@ -60,8 +60,13 @@
+ ## Prior art
+ 
+ Codex history-notes extension: `.sandpiper/docs/research/codex-history-notes.md`.
+ 
++## Status (2026-11-10)
++
++- Done: census and token counts (RUTTER-2), schema (RUTTER-3), classifier prompts and the curated run (RUTTER-4). 39 valid runs over 1,082 entries.
++- Not done: reconciling the three classifiers' judgments and rules, the exploratory run, and the list of findings for the PRD revisit.
++
+ ## Acceptance
+ 
+ - Census and curated sample are reproducible from the real corpus.
+ - All three classifiers ran against the same curated sample; every output validates against the schema.
+@@ -88,4 +93,8 @@
+ 
+ ## 2026-11-09T21:05:32.630Z
+ 
+ - **description**: 55 lines → updated (57 lines)
++
++## 2026-11-10T03:13:13.526Z
++
++- **description**: 57 lines → updated (62 lines)

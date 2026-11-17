@@ -1,0 +1,75 @@
+===================================================================
+--- a/RUTTER-1.md
++++ b/RUTTER-1.md
+@@ -5,9 +5,9 @@
+ priority: HIGH
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:35.373Z
+-updated_at: 2026-11-09T18:08:12.286Z
++updated_at: 2026-11-09T18:18:02.175Z
+ ---
+ 
+ # Census and classify session JSONL shapes
+ 
+@@ -19,12 +19,15 @@
+ 
+ ## Decisions
+ 
+ - **No relevance pre-filtering (2026-11-09).** Classifiers look at raw data. We do not decide in advance which shapes, roles, or tools are noise. Any grouping or sampling done before classification must be mechanical (structure, randomness, size bounds), never a judgment about value. Classifier prompts must not carry our hypotheses about what is noise.
++- **Two classification runs (2026-11-09).** First run: a curated, seeded sample shared by all classifiers. Second run: classifiers explore the corpus with their own tools. The curated run comes first.
++- **Batching (2026-11-09).** Classifiers may run in small batches, each on a fresh sub-agent. The smallest context window bounds batch size, not total sample size. We still do not classify the whole corpus.
++- **Fling sub-agent transcripts are excluded from classification (2026-11-09).** The census still counts them and records their parent session, so the PRD revisit can decide whether rutter indexes them. This also keeps our own classifier sessions out of later census runs.
+ 
+ ## Scope
+ 
+-In scope: the census, the classifier input sample, the classifier output schema, the classifier prompts, running the classifiers, and reconciling their outputs.
++In scope: the census, the classifier input sample, the classifier output schema, the classifier prompts, running both classification runs, and reconciling their outputs.
+ 
+ Out of scope until the PRD revisit: fixtures, DuckDB schema, materializer, CLI commands.
+ 
+ ## Classification approach
+@@ -38,14 +41,16 @@
+ | GPT-6 Luna | `openai-codex/gpt-6-luna` | high |
+ 
+ Their system prompts embed a JSON schema for output. There is no structured-output mode, so outputs must be validated against the schema after the run.
+ 
+-GPT-6 Luna has a 272k context window; the Claude models have 1M. Size classifier input for the smallest window.
++GPT-6 Luna has a 272k context window; the Claude models have 1M. Size batches for the smallest window.
+ 
+ ## Starting facts (2026-11-09 orientation)
+ 
+ - Format spec: Pi `docs/session-format.md` and `docs/message-types.md` under `node_modules/@earendil-works/pi-coding-agent` in sandpiper-ai.
+-- Corpus: `~/.sandpiper/agent/sessions`, 606 files, all header version 3. 358 real sessions (609 MB); 248 temp-dir test sessions (5.5 MB).
++- Corpus: `~/.sandpiper/agent/sessions`, all header version 3. Top-level sessions live at `<cwd-dir>/*.jsonl`; about 250 of them are temp-dir test sessions (about 5.5 MB). Real sessions total about 609 MB.
++- Fling sub-agent transcripts live under a `subagents/` path segment: `<cwd-dir>/<parent-session>/subagents/*.jsonl` (current layout) or `<cwd-dir>/subagents/<name>/*.jsonl` (older). 52 files, 52 MB. Parent sessions record each child in `custom` entries with `customType` `fling-agent`, including `sessionFile` and `parentSessionFile`.
++- The `read-session-memories` script globs `*/*.jsonl`, so it has never searched sub-agent transcripts.
+ - A naive DuckDB `read_json_auto` over the whole corpus ran out of memory at 12.7 GB.
+ - Branching: 14 of 358 real sessions branch; 5 contain `branch_summary`; 1 forked header.
+ - Shapes not in the PRD data model: `custom`, `context_edit`, `model_change`, `thinking_level_change`, `label`, system-role messages with `sections`, `bashExecution`, `tool_reference` content blocks.
+ - Most assistant turns already ran on OpenAI or Anthropic providers.
+@@ -55,11 +60,12 @@
+ Codex history-notes extension: `.sandpiper/docs/research/codex-history-notes.md`.
+ 
+ ## Acceptance
+ 
+-- Census and classifier sample are reproducible from the real corpus.
+-- All three classifiers ran against the same input; each output validates against the schema.
+-- A reconciled classification records agreement and disagreement between classifiers.
++- Census and curated sample are reproducible from the real corpus.
++- All three classifiers ran against the same curated sample; every output validates against the schema.
++- The exploratory run completed with the same schema.
++- A reconciled classification records agreement and disagreement between classifiers and between runs.
+ - Findings that challenge the PRD or work plan are listed for the revisit.
+ 
+ ---
+ 
+@@ -67,4 +73,8 @@
+ 
+ ## 2026-11-09T18:08:12.292Z
+ 
+ - **description**: 40 lines → updated (49 lines)
++
++## 2026-11-09T18:18:02.181Z
++
++- **description**: 49 lines → updated (55 lines)

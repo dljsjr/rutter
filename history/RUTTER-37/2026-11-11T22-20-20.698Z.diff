@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-37.md
++++ b/RUTTER-37.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Summarize the selected sessions with one DuckDB query"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T22:12:25.682Z
+-updated_at: 2026-11-11T22:12:25.682Z
++updated_at: 2026-11-11T22:20:20.696Z
+ ---
+ 
+ # Summarize the selected sessions with one DuckDB query
+ 
+ Specification: .sandpiper/docs/sprints/sprint-05.md. After RUTTER-36, parallel with RUTTER-38. Own src/summary.rs and tests/summary.rs only. Implement summary::summaries: header fields, name, last activity, last entry, message counts and first user text, with the time range and the listed order.
++
++---
++
++# Activity Log
++
++## 2026-11-11T22:20:20.698Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-20.md
++++ b/RUTTER-20.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Render complete conversation entries and mark the anchor"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T17:10:22.963Z
+-updated_at: 2026-11-11T17:47:50.987Z
++updated_at: 2026-11-11T19:47:26.474Z
+ ---
+ 
+ # Render complete conversation entries and mark the anchor
+ 
+@@ -28,4 +29,9 @@
+ 
+ ## 2026-11-11T17:47:50.988Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T19:47:26.475Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

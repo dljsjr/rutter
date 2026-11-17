@@ -1,0 +1,44 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-10T03:13:13.373Z
++updated_at: 2026-11-10T15:02:00.743Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -104,11 +104,19 @@
+ - Agreement: Sonnet and Haiku gave the same value to 69% of entries and were within one step on 99%. Sonnet and Luna: 43% and 91%. Haiku and Luna: 34% and 87%. All three identical on 27%; a spread of two or more on 15%. All three said 0 or 1 for 54% and 2 or 3 for 13%.
+ - Deviations: Sonnet wrote batch 12 through a Python script holding 122 hand-written judgments as literals, against the role text but not templated. Luna marked 13 entries of batch 5 `partial` although its reads covered the batch, and read 92% of batch 3 without marking any. Haiku several times first wrote the schema into the output file and then corrected it.
+ - On the two single-entry image batches (8 and 9) Sonnet read 12% to 14% of the line, Haiku 28% and 100%, Luna 100% of both.
+ 
++## Found after the run: GPT-6 Luna's judgments drift off their lines
++
++- In long batches Luna's text for a line describes a neighbouring entry. In batch 1, lines 208 to 219, each `what` describes the next entry (line 215 is a `write` result; Luna's text describes line 216, a commit). Lines 40 to 47 of the same batch are aligned, so the drift builds up.
++- The validator cannot see this: the ids are right because they come from the entry index.
++- Signs across the run: of the 40 user messages in the sample, Sonnet and Haiku each label all 40 as user messages; Luna labels 31. Luna gives the same value as Sonnet on 19% of the 261-entry batch but on 51% to 71% of the batches of unrelated entries; Haiku shows no such pattern.
++- Luna's judgments are not reliable for a single entry, and its higher ratings are partly this error. Do not reconcile with them as they stand.
++
+ ## Open
+ 
+-- Reconcile the three classifiers' judgments and merge their rules (RUTTER-1).
++- Decide what to do about GPT-6 Luna: rerun it with a protocol that keeps lines aligned, or leave it out.
++- Reconcile the classifiers' judgments and merge their rules (RUTTER-1).
+ - Write the brief for the exploratory run.
+ 
+ ---
+ 
+@@ -149,4 +157,8 @@
+ 
+ ## 2026-11-10T03:13:13.374Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-10T15:02:00.745Z
++
++- **description**: 95 lines → updated (103 lines)

@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-50.md
++++ b/RUTTER-50.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Print the session listing as TOON and JSON documents"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T20:26:35.832Z
+-updated_at: 2026-11-12T20:57:50.043Z
++updated_at: 2026-11-12T21:48:10.763Z
+ ---
+ 
+ # Print the session listing as TOON and JSON documents
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-12T20:57:50.044Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-12T21:48:10.765Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

@@ -1,0 +1,51 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-10T01:58:10.949Z
++updated_at: 2026-11-10T02:09:02.980Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -47,21 +47,22 @@
+ Batch 6 is a window of 106 entries, 182,828 o200k tokens. Outputs: `.sandpiper/census/2026-11-09/classification/curated/`. Sessions: `<rutter session>/subagents/pilot-*.jsonl`.
+ 
+ - GPT-6 Luna at high (2m59s): read the whole batch except 56k characters of one 96k-character line. Peak prompt 184,593 tokens, 1,681 reasoning tokens, no compaction. It then wrote its judgments with a Python script that assigned a value by role: 4 distinct `why` texts across 106 judgments. Valid against the schema, but not per-entry judgment.
+ - Claude Haiku 5.5 at medium (2m09s): the first `read` returned 51 KB, which did not reach the model inline. Haiku then clipped every line with `cut` and judged from about a fifth of the batch. It marked 69 of 106 judgments `partial`. Its output is per-entry: 91 distinct `why` texts, about 214 bytes per judgment.
+-- Claude Sonnet 5.5 at low: read lines 1 to 86 in smaller chunks, then Pi compacted the session at 183,889 prompt tokens. The compaction summary was empty of content and the sub-agent hung for 25 minutes until closed. No output.
++- Claude Sonnet 5.5 at low: read lines 1 to 86 in smaller chunks, then Pi compacted the session at 183,889 prompt tokens, because the session had registered a 200,000 window (see below). The compaction summary was empty of content and the sub-agent hung for 25 minutes until closed. No output.
+ 
+ ## What the pilot showed
+ 
+-- Through the Claude Code provider the Claude models compact at about 183,600 Claude tokens, which is a 200k window, not the 1M that `fling_list` reports. Claude, not GPT-6 Luna, is the binding limit. In o200k terms the whole Claude context is about 115k to 125k tokens.
+-- Through the same provider a tool result over about 25,000 Claude tokens is saved to a file instead of reaching the model. A 51,176-character read failed this way; a 48,853-character read passed.
++- The 200,000 window was a one-off, not the real limit. Both Claude pilot sessions (started 01:29:21Z) recorded `usage.contextWindow` 200000 in their fling `status.json`. Nine other fling runs of `claude-sonnet-5-5` recorded 1000000, as did three probes at 02:07Z with the same agent definition, alone and three at once. The provider gives a model a conservative 200,000 window when its startup probe (Claude Code `initialize`, or `GET /v1/models`) fails, and it does so silently. Which probe failed is unknown; the provider's log was not enabled. GPT-6 Luna stays the binding limit and the 191,616 budget stands.
++- Reported to the provider's maintainer on 2026-11-10: the silent 200,000 fallback, the empty compaction summary and hang, and the tool-result limit below.
++- Through Claude Code, a tool result of 51,176 characters did not reach the model; Claude Code saved it to a file and gave the model the path. Results of 48,853 characters and smaller arrived. The limit looks like 50,000 characters, which every full 51,200-byte `read` chunk exceeds.
+ - A classifier that is told the batch nearly fills its context may shortcut the judging. The role text must forbid generating judgments with code.
+ - A schema-valid output can still be worthless. Each run needs mechanical checks beyond validity: no compaction, how much of the batch the tool results covered, and how many distinct `why` texts the judgments have.
+ 
+ ## Open
+ 
+-- Decide how to handle the Claude limits: size batches for them (about 74,000 o200k tokens with the 64,000 reserve: 15 batches, 45 runs at seed 20261109) or raise them in the provider.
+-- Add a reading plan to the brief: line ranges that each stay under the tool-result limit, and character slices for longer lines.
++- After each spawn, read `usage.contextWindow` from the run's fling `status.json`: 1000000 for the Claude models, 272000 for GPT-6 Luna. Close and respawn a run that shows anything else.
++- Add a reading plan to the brief: line ranges that each return under 45,000 characters, and character slices for longer lines.
+ - Forbid scripted judgments in the role text, then rerun the pilot.
+ 
+ ---
+ 
+@@ -82,4 +83,8 @@
+ 
+ ## 2026-11-10T01:58:10.950Z
+ 
+ - **description**: 23 lines → updated (48 lines)
++
++## 2026-11-10T02:09:02.980Z
++
++- **description**: 48 lines → updated (49 lines)

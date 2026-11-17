@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-42.md
++++ b/RUTTER-42.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Move Pi behind the three tables"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T17:37:45.974Z
+-updated_at: 2026-11-12T17:55:53.877Z
++updated_at: 2026-11-12T19:43:45.896Z
+ ---
+ 
+ # Move Pi behind the three tables
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-12T17:55:53.880Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-12T19:43:45.898Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

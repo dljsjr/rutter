@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-44.md
++++ b/RUTTER-44.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Enable --harness claude-code and verify the three commands end to end"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T17:37:46.064Z
+-updated_at: 2026-11-12T17:37:46.064Z
++updated_at: 2026-11-12T17:55:53.973Z
+ ---
+ 
+ # Enable --harness claude-code and verify the three commands end to end
+ 
+ Specification: .sandpiper/docs/sprints/sprint-06.md. Last. Own the temporary guard in src/main.rs and its test, and tests/claude_code.rs. Run search, show and sessions with --harness claude-code on the fixtures: project, session directory, time range, active session through CLAUDE_CODE_SESSION_ID, default root through HOME.
++
++---
++
++# Activity Log
++
++## 2026-11-12T17:55:53.973Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

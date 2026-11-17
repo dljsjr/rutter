@@ -1,0 +1,63 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-10T01:27:53.126Z
++updated_at: 2026-11-10T01:58:10.949Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -33,12 +33,37 @@
+ | Haiku 5.5 | `claude-haiku-5-5` | medium |
+ | Sonnet 5.5 | `claude-sonnet-5-5` | low |
+ | GPT-6 Luna | `openai-codex/gpt-6-luna` | high |
+ 
+-## Open question
++## Built (2026-11-09)
+ 
+-Decide whether prompts live as a fling agent definition (shared standing rules) or as a per-spawn `system_prompt`, after reading the fling docs.
++- Agent definition: `.sandpiper/agents/rutter-classifier.md`. It holds the shared role text with the schema embedded, limits tools to `read`, `bash` and `write`, and loads no context files, skills or MCP. A test keeps the embedded schema equal to the schema file.
++- Task brief: `scripts/classifier_brief.sh SAMPLE_DIR BATCH CLASSIFIER OUTPUT_DIR` prints the per-batch brief, so every classifier gets the same words. Classifier ids: `haiku-5.5-medium`, `sonnet-5.5-low`, `gpt-6-luna-high`.
++- Run check: `scripts/run_usage.sh SESSION...` reports requests, peak prompt tokens, output and reasoning tokens, and compactions for a sub-agent session.
++- The brief offers the Pi format spec as an optional reference. It does not offer the census tables: corpus frequency is not needed to judge an entry and reading it costs reserve.
++- Tests: `sh tests/classifier_prompt_test.sh`, `sh tests/run_usage_test.sh`.
+ 
++## Pilot on batch 6 (2026-11-09): all three runs unusable
++
++Batch 6 is a window of 106 entries, 182,828 o200k tokens. Outputs: `.sandpiper/census/2026-11-09/classification/curated/`. Sessions: `<rutter session>/subagents/pilot-*.jsonl`.
++
++- GPT-6 Luna at high (2m59s): read the whole batch except 56k characters of one 96k-character line. Peak prompt 184,593 tokens, 1,681 reasoning tokens, no compaction. It then wrote its judgments with a Python script that assigned a value by role: 4 distinct `why` texts across 106 judgments. Valid against the schema, but not per-entry judgment.
++- Claude Haiku 5.5 at medium (2m09s): the first `read` returned 51 KB, which did not reach the model inline. Haiku then clipped every line with `cut` and judged from about a fifth of the batch. It marked 69 of 106 judgments `partial`. Its output is per-entry: 91 distinct `why` texts, about 214 bytes per judgment.
++- Claude Sonnet 5.5 at low: read lines 1 to 86 in smaller chunks, then Pi compacted the session at 183,889 prompt tokens. The compaction summary was empty of content and the sub-agent hung for 25 minutes until closed. No output.
++
++## What the pilot showed
++
++- Through the Claude Code provider the Claude models compact at about 183,600 Claude tokens, which is a 200k window, not the 1M that `fling_list` reports. Claude, not GPT-6 Luna, is the binding limit. In o200k terms the whole Claude context is about 115k to 125k tokens.
++- Through the same provider a tool result over about 25,000 Claude tokens is saved to a file instead of reaching the model. A 51,176-character read failed this way; a 48,853-character read passed.
++- A classifier that is told the batch nearly fills its context may shortcut the judging. The role text must forbid generating judgments with code.
++- A schema-valid output can still be worthless. Each run needs mechanical checks beyond validity: no compaction, how much of the batch the tool results covered, and how many distinct `why` texts the judgments have.
++
++## Open
++
++- Decide how to handle the Claude limits: size batches for them (about 74,000 o200k tokens with the 64,000 reserve: 15 batches, 45 runs at seed 20261109) or raise them in the provider.
++- Add a reading plan to the brief: line ranges that each stay under the tool-result limit, and character slices for longer lines.
++- Forbid scripted judgments in the role text, then rerun the pilot.
++
+ ---
+ 
+ # Activity Log
+ 
+@@ -53,4 +78,8 @@
+ ## 2026-11-10T01:27:53.127Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-10T01:58:10.950Z
++
++- **description**: 23 lines → updated (48 lines)

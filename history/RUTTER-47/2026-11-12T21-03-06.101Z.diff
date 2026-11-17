@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-47.md
++++ b/RUTTER-47.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 7: structured output for agents and scripts"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-12T20:26:35.684Z
+-updated_at: 2026-11-12T20:34:05.545Z
++updated_at: 2026-11-12T21:03:06.100Z
+ ---
+ 
+ # Sprint 7: structured output for agents and scripts
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-12T20:34:05.547Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-12T21:03:06.101Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

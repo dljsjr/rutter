@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Write session corpus census and classifier sample script"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T20:59:34.552Z
++updated_at: 2026-11-09T20:59:34.647Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -55,4 +55,9 @@
+ 
+ ## 2026-11-09T20:59:34.553Z
+ 
+ - **description**: 29 lines → updated (28 lines)
++
++## 2026-11-09T20:59:34.647Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

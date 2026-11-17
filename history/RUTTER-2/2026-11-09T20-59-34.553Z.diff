@@ -1,0 +1,60 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T18:18:02.225Z
++updated_at: 2026-11-09T20:59:34.552Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -16,27 +16,26 @@
+ ## Census requirements
+ 
+ - Read-only over `~/.sandpiper/agent/sessions` (root overridable).
+ - Stream file by file; do not load the corpus into memory at once.
+-- Pin a snapshot (file list with sizes and mtimes) so later runs and the sample refer to the same corpus state.
+-- Shape key: entry `type`, message `role`, `customType`, and content-block `type`. Refine if the census shows a better key.
++- Pin a snapshot: every file with the line and byte counts the census actually read. Session files are append-only, so path plus line count identifies an exact prefix for the sampler.
++- Emit a per-entry index (file, line, bytes, timestamp, shape) with no content, so the sampler can draw entries without re-parsing the corpus.
++- Shape key: entry `type`, message `role`, `customType`, tool name on tool results, and a content signature (the sorted set of content-block types, or `string`).
+ - Per shape: entry count, file count, total bytes, first and last seen timestamps, and the set of field paths present.
+-- Record whether each session lives in a temp-dir cwd (`--private-var-folders-*`, `--private-tmp-*`). Record it; do not exclude it.
+-- Record whether each file is a fling sub-agent transcript (any `subagents/` path segment) and its parent session when known.
++- Record each file's scope: `session`, `temp` (cwd dir starts with `--private-var-folders-` or `--private-tmp-`), or `subagent` (any `subagents/` path segment), plus the parent session of a sub-agent transcript when the path identifies it. Record; do not exclude.
+ - Machine-readable output.
+ 
+ ## Curated sample requirements
+ 
+-Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. Sub-agent transcripts are the one exclusion.
++Agreed 2026-11-09. Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. Sub-agent transcripts are the one exclusion.
+ 
+-Proposed (not yet agreed):
+-
+ - Seeded and reproducible; every classifier reads the identical sample.
+-- Exclude files under any `subagents/` path segment. Include everything else, temp-dir test sessions too.
++- Exclude files with scope `subagent`. Include everything else, temp-dir test sessions too.
+ - Whole-session windows: a few randomly chosen sessions, each as a contiguous run of raw entries, so entries are judged in conversational context.
+ - Per-shape entries: up to a fixed number of random raw entries for every census shape, all of them for rare shapes, so nothing structural goes unseen.
+-- Raw JSON lines, unprojected. The only alteration is truncating very long string values with a marker that records the original length.
+-- Split into batches that each fit the smallest classifier window (GPT-6 Luna, 272k) with room for the prompt and output. A whole-session window never straddles batches.
++- **Raw lines, byte for byte. No truncation and no modification of any kind.**
++- Split into batches sized for the smallest classifier window (GPT-6 Luna, 272k) with room for the prompt and output. A whole-session window never straddles batches.
++- An entry larger than the batch budget is not dropped or cut. It gets a batch to itself, and the classifier reads as much as its own tools allow. On 2026-11-09, 21 top-level entries exceeded 1 MB (all `read` tool results carrying images) and 408 exceeded 100 KB.
+ 
+ ## Notes
+ 
+ `jq` handles the census but has no random number generator. Choose the implementation language when building the sampler.
+@@ -52,4 +51,8 @@
+ 
+ ## 2026-11-09T18:18:02.226Z
+ 
+ - **description**: 26 lines → updated (29 lines)
++
++## 2026-11-09T20:59:34.553Z
++
++- **description**: 29 lines → updated (28 lines)

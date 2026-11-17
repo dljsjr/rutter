@@ -1,0 +1,23 @@
+===================================================================
+--- a/RUTTER-19.md
++++ b/RUTTER-19.md
+@@ -5,9 +5,18 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: AGENT
+ created_at: 2026-11-11T17:10:22.722Z
+-updated_at: 2026-11-11T17:10:22.722Z
++updated_at: 2026-11-11T17:16:17.633Z
+ ---
+ 
+ # Retrieve session context along parent links with DuckDB
+ 
++Specification: .sandpiper/docs/sprints/sprint-03.md. After RUTTER-18, parallel with RUTTER-20. Own src/session.rs and tests/session.rs only. Implement session lookup and recursive DuckDB parent/unique-child traversal, full six-kind blocks, metadata gaps, forks and cycle termination. Test with temporary invented sessions or existing fixtures. No dependency changes. Strict behavior-by-behavior TDD and all checks before commits.
++
++---
++
++# Activity Log
++
++## 2026-11-11T17:16:17.702Z
++
++- **description**: added (1 line)

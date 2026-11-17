@@ -1,0 +1,56 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,35 +5,38 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T18:08:12.340Z
++updated_at: 2026-11-09T18:18:02.225Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+-Write a rerunnable script that inventories the session corpus and draws the raw sample the classifiers will read.
++Write a rerunnable script that inventories the session corpus and draws the curated raw sample for the first classification run.
+ 
+ ## Census requirements
+ 
+ - Read-only over `~/.sandpiper/agent/sessions` (root overridable).
+ - Stream file by file; do not load the corpus into memory at once.
++- Pin a snapshot (file list with sizes and mtimes) so later runs and the sample refer to the same corpus state.
+ - Shape key: entry `type`, message `role`, `customType`, and content-block `type`. Refine if the census shows a better key.
+ - Per shape: entry count, file count, total bytes, first and last seen timestamps, and the set of field paths present.
+ - Record whether each session lives in a temp-dir cwd (`--private-var-folders-*`, `--private-tmp-*`). Record it; do not exclude it.
++- Record whether each file is a fling sub-agent transcript (any `subagents/` path segment) and its parent session when known.
+ - Machine-readable output.
+ 
+-## Classifier sample requirements
++## Curated sample requirements
+ 
+-Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. The corpus (609 MB) cannot fit in a 272k context, so the sample must be drawn mechanically.
++Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. Sub-agent transcripts are the one exclusion.
+ 
+ Proposed (not yet agreed):
+ 
+ - Seeded and reproducible; every classifier reads the identical sample.
++- Exclude files under any `subagents/` path segment. Include everything else, temp-dir test sessions too.
+ - Whole-session windows: a few randomly chosen sessions, each as a contiguous run of raw entries, so entries are judged in conversational context.
+ - Per-shape entries: up to a fixed number of random raw entries for every census shape, all of them for rare shapes, so nothing structural goes unseen.
+ - Raw JSON lines, unprojected. The only alteration is truncating very long string values with a marker that records the original length.
+-- Total sized well under 272k tokens.
++- Split into batches that each fit the smallest classifier window (GPT-6 Luna, 272k) with room for the prompt and output. A whole-session window never straddles batches.
+ 
+ ## Notes
+ 
+ `jq` handles the census but has no random number generator. Choose the implementation language when building the sampler.
+@@ -45,4 +48,8 @@
+ ## 2026-11-09T18:08:12.341Z
+ 
+ - **title**: Write session corpus census script → Write session corpus census and classifier sample script
+ - **description**: 18 lines → updated (26 lines)
++
++## 2026-11-09T18:18:02.226Z
++
++- **description**: 26 lines → updated (29 lines)

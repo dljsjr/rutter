@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-53.md
++++ b/RUTTER-53.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Write the rutter companion skill"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T22:23:28.016Z
+-updated_at: 2026-11-12T22:23:28.016Z
++updated_at: 2026-11-12T22:24:09.063Z
+ ---
+ 
+ # Write the rutter companion skill
+ 
+ skills/rutter/SKILL.md, single file: recall (search --format toon, then show), where we left off (sessions --format toon, then show --around last entry), scope options, other session stores and Claude Code, limits, answering rules from the old skill. Validate the skill's structure. Spec: .sandpiper/docs/sprints/sprint-08.md.
++
++---
++
++# Activity Log
++
++## 2026-11-12T22:24:09.065Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

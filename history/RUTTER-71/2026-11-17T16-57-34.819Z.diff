@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-71.md
++++ b/RUTTER-71.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Prepare the repository for GitHub"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-17T16:57:34.770Z
+-updated_at: 2026-11-17T16:57:34.770Z
++updated_at: 2026-11-17T16:57:34.818Z
+ ---
+ 
+ # Prepare the repository for GitHub
+ 
+ User request 2026-11-17: make the project ready for GitHub, stopping short of creating the repository and pushing. License, manifests and Cargo metadata, README install commands with the real URL, .gitignore, a scan of tracked files and history for secrets and private data, a main bookmark, and the exact commands to create and push.
++
++---
++
++# Activity Log
++
++## 2026-11-17T16:57:34.819Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

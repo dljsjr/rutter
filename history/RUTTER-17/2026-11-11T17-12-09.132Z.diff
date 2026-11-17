@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-17.md
++++ b/RUTTER-17.md
+@@ -5,13 +5,14 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T17:10:10.699Z
+-updated_at: 2026-11-11T17:10:22.310Z
++updated_at: 2026-11-11T17:12:09.128Z
+ ---
+ 
+ # Sprint 3: recover conversation context with show --around
+ 
++Implement the accepted next vertical slice: rutter show <session-id> --around <entry-id>, with a bounded window that follows id/parentId rather than file adjacency. Specification: .sandpiper/docs/sprints/sprint-03.md. Four subtasks: command/types first; retrieval and rendering in parallel; wiring and end-to-end checks last. Responsiveness is accepted from Doug’s manual use, with no benchmark gate.
+ 
+ ---
+ 
+ # Activity Log
+@@ -19,4 +20,8 @@
+ ## 2026-11-11T17:10:22.311Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-11T17:12:09.132Z
++
++- **description**: added (1 line)

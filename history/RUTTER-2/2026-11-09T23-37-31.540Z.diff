@@ -1,0 +1,71 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T23:30:41.018Z
++updated_at: 2026-11-09T23:37:31.540Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -29,10 +29,10 @@
+ Agreed 2026-11-09. Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. Sub-agent transcripts are the one exclusion.
+ 
+ - Seeded and reproducible; every classifier reads the identical sample.
+ - Exclude files with scope `subagent`. Include everything else, temp-dir test sessions too.
+-- Whole-session windows: a few randomly chosen sessions, each as a contiguous run of raw entries, so entries are judged in conversational context.
+-- Per-shape entries: up to a fixed number of random raw entries for every census shape, all of them for rare shapes, so nothing structural goes unseen.
++- Session windows: contiguous runs of raw entries, so entries are judged in conversational context. Each window starts at an entry drawn uniformly from all sampled-scope entries, so a session's chance grows with its length. One window per session.
++- Per-shape entries: up to a fixed number of random raw entries for every census shape, all of them for rare shapes, so nothing structural goes unseen. An entry already in a window is not drawn again.
+ - **Raw lines, byte for byte. No truncation and no modification of any kind.**
+ - Size everything in measured tokens, not bytes: o200k_base counts from `tokens.tsv` (see Sizing and Token measurements).
+ - A whole-session window never straddles batches.
+ - An entry larger than the batch budget is not dropped or cut. It gets a batch to itself, and the classifier reads as much as its own tools allow.
+@@ -43,13 +43,22 @@
+ - Reserve (agreed): 64,000 tokens for the prompt, thinking, and output.
+ - Batch budget: 255,616 less 64,000 is 191,616 o200k tokens of raw content. The same batch is about 300k Claude tokens.
+ - No separate entry cap. Output grows with the number of entries, not their tokens, so a batch of several hundred small entries could outgrow the reserve. If runs show that, charge each entry a fixed output allowance against the same budget instead of adding a second limit.
+ - Oversized entry: any entry over the batch budget (60 entries). Alone in its batch.
+-- Session window: one batch. Consecutive entries from a random start, stopping before the entry that would exceed the budget. At this budget: median 39 entries, 10th percentile 6, 90th 200, 99th 443. User messages are 4% of entries.
++- Session window: one batch. Consecutive entries from a random start, stopping before the entry that would exceed the budget. Simulated with sessions chosen uniformly among those of 20 or more entries: median 39 entries, 10th percentile 6, 90th 200, 99th 443. The sampler instead draws the start entry uniformly, which favours long sessions. User messages are 4% of entries.
+ - Per-shape draw: 5 entries per shape (all of them for the 11 shapes with 5 or fewer) is 389 entries. Shuffled and packed, that is 5 batches at the median over 200 seeds (6 at the 90th percentile), about 1 of them a single oversized entry. A packed batch holds a median of 87 entries (90th percentile 161, largest seen 251).
+ - `read` results carrying images are 339 entries with a median of 63k tokens. Five of them are about two thirds of the expected tokens in the per-shape draw and the reason its total swings between 0.5M and 3.6M tokens across seeds.
+ - Not measured: thinking and output tokens at Luna high. The measured base context is about 8,100 tokens before the classifier prompt. Check every classifier session for a `compaction` entry; a run that compacted did not read raw data and must be rerun with a smaller batch.
+ 
++## Curated sample (2026-11-09)
++
++- Drawn with seed 20261109 and the defaults (budget 191,616, 5 per shape, 6 windows) into `.sandpiper/census/2026-11-09/sample-curated/` (ignored): `batch-NNN.jsonl`, `manifest.tsv`, `params.json`.
++- 11 batches, 1,427 entries, 1,871,642 o200k tokens.
++- Batches 1 to 6 are windows of 414, 5, 243, 81, 189 and 106 entries (912,749 tokens). Batch 2 is short because the next entry would not fit.
++- Batches 7 to 11 are the per-shape draw: 389 entries, 958,893 tokens. Batches 7 and 9 are single `read` results carrying images, 191,655 and 243,849 tokens.
++- All 84 shapes are present. No sub-agent rows and no duplicates. An independent check of all 1,427 rows found every batch line equal to its source line and every recounted token total equal to the manifest.
++- Watch batch 1: 414 judgments may outgrow the 64,000-token reserve. Watch batch 9: 243,849 tokens cannot fit GPT-6 Luna's context alongside any prompt.
++
+ ## Token measurements (2026-11-09)
+ 
+ - `scripts/count_o200k_tokens.py CENSUS_DIR` writes `tokens.tsv`: o200k_base tokens for every indexed line (tiktoken, 28 seconds). `scripts/count_claude_tokens.py -m MODEL FILE...` counts whole files with Anthropic's token counting API, using the Claude Code OAuth token from the macOS keychain.
+ - Outside sub-agent transcripts: 146,813 entries, 252.2M o200k tokens, 2.35 bytes per token. Per entry: median 436 tokens, 90th percentile 2,840, 99th 16,776, 99.9th 87,596, largest 2.87M.
+@@ -62,9 +71,9 @@
+ ## Progress
+ 
+ - Census: done 2026-11-09. `scripts/census.sh [-r ROOT] OUT_DIR` writes `files.tsv` (snapshot), `entries.tsv` (per-entry index), `shapes.tsv`, and `paths.tsv`. Tests: `sh tests/census_test.sh`. First run: `.sandpiper/census/2026-11-09/` (ignored), 62 seconds, 620 files, 158,036 entries.
+ - Token counts: done 2026-11-09 (see Token measurements). Tests: `sh tests/count_o200k_tokens_test.sh`. The Claude counter has no automated test; it was checked against the live API.
+-- Sampler: not started. It draws from `entries.tsv` and `tokens.tsv` and copies raw lines by file and line number. `jq` has no random number generator, so choose the implementation language when building it.
++- Sampler: done 2026-11-09. `scripts/sample.py --seed N [--budget N] [--per-shape N] [--windows N] CENSUS_DIR OUT_DIR` (PEP 723, standard library only). It refuses to run if a sampled source line changed size since the census. Tests: `sh tests/sample_test.sh`.
+ 
+ ---
+ 
+ # Activity Log
+@@ -105,4 +114,8 @@
+ 
+ ## 2026-11-09T23:30:41.023Z
+ 
+ - **description**: 52 lines → updated (53 lines)
++
++## 2026-11-09T23:37:31.540Z
++
++- **description**: 53 lines → updated (62 lines)

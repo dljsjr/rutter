@@ -1,0 +1,55 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-10T02:09:02.816Z
++updated_at: 2026-11-10T02:32:23.648Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -40,20 +40,27 @@
+ ## Sizing (2026-11-09)
+ 
+ - Hard ceiling: Pi compacts a session when context exceeds the window less 16,384 reserve tokens. For GPT-6 Luna that is 255,616 tokens. A classifier that crosses it is summarizing, not reading raw data.
+ - The Claude ceiling is 983,616 Claude tokens (about 611k o200k at the worst measured ratio) and does not bind, provided the session really has the 1,000,000 window. A session whose provider's startup model probe fails silently gets 200,000 instead; that happened once, in the RUTTER-4 pilot. Check every run's window before trusting it; see RUTTER-4.
+-- Reserve (agreed): 64,000 tokens for the prompt, thinking, and output.
+-- Batch budget: 255,616 less 64,000 is 191,616 o200k tokens of raw content. The same batch is about 300k Claude tokens.
++- Batch budget (agreed 2026-11-10): 128,000 o200k tokens of raw content. The limit is what GPT-6 Luna can work with, not its window: it classified 70 entries at 139,539 tokens and failed twice at 106 entries and 182,828 tokens (RUTTER-4).
++- Superseded: a 64,000-token reserve under the Luna ceiling, which gave a 191,616 budget. The figures in the next four bullets were computed for that budget.
+ - No separate entry cap. Output grows with the number of entries, not their tokens, so a batch of several hundred small entries could outgrow the reserve. If runs show that, charge each entry a fixed output allowance against the same budget instead of adding a second limit.
+ - Oversized entry: any entry over the batch budget (60 entries). Alone in its batch.
+ - Session window: one batch. Consecutive entries from a random start, stopping before the entry that would exceed the budget. Simulated with sessions chosen uniformly among those of 20 or more entries: median 39 entries, 10th percentile 6, 90th 200, 99th 443. The sampler instead draws the start entry uniformly, which favours long sessions. User messages are 4% of entries.
+ - Per-shape draw: 5 entries per shape (all of them for the 11 shapes with 5 or fewer) is 389 entries. Shuffled and packed, that is 5 batches at the median over 200 seeds (6 at the 90th percentile), about 1 of them a single oversized entry. A packed batch holds a median of 87 entries (90th percentile 161, largest seen 251).
+ - `read` results carrying images are 339 entries with a median of 63k tokens. Five of them are about two thirds of the expected tokens in the per-shape draw and the reason its total swings between 0.5M and 3.6M tokens across seeds.
+ - Not measured: thinking and output tokens at Luna high. The measured base context is about 8,100 tokens before the classifier prompt. Check every classifier session for a `compaction` entry; a run that compacted did not read raw data and must be rerun with a smaller batch.
+ 
+-## Curated sample (2026-11-09)
++## Curated sample (redrawn 2026-11-10 at budget 128,000)
+ 
+-- Drawn with seed 20261109 and the defaults (budget 191,616, 5 per shape, 6 windows) into `.sandpiper/census/2026-11-09/sample-curated/` (ignored): `batch-NNN.jsonl`, `manifest.tsv`, `params.json`.
++- `scripts/sample.py --seed 20261109 --budget 128000`, 5 per shape, 6 windows, into `.sandpiper/census/2026-11-09/sample-curated/` (ignored).
++- 13 batches, 1,082 entries, 1,611,513 o200k tokens.
++- Batches 1 to 6 are windows of 261, 5, 178, 49, 139 and 61 entries.
++- Batches 7 to 13 are the per-shape draw: 79, 1, 1, 135, 11, 122 and 40 entries. Batches 8 and 9 are single `read` results carrying images, 191,655 and 243,849 tokens.
++
++## First curated sample (2026-11-09, budget 191,616, superseded)
++
++- Now at `.sandpiper/census/2026-11-09/sample-pilot-191616/`. The two pilots in RUTTER-4 used its batch 6.
+ - 11 batches, 1,427 entries, 1,871,642 o200k tokens.
+ - Batches 1 to 6 are windows of 414, 5, 243, 81, 189 and 106 entries (912,749 tokens). Batch 2 is short because the next entry would not fit.
+ - Batches 7 to 11 are the per-shape draw: 389 entries, 958,893 tokens. Batches 7 and 9 are single `read` results carrying images, 191,655 and 243,849 tokens.
+ - All 84 shapes are present. No sub-agent rows and no duplicates. An independent check of all 1,427 rows found every batch line equal to its source line and every recounted token total equal to the manifest.
+@@ -131,4 +138,8 @@
+ 
+ ## 2026-11-10T02:09:02.820Z
+ 
+ - **description**: updated
++
++## 2026-11-10T02:32:23.649Z
++
++- **description**: 63 lines → updated (70 lines)

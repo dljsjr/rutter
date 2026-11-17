@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-33.md
++++ b/RUTTER-33.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Search and show a session directory with --session-dir"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T21:43:53.239Z
+-updated_at: 2026-11-11T21:48:42.537Z
++updated_at: 2026-11-11T21:59:39.011Z
+ ---
+ 
+ # Search and show a session directory with --session-dir
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-11T21:48:42.538Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T21:59:39.012Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

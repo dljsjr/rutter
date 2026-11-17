@@ -1,0 +1,47 @@
+===================================================================
+--- a/RUTTER-3.md
++++ b/RUTTER-3.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.690Z
+-updated_at: 2026-11-09T18:08:12.404Z
++updated_at: 2026-11-09T18:18:02.266Z
+ depends_on:
+   - RUTTER-2
+ ---
+ 
+@@ -17,17 +17,19 @@
+ 
+ ## Requirements
+ 
+ - Version the schema from day one (`schema_version` field).
+-- Every judgment is traceable to raw sample coordinates (source file and entry id or line).
++- Identify the run (curated or exploratory), the classifier model, and the batch.
++- Every judgment is traceable to raw coordinates (source file and entry id or line).
+ - Capture the classifier's judgment with a short rationale and a confidence.
+ - Leave room for findings that do not fit any category, and for comments that challenge the PRD.
+-- Outputs from all three classifiers must be joinable for comparison.
+-- Validatable with a standard JSON Schema validator after each run.
++- Outputs from every batch, classifier, and run must be joinable for comparison.
++- Validatable with a standard JSON Schema validator after each batch.
+ 
+ ## Open questions
+ 
+-- Classification grain. Value may vary within one structural shape: two tool results can differ completely in usefulness. Likely shape: per-entry judgments over the raw sample, plus classifier-proposed rules that generalize them (a shape plus discriminating fields such as tool name).
++- Classification grain. Value may vary within one structural shape: two tool results can differ completely in usefulness. Likely shape: per-entry judgments, plus classifier-proposed rules that generalize them (a shape plus discriminating fields such as tool name).
++- Rules from separate batches arrive independently and will overlap or conflict; reconciliation needs to merge them.
+ - Categories. Choose them after the census, not from the stale PRD buckets, and without encoding our own noise hypotheses (RUTTER-1).
+ 
+ ---
+ 
+@@ -35,4 +37,8 @@
+ 
+ ## 2026-11-09T18:08:12.405Z
+ 
+ - **description**: 13 lines → updated (15 lines)
++
++## 2026-11-09T18:18:02.267Z
++
++- **description**: 15 lines → updated (17 lines)

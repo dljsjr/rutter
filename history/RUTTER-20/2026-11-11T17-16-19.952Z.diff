@@ -1,0 +1,23 @@
+===================================================================
+--- a/RUTTER-20.md
++++ b/RUTTER-20.md
+@@ -5,9 +5,18 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: AGENT
+ created_at: 2026-11-11T17:10:22.963Z
+-updated_at: 2026-11-11T17:10:22.963Z
++updated_at: 2026-11-11T17:16:19.939Z
+ ---
+ 
+ # Render complete conversation entries and mark the anchor
+ 
++Specification: .sandpiper/docs/sprints/sprint-03.md. After RUTTER-18, parallel with RUTTER-19. Own src/show_output.rs and tests/show_output.rs only. Render complete context text with exact specified headers, anchor marker, block order, indentation, blank lines, empty-anchor placeholder and fork notice. No snippet truncation or whitespace folding. Strict behavior-by-behavior TDD and all checks before commits.
++
++---
++
++# Activity Log
++
++## 2026-11-11T17:16:19.952Z
++
++- **description**: added (1 line)

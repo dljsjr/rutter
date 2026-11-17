@@ -1,0 +1,67 @@
+===================================================================
+--- a/RUTTER-4.md
++++ b/RUTTER-4.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.729Z
+-updated_at: 2026-11-10T02:14:30.277Z
++updated_at: 2026-11-10T02:25:49.049Z
+ depends_on:
+   - RUTTER-2
+   - RUTTER-3
+ ---
+@@ -60,13 +60,40 @@
+ - Through Claude Code, a tool result of 51,176 characters did not reach the model; Claude Code saved it to a file and gave the model the path. Results of 48,853 characters and smaller arrived. The limit looks like 50,000 characters, which every full 51,200-byte `read` chunk exceeds.
+ - A classifier that is told the batch nearly fills its context may shortcut the judging. The role text must forbid generating judgments with code.
+ - A schema-valid output can still be worthless. Each run needs mechanical checks beyond validity: no compaction, how much of the batch the tool results covered, and how many distinct `why` texts the judgments have.
+ 
++## Changes after the first pilot (2026-11-10)
++
++- The brief now carries a reading plan: `read` steps that each return under 45,000 bytes, and `cut -c` slices of 40,000 characters for longer lines. The classifier may stop slicing a long line once it can judge the entry, and then sets `partial`.
++- The role text forbids producing the output, or any judgment, with a script, a loop or a template, and limits bash to the plan's slice steps and the check command.
++- The brief gives the validator command. The classifier runs it and fixes what it prints with `edit`, which is now in the tool list.
++- `run_usage.sh` also reports the characters that tool results returned, to compare with the size of the batch.
++- Spawn the Claude classifiers one at a time and read `usage.contextWindow` from each run's fling `status.json` before the next: 1000000 for the Claude models, 272000 for GPT-6 Luna. Close and respawn a run that shows anything else.
++
++## Second pilot on batch 6 (2026-11-10)
++
++Outputs: `classification/curated/`. The first pilot's outputs moved to `classification/pilot-1/`.
++
++- Claude Sonnet 5.5 at low (2m28s): window 1,000,000, no compaction, peak prompt 271,057 Claude tokens. Valid. 106 judgments with 82 distinct `why` texts, 1 marked `partial` (it read one of the three slices of line 62). Values: 0 for 10 entries, 1 for 65, 2 for 20, 3 for 11.
++- Claude Haiku 5.5 at medium (3m12s): window 1,000,000, no compaction, peak prompt 329,226 Claude tokens. Read the whole batch. Valid. 106 judgments with 83 distinct `why` texts. Values: 0 for 45, 1 for 43, 2 for 17, 3 for 1.
++- Sonnet and Haiku gave the same value to 45 of 106 entries and were within one step on 105.
++- GPT-6 Luna at high (1m27s): followed every step of the plan and received the whole batch (471,607 characters, peak prompt 188,989 tokens, no compaction). It then reported that the reads were partial and wrote nothing. Failed.
++
++## GPT-6 Luna breaks between 140k and 183k tokens
++
++Same prompt, shorter prefixes of batch 6:
++
++- 5 entries, 9,250 tokens (batch 2): valid, 40 seconds.
++- 40 entries, 68,950 tokens: valid, 38 distinct `why` texts, 2m31s, peak prompt 81,393.
++- 70 entries, 139,539 tokens: valid, 65 distinct `why` texts, two rounds of validator fixes, 3m58s, peak prompt 155,358.
++- 106 entries, 182,828 tokens: failed twice, once by scripting its judgments and once by refusing.
++
++No compaction in any of these, so the window is not the cause. The tests do not separate token count from entry count: the largest batch Luna has classified is 70 entries. Luna writes about 65 output tokens for each judgment.
++
+ ## Open
+ 
+-- After each spawn, read `usage.contextWindow` from the run's fling `status.json`: 1000000 for the Claude models, 272000 for GPT-6 Luna. Close and respawn a run that shows anything else.
+-- Add a reading plan to the brief: line ranges that each return under 45,000 characters, and character slices for longer lines.
+-- Forbid scripted judgments in the role text, then rerun the pilot.
++- Choose a batch budget that GPT-6 Luna can work with. At seed 20261109: 140,000 tokens gives 14 batches with up to 285 entries; 128,000 gives 13 batches with up to 261 entries. Both have batches far above the 70 entries Luna has been tested on.
++- Then redraw the sample and run the curated classification.
+ 
+ ---
+ 
+ # Activity Log
+@@ -94,4 +121,8 @@
+ 
+ ## 2026-11-10T02:14:30.281Z
+ 
+ - **description**: 49 lines → updated (52 lines)
++
++## 2026-11-10T02:25:49.050Z
++
++- **description**: 52 lines → updated (79 lines)

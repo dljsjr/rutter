@@ -1,0 +1,29 @@
+===================================================================
+--- a/RUTTER-17.md
++++ b/RUTTER-17.md
+@@ -1,13 +1,22 @@
+ ---
+ title: "Sprint 3: recover conversation context with show --around"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T17:10:10.699Z
+-updated_at: 2026-11-11T17:10:10.699Z
++updated_at: 2026-11-11T17:10:22.310Z
+ ---
+ 
+ # Sprint 3: recover conversation context with show --around
+ 
++
++---
++
++# Activity Log
++
++## 2026-11-11T17:10:22.311Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

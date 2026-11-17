@@ -1,0 +1,42 @@
+===================================================================
+--- a/RUTTER-1.md
++++ b/RUTTER-1.md
+@@ -5,9 +5,9 @@
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:35.373Z
+-updated_at: 2026-11-09T20:59:34.600Z
++updated_at: 2026-11-09T21:05:32.624Z
+ ---
+ 
+ # Census and classify session JSONL shapes
+ 
+@@ -46,13 +46,15 @@
+ 
+ ## Starting facts (2026-11-09 orientation)
+ 
+ - Format spec: Pi `docs/session-format.md` and `docs/message-types.md` under `node_modules/@earendil-works/pi-coding-agent` in sandpiper-ai.
+-- Corpus: `~/.sandpiper/agent/sessions`, all header version 3. Top-level sessions live at `<cwd-dir>/*.jsonl`; about 250 of them are temp-dir test sessions (about 5.5 MB). Real sessions total about 609 MB.
+-- Fling sub-agent transcripts live under a `subagents/` path segment: `<cwd-dir>/<parent-session>/subagents/*.jsonl` (current layout) or `<cwd-dir>/subagents/<name>/*.jsonl` (older). 52 files, 52 MB. Parent sessions record each child in `custom` entries with `customType` `fling-agent`, including `sessionFile` and `parentSessionFile`.
++- Corpus: `~/.sandpiper/agent/sessions`, all header version 3. Top-level sessions live at `<cwd-dir>/*.jsonl`.
++- Census of 2026-11-09 (`.sandpiper/census/2026-11-09/`, ignored): 620 files, 158,036 entries, no malformed lines, 88 distinct shapes. By scope: 311 sessions (144,308 entries, 561 MB), 250 temp-dir test sessions (2,505 entries, 5.2 MB), 59 sub-agent transcripts (11,223 entries, 56 MB).
++- In session scope by bytes: tool results 288 MB, assistant messages 238 MB, `custom` 12 MB, compactions 8 MB, `custom_message` 7 MB, system messages 3.7 MB, user messages 2.9 MB.
++- Fling sub-agent transcripts live under a `subagents/` path segment: `<cwd-dir>/<parent-session>/subagents/*.jsonl` (current layout) or `<cwd-dir>/subagents/<name>/*.jsonl` (older). Parent sessions record each child in `custom` entries with `customType` `fling-agent`, including `sessionFile` and `parentSessionFile`.
+ - The `read-session-memories` script globs `*/*.jsonl`, so it has never searched sub-agent transcripts.
+ - A naive DuckDB `read_json_auto` over the whole corpus ran out of memory at 12.7 GB.
+-- Branching: 14 of 358 real sessions branch; 5 contain `branch_summary`; 1 forked header.
++- Branching (orientation estimate, not from the census): about 14 sessions branch; 5 contain `branch_summary`; 1 forked header.
+ - Shapes not in the PRD data model: `custom`, `context_edit`, `model_change`, `thinking_level_change`, `label`, system-role messages with `sections`, `bashExecution`, `tool_reference` content blocks.
+ - Most assistant turns already ran on OpenAI or Anthropic providers.
+ 
+ ## Prior art
+@@ -82,4 +84,8 @@
+ ## 2026-11-09T20:59:34.601Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-09T21:05:32.630Z
++
++- **description**: 55 lines → updated (57 lines)

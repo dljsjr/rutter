@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-28.md
++++ b/RUTTER-28.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 4: scope a search by project, session and time"
+-status: NEEDS REVIEW
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T20:58:51.710Z
+-updated_at: 2026-11-11T21:22:26.715Z
++updated_at: 2026-11-11T21:43:53.288Z
+ ---
+ 
+ # Sprint 4: scope a search by project, session and time
+ 
+@@ -24,4 +24,8 @@
+ 
+ ## 2026-11-11T21:22:26.715Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T21:43:53.289Z
++
++- **status**: NEEDS REVIEW → IN PROGRESS

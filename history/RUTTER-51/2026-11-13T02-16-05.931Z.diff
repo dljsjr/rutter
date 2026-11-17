@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-51.md
++++ b/RUTTER-51.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 8: a companion skill that replaces read-session-memories"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-12T22:23:27.922Z
+-updated_at: 2026-11-12T22:23:28.159Z
++updated_at: 2026-11-13T02:16:05.930Z
+ ---
+ 
+ # Sprint 8: a companion skill that replaces read-session-memories
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-12T22:23:28.160Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-13T02:16:05.931Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

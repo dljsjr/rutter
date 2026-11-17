@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-18.md
++++ b/RUTTER-18.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Add show command arguments and context data types"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-11T17:10:22.490Z
+-updated_at: 2026-11-11T17:16:15.697Z
++updated_at: 2026-11-11T17:21:35.787Z
+ ---
+ 
+ # Add show command arguments and context data types
+ 
+@@ -19,4 +19,9 @@
+ 
+ ## 2026-11-11T17:16:15.793Z
+ 
+ - **description**: added (1 line)
++
++## 2026-11-11T17:21:35.831Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

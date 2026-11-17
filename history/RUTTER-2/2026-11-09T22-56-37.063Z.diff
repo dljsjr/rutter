@@ -1,0 +1,35 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -5,9 +5,9 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T22:49:25.247Z
++updated_at: 2026-11-09T22:56:37.057Z
+ ---
+ 
+ # Write session corpus census and classifier sample script
+ 
+@@ -43,9 +43,10 @@
+ - Outside sub-agent transcripts: 146,813 entries, 252.2M o200k tokens, 2.35 bytes per token. Per entry: median 436 tokens, 90th percentile 2,840, 99th 16,776, 99.9th 87,596, largest 2.87M.
+ - 37 entries exceed 272k o200k tokens on their own. All are `read` tool results carrying images.
+ - Claude Haiku 5.5 and Sonnet 5.5 return identical counts. On 12 random whole sessions (562k o200k tokens) Claude counted 1.53 times the o200k tokens (range 1.47 to 1.61); on 3 image-bearing entries, 1.42 times.
+ - GPT-6 Luna (272k window) stays the binding limit: a batch that fills it is about 440k Claude tokens, inside the 1M Claude window.
+-- Unverified: that GPT-6 uses o200k_base. tiktoken 0.14.0 has no `gpt-6` mapping. Check the first GPT-6 Luna run's recorded input tokens against `tokens.tsv`.
++- o200k_base matches GPT-6 Luna, verified 2026-11-09. A Luna sub-agent (thinking off) read three files one per request; the growth in its recorded prompt tokens (`input` plus `cacheRead`), less the 63-token cost of a control read, was 1 token above the tiktoken count each time: prose 9,420 against 9,419, raw transcript lines 16,015 against 16,014, base64 image data 25,255 against 25,254. tiktoken 0.14.0 itself has no `gpt-6` mapping.
++- From the same probe: a fling sub-agent on Luna starts at about 8,100 prompt tokens before any batch content, and each `read` call costs about 63 tokens beyond the text it returns. Probe files: `.sandpiper/census/2026-11-09/luna-baseline/`.
+ 
+ ## Progress
+ 
+ - Census: done 2026-11-09. `scripts/census.sh [-r ROOT] OUT_DIR` writes `files.tsv` (snapshot), `entries.tsv` (per-entry index), `shapes.tsv`, and `paths.tsv`. Tests: `sh tests/census_test.sh`. First run: `.sandpiper/census/2026-11-09/` (ignored), 62 seconds, 620 files, 158,036 entries.
+@@ -80,4 +81,8 @@
+ 
+ ## 2026-11-09T22:49:25.251Z
+ 
+ - **description**: 29 lines → updated (40 lines)
++
++## 2026-11-09T22:56:37.063Z
++
++- **description**: 40 lines → updated (41 lines)

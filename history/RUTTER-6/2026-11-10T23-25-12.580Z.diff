@@ -1,0 +1,34 @@
+===================================================================
+--- a/RUTTER-6.md
++++ b/RUTTER-6.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Set up the Rust project, argument parsing and session fixtures"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-10T23:24:52.628Z
+-updated_at: 2026-11-10T23:24:52.628Z
++updated_at: 2026-11-10T23:25:12.579Z
+ ---
+ 
+ # Set up the Rust project, argument parsing and session fixtures
+ 
+@@ -27,4 +27,13 @@
+ 
+ - Tests cover: `--help` lists `search`; a missing `--keyword`, a keyword with no terms and a limit below 1 each exit with status 2; `--dir` is accepted before and after `search`.
+ - Every fixture line except the cut-off last line parses as JSON, and `jj st` shows the fixtures as tracked.
+ - The three checks pass.
++
++---
++
++# Activity Log
++
++## 2026-11-10T23:25:12.580Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

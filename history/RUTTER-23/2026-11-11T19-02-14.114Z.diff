@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-23.md
++++ b/RUTTER-23.md
+@@ -5,13 +5,14 @@
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T18:59:35.165Z
+-updated_at: 2026-11-11T19:02:13.493Z
++updated_at: 2026-11-11T19:02:14.111Z
+ ---
+ 
+ # Remove defensive code for unreachable producer states
+ 
++Cleanup of the four material RUTTER-22 audit findings, within the current sprint. First remove cycle/overlap defenses. Then tighten metadata decoding, simplify checked search invariants and remove renderer re-canonicalization on separate files. Specification: .sandpiper/docs/sprints/sprint-03.md, Cleanup contract. Manual aggregate query over 150936 valid non-header entries in the actual supported top-level session corpus found zero missing ids and zero missing timestamps on 2026-11-11. No transcript text was selected. Preserve valid CLI behavior and real external failures. No unrelated script or optional-nit cleanup.
+ 
+ ---
+ 
+ # Activity Log
+@@ -19,4 +20,8 @@
+ ## 2026-11-11T19:02:13.495Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-11T19:02:14.114Z
++
++- **description**: added (1 line)

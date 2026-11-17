@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-12.md
++++ b/RUTTER-12.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Add the six kinds and the include and exclude options"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-11T16:00:29.003Z
+-updated_at: 2026-11-11T16:08:19.181Z
++updated_at: 2026-11-11T16:39:26.048Z
+ ---
+ 
+ # Add the six kinds and the include and exclude options
+ 
+@@ -36,4 +37,9 @@
+ 
+ ## 2026-11-11T16:08:19.185Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-11T16:39:26.049Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

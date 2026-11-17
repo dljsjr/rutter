@@ -1,0 +1,62 @@
+===================================================================
+--- a/RUTTER-2.md
++++ b/RUTTER-2.md
+@@ -1,31 +1,48 @@
+ ---
+-title: "Write session corpus census script"
++title: "Write session corpus census and classifier sample script"
+ status: NOT STARTED
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: USER
+ created_at: 2026-11-09T17:48:40.651Z
+-updated_at: 2026-11-09T17:48:40.651Z
++updated_at: 2026-11-09T18:08:12.340Z
+ ---
+ 
+-# Write session corpus census script
++# Write session corpus census and classifier sample script
+ 
+-Write a rerunnable script that inventories every entry shape in the session corpus.
++Write a rerunnable script that inventories the session corpus and draws the raw sample the classifiers will read.
+ 
+-## Requirements
++## Census requirements
+ 
+ - Read-only over `~/.sandpiper/agent/sessions` (root overridable).
+ - Stream file by file; do not load the corpus into memory at once.
+ - Shape key: entry `type`, message `role`, `customType`, and content-block `type`. Refine if the census shows a better key.
+ - Per shape: entry count, file count, total bytes, first and last seen timestamps, and the set of field paths present.
+-- Separate real sessions from temp-dir test sessions (`--private-var-folders-*`, `--private-tmp-*`).
+-- Machine-readable output that the classifier prompts can consume.
++- Record whether each session lives in a temp-dir cwd (`--private-var-folders-*`, `--private-tmp-*`). Record it; do not exclude it.
++- Machine-readable output.
+ 
+-## Open question
++## Classifier sample requirements
+ 
+-Classifiers probably need example values to judge each shape, not just counts. Decide whether the census emits truncated samples, and how content is bounded, together with the classifier input design (sibling subtasks).
++Per RUTTER-1, classifiers judge raw data and nothing is pre-filtered by value. The corpus (609 MB) cannot fit in a 272k context, so the sample must be drawn mechanically.
+ 
++Proposed (not yet agreed):
++
++- Seeded and reproducible; every classifier reads the identical sample.
++- Whole-session windows: a few randomly chosen sessions, each as a contiguous run of raw entries, so entries are judged in conversational context.
++- Per-shape entries: up to a fixed number of random raw entries for every census shape, all of them for rare shapes, so nothing structural goes unseen.
++- Raw JSON lines, unprojected. The only alteration is truncating very long string values with a marker that records the original length.
++- Total sized well under 272k tokens.
++
+ ## Notes
+ 
+-Proposed implementation: POSIX `sh` plus `jq`. A `jq` pass over the full corpus completed during orientation.
++`jq` handles the census but has no random number generator. Choose the implementation language when building the sampler.
++
++---
++
++# Activity Log
++
++## 2026-11-09T18:08:12.341Z
++
++- **title**: Write session corpus census script → Write session corpus census and classifier sample script
++- **description**: 18 lines → updated (26 lines)

@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-51.md
++++ b/RUTTER-51.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Sprint 8: a companion skill that replaces read-session-memories"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-12T22:23:27.922Z
+-updated_at: 2026-11-12T22:23:27.922Z
++updated_at: 2026-11-12T22:23:28.159Z
+ ---
+ 
+ # Sprint 8: a companion skill that replaces read-session-memories
+ 
+ Accepted next vertical slice: install rutter on PATH, write the rutter skill (skills/rutter/SKILL.md) with a skill-authoring workflow, field test it with one or two sub-agents (no evals or hill climb, per the user), then switch the maintainer's agent setup from read-session-memories to rutter. Specification: .sandpiper/docs/sprints/sprint-08.md.
++
++---
++
++# Activity Log
++
++## 2026-11-12T22:23:28.160Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

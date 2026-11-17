@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-55.md
++++ b/RUTTER-55.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Switch the skill catalogue and guidance to rutter"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-12T22:23:28.111Z
+-updated_at: 2026-11-12T22:23:28.111Z
++updated_at: 2026-11-13T02:14:42.110Z
+ ---
+ 
+ # Switch the skill catalogue and guidance to rutter
+ 
+ Switch the maintainer's own agent setup from the old read-session-memories skill to rutter (outside this repository). With the user's agreement. Spec: .sandpiper/docs/sprints/sprint-08.md.
++
++---
++
++# Activity Log
++
++## 2026-11-13T02:14:42.111Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

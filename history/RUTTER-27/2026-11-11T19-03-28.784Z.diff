@@ -1,0 +1,23 @@
+===================================================================
+--- a/RUTTER-27.md
++++ b/RUTTER-27.md
+@@ -5,9 +5,18 @@
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: AGENT
+ created_at: 2026-11-11T19:02:13.951Z
+-updated_at: 2026-11-11T19:02:13.951Z
++updated_at: 2026-11-11T19:03:28.782Z
+ ---
+ 
+ # Render canonical kinds without sorting them again
+ 
++Specification: sprint-03.md Cleanup contract. Own src/output.rs, tests/output.rs and only missing_timestamps_leave_empty_fields_for_anchor_and_other_entries in tests/show_output.rs. Render searched and not_searched lists in supplied order, because producers already guarantee canonical order. Remove/rewrite the two unordered-input tests to represent reachable canonical inputs. Remove the missing-timestamp-only formatting contract or use normal producer metadata instead; do not modify show_output.rs. Preserve output for supported callers, snippets and all valid formatting. Refactor-stage baseline green before/after; do not manufacture RED. No .sandpiper/dependencies.
++
++---
++
++# Activity Log
++
++## 2026-11-11T19:03:28.784Z
++
++- **description**: added (1 line)
