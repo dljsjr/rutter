@@ -2,3 +2,4 @@
 .sandpiper/
 
 /target/
+.DS_Store

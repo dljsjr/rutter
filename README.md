@@ -25,12 +25,12 @@ cargo install --path . --locked
 
 The repository is also a pi package and a Claude Code plugin. Either one gives agents the `rutter` command and the [companion skill](skills/rutter/SKILL.md), which teaches them the commands for common questions about past sessions. Both need a Rust toolchain and the `duckdb` command, version 2.0 or later, on the machine.
 
-Install from the repository's git URL:
+Install from GitHub:
 
-| Harness         | Install                                                                                  | Update                               |
-| --------------- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
-| pi or Sandpiper | `pi install git:<REPOSITORY>` or `sandpiper install git:<REPOSITORY>`                    | `pi update` or `sandpiper update`    |
-| Claude Code     | `claude plugin marketplace add <REPOSITORY>`, then `claude plugin install rutter@rutter` | `claude plugin update rutter@rutter` |
+| Harness         | Install                                                                                       | Update                               |
+| --------------- | --------------------------------------------------------------------------------------------- | ------------------------------------ |
+| pi or Sandpiper | `pi install git:github.com/dljsjr/rutter` or `sandpiper install git:github.com/dljsjr/rutter` | `pi update` or `sandpiper update`    |
+| Claude Code     | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter`     | `claude plugin update rutter@rutter` |
 
 Each harness works from its own clone and builds it with `scripts/setup.sh`: pi when it installs or updates the package, and Claude Code at the start of the first session after an install or update, in the background. A Claude Code session reports a failed build to the agent. Until the build finishes, `rutter` says that it is not built yet.
 
@@ -38,7 +38,7 @@ Both harnesses put the package's `bin/` after the directories already on `PATH`.
 
 ## Develop the package
 
-To try the checkout in one session without installing it:
+To try a checkout in one session without installing it, run one of these from the repository root:
 
 ```sh
 sandpiper -e .
@@ -256,3 +256,9 @@ Regex search, opt-in kinds, custom-type and tool-name filters, and JSONL, table 
 - [Product requirements](docs/prd.md)
 - [Search design and measurements](.sandpiper/docs/research/search-design.md)
 - [Implementation status and verification](.sandpiper/docs/work-plan.md)
+
+## License
+
+Copyright © 2026 Doug Stephen.
+
+The rutter program, which is its source code, tests, fixtures, packaging and scripts, is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). The documentation in `README.md` and `docs/`, and the agent skill in `skills/`, are licensed under the [Creative Commons Attribution 4.0 International License](LICENSE-DOCS) (CC BY 4.0).

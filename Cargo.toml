@@ -2,6 +2,10 @@
 name = "rutter"
 version = "0.1.0"
 edition = "2024"
+description = "Search and read the session history of coding agents"
+license = "AGPL-3.0-only"
+repository = "https://github.com/dljsjr/rutter"
+readme = "README.md"
 
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }

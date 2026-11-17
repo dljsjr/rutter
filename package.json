@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "description": "Search and read past coding-agent sessions with the rutter CLI",
+  "license": "AGPL-3.0-only AND CC-BY-4.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dljsjr/rutter.git"
+  },
   "keywords": [
     "pi-package"
   ],

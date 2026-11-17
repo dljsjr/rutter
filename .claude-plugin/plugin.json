@@ -1,5 +1,9 @@
 {
   "name": "rutter",
   "description": "Search and read past coding-agent sessions with the rutter CLI",
-  "author": { "name": "Doug Stephen" }
+  "author": {
+    "name": "Doug Stephen"
+  },
+  "license": "AGPL-3.0-only AND CC-BY-4.0",
+  "repository": "https://github.com/dljsjr/rutter"
 }
