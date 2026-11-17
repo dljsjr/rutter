@@ -61,7 +61,7 @@ impl Harness {
 
     pub fn default_root(self, home: &Path) -> PathBuf {
         match self {
-            Self::Pi => home.join(".sandpiper/agent/sessions"),
+            Self::Pi => home.join(".pi/agent/sessions"),
             Self::ClaudeCode => home.join(".claude/projects"),
         }
     }

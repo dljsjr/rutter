@@ -79,6 +79,8 @@ fn clean_command() -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
     for variable in [
         "AI_AGENT",
+        "PI_CODING_AGENT_DIR",
+        "PI_CODING_AGENT_SESSION_DIR",
         "PI_SESSION_ID",
         "SANDPIPER_SESSION_ID",
         "PI_SESSION_FILE",

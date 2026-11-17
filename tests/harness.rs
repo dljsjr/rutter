@@ -74,7 +74,7 @@ fn claude_code_default_root_uses_the_given_home() {
 fn pi_default_root_uses_the_given_home() {
     assert_eq!(
         Harness::Pi.default_root(Path::new("/home/test")),
-        Path::new("/home/test/.sandpiper/agent/sessions")
+        Path::new("/home/test/.pi/agent/sessions")
     );
 }
 

@@ -94,14 +94,30 @@ fn run(cli: Cli) -> Result<String, Error> {
     let harness = cli
         .harness
         .unwrap_or_else(|| rutter::harness::Harness::detect(ai_agent.as_deref()));
-    let source = rutter::cli::source(harness, cli.root, cli.session_dir, &home);
+    let pi_agent_dir = std::env::var_os("PI_CODING_AGENT_DIR").map(std::path::PathBuf::from);
+    let pi_session_dir =
+        std::env::var_os("PI_CODING_AGENT_SESSION_DIR").map(std::path::PathBuf::from);
+    let explicit_session_dir = cli.session_dir.is_some();
+    let source = rutter::cli::source(
+        harness,
+        cli.root,
+        cli.session_dir,
+        &home,
+        rutter::cli::SourceDefaults {
+            ai_agent: ai_agent.as_deref(),
+            pi_agent_dir: pi_agent_dir.as_deref(),
+            pi_session_dir: pi_session_dir.as_deref(),
+        },
+    );
     if matches!(&cli.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } if scope.project.is_some())
         && matches!(source.location, Location::SessionDir(_))
     {
-        return Err(Error::Usage(
+        let message = if explicit_session_dir {
             "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
-                .into(),
-        ));
+        } else {
+            "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
+        };
+        return Err(Error::Usage(message.into()));
     }
     Ok(match cli.command {
         Command::Sessions { limit, scope } => {

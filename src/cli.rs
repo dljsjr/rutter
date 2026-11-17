@@ -133,16 +133,46 @@ pub struct ScopeArgs {
     pub until: Option<String>,
 }
 
+#[derive(Default)]
+pub struct SourceDefaults<'a> {
+    pub ai_agent: Option<&'a str>,
+    pub pi_agent_dir: Option<&'a std::path::Path>,
+    pub pi_session_dir: Option<&'a std::path::Path>,
+}
+
 pub fn source(
     harness: crate::harness::Harness,
     root: Option<std::path::PathBuf>,
     session_dir: Option<std::path::PathBuf>,
     home: &std::path::Path,
+    defaults: SourceDefaults<'_>,
 ) -> crate::scope::Source {
     use crate::scope::{Location, Source};
-    let location = match session_dir {
-        Some(session_dir) => Location::SessionDir(session_dir),
-        None => Location::Root(root.unwrap_or_else(|| harness.default_root(home))),
+    let expand_home = |path: &std::path::Path| match path.strip_prefix("~") {
+        Ok(relative) => home.join(relative),
+        Err(_) => path.to_path_buf(),
+    };
+    let location = match (session_dir, root) {
+        (Some(path), _) => Location::SessionDir(path),
+        (None, Some(path)) => Location::Root(path),
+        (None, None) if harness == crate::harness::Harness::Pi => {
+            if let Some(path) = defaults
+                .pi_session_dir
+                .filter(|path| !path.as_os_str().is_empty())
+            {
+                Location::SessionDir(expand_home(path))
+            } else if let Some(path) = defaults
+                .pi_agent_dir
+                .filter(|path| !path.as_os_str().is_empty())
+            {
+                Location::Root(expand_home(path).join("sessions"))
+            } else if defaults.ai_agent == Some("sandpiper") {
+                Location::Root(home.join(".sandpiper/agent/sessions"))
+            } else {
+                Location::Root(harness.default_root(home))
+            }
+        }
+        (None, None) => Location::Root(harness.default_root(home)),
     };
     Source { harness, location }
 }
