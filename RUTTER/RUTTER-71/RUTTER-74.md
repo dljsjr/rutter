@@ -1,12 +1,12 @@
 ---
 title: "Reorganize and rewrite the documentation for publication"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-17T17:27:32.633Z
-updated_at: 2026-11-17T17:27:33.406Z
+updated_at: 2026-11-17T17:51:09.290Z
 ---
 
 # Reorganize and rewrite the documentation for publication
@@ -21,3 +21,7 @@ Tracked .sandpiper split, PRD to .sandpiper/docs, sprints 1-8 to archive, Diatax
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-11-17T17:51:09.298Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
