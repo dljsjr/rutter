@@ -1,12 +1,12 @@
 ---
 title: "The Claude Code reader"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: "r84"
 reporter: AGENT
 created_at: 2026-11-18T20:21:22.919Z
-updated_at: 2026-11-18T20:44:48.135Z
+updated_at: 2026-11-18T21:03:53.628Z
 ---
 
 # The Claude Code reader
@@ -21,3 +21,7 @@ Sprint 10 task 2 (after RUTTER-83, parallel with RUTTER-85): Rust reader in harn
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → r84
+
+## 2026-11-18T21:03:53.629Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
