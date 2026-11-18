@@ -1,4 +1,9 @@
-use rutter::output::snippet;
+fn snippet(text: &str, terms: &[&str]) -> String {
+    let anchor = rutter::rank::terms(&terms.join(" "))
+        .ok()
+        .and_then(|terms| rutter::rank::first_match(&terms, text));
+    rutter::output::snippet(text, anchor)
+}
 
 #[test]
 fn whitespace_runs_become_one_space() {
@@ -9,7 +14,7 @@ fn whitespace_runs_become_one_space() {
 fn long_text_with_early_term_has_trailing_ellipsis() {
     let text = format!("term{}", "x".repeat(200));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("{}…", "term".to_owned() + &"x".repeat(156))
     );
 }
@@ -18,7 +23,7 @@ fn long_text_with_early_term_has_trailing_ellipsis() {
 fn middle_term_has_sixty_characters_of_context_and_both_ellipses() {
     let text = format!("{}term{}", "x".repeat(100), "y".repeat(150));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("…{}term{}…", "x".repeat(60), "y".repeat(96))
     );
 }
@@ -34,11 +39,7 @@ fn one_hit_renders_exactly() {
         kind: Kind::Assistant,
         text: "hello".into(),
     };
-    let hits = [Hit {
-        block: &block,
-        score: 1.875,
-        snippet: "hello".into(),
-    }];
+    let hits = [Hit::new(&block, 1.875, "hello".into())];
     assert_eq!(
         render(&hits, 1, &[Kind::User, Kind::Assistant], &[]),
         "1. 2026-01-01  assistant  session s1  entry e1  score 1.88
@@ -51,14 +52,14 @@ fn one_hit_renders_exactly() {
 
 #[test]
 fn short_text_is_returned_whole() {
-    assert_eq!(snippet("short text", &["text".into()]), "short text");
+    assert_eq!(snippet("short text", &["text"]), "short text");
 }
 
 #[test]
 fn term_near_end_has_only_leading_ellipsis() {
     let text = format!("{}term!", "x".repeat(120));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("…{}term!", "x".repeat(60))
     );
 }
@@ -81,7 +82,7 @@ fn earliest_of_multiple_terms_wins_regardless_of_order() {
         "z".repeat(100)
     );
     assert_eq!(
-        snippet(&text, &["second".into(), "first".into()]),
+        snippet(&text, &["second", "first"]),
         format!("…{}first{}secon…", "x".repeat(60), "y".repeat(90))
     );
 }
@@ -90,7 +91,7 @@ fn earliest_of_multiple_terms_wins_regardless_of_order() {
 fn term_matching_ignores_text_case() {
     let text = format!("{}TeRm!", "x".repeat(100));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("…{}TeRm!", "x".repeat(60))
     );
 }
@@ -98,7 +99,7 @@ fn term_matching_ignores_text_case() {
 #[test]
 fn no_occurrence_starts_at_beginning() {
     assert_eq!(
-        snippet(&"a".repeat(170), &["missing".into()]),
+        snippet(&"a".repeat(170), &["missing"]),
         format!("{}…", "a".repeat(160))
     );
 }
@@ -115,7 +116,7 @@ fn multibyte_text_is_cut_at_character_boundaries() {
 fn expanding_lowercase_before_term_preserves_character_position() {
     let text = format!("İ{}term!", "x".repeat(90));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("…{}term!", "x".repeat(60))
     );
 }
@@ -145,16 +146,8 @@ fn multiple_hits_have_ranks_and_plural_summary() {
         text: "text".into(),
     };
     let hits = [
-        Hit {
-            block: &block,
-            score: 2.0,
-            snippet: "a".into(),
-        },
-        Hit {
-            block: &block,
-            score: 0.5,
-            snippet: "b".into(),
-        },
+        Hit::new(&block, 2.0, "a".into()),
+        Hit::new(&block, 0.5, "b".into()),
     ];
     assert_eq!(
         render(&hits, 2, &[Kind::User, Kind::Assistant], &[]),
@@ -170,7 +163,7 @@ fn multiple_hits_have_ranks_and_plural_summary() {
 fn match_inside_expanded_lowercase_maps_to_original_character() {
     let text = format!("{}İ!", "x".repeat(80));
     assert_eq!(
-        snippet(&text, &["\u{0307}".into()]),
+        snippet(&text, &["\u{0307}"]),
         format!("…{}İ!", "x".repeat(60))
     );
 }
@@ -188,11 +181,7 @@ fn summary_names_searched_kinds_in_every_form() {
         kind: Kind::User,
         text: "x".into(),
     };
-    let hits = [Hit {
-        block: &block,
-        score: 1.0,
-        snippet: "x".into(),
-    }];
+    let hits = [Hit::new(&block, 1.0, "x".into())];
     let searched = [Kind::User, Kind::Thinking];
     assert_eq!(
         render(&[], 0, &searched, &[]),
@@ -212,16 +201,8 @@ fn summary_names_searched_kinds_in_every_form() {
 "
     ));
     let hits = [
-        Hit {
-            block: &block,
-            score: 1.0,
-            snippet: "x".into(),
-        },
-        Hit {
-            block: &block,
-            score: 1.0,
-            snippet: "x".into(),
-        },
+        Hit::new(&block, 1.0, "x".into()),
+        Hit::new(&block, 1.0, "x".into()),
     ];
     assert!(render(&hits, 2, &searched, &[]).ends_with(
         "2 matches in user, thinking.
@@ -241,9 +222,20 @@ fn empty_not_searched_adds_no_line() {
 
 #[test]
 fn one_unsearched_kind_is_printed() {
-    use rutter::{block::Kind, output::render};
+    use rutter::{
+        block::Kind,
+        output::{NotSearched, render},
+    };
     assert_eq!(
-        render(&[], 0, &[Kind::User], &[(Kind::Thinking, 1)]),
+        render(
+            &[],
+            0,
+            &[Kind::User],
+            &[NotSearched {
+                kind: Kind::Thinking,
+                count: 1
+            }]
+        ),
         "No matches in user.
 Not searched: thinking 1.
 "
@@ -252,13 +244,25 @@ Not searched: thinking 1.
 
 #[test]
 fn multiple_unsearched_kinds_and_counts_are_printed() {
-    use rutter::{block::Kind, output::render};
+    use rutter::{
+        block::Kind,
+        output::{NotSearched, render},
+    };
     assert_eq!(
         render(
             &[],
             0,
             &[Kind::User],
-            &[(Kind::Thinking, 1), (Kind::ToolResult, 2)]
+            &[
+                NotSearched {
+                    kind: Kind::Thinking,
+                    count: 1
+                },
+                NotSearched {
+                    kind: Kind::ToolResult,
+                    count: 2
+                }
+            ]
         ),
         "No matches in user.
 Not searched: thinking 1, tool_result 2.
@@ -268,9 +272,20 @@ Not searched: thinking 1, tool_result 2.
 
 #[test]
 fn unsearched_zero_count_is_printed() {
-    use rutter::{block::Kind, output::render};
+    use rutter::{
+        block::Kind,
+        output::{NotSearched, render},
+    };
     assert_eq!(
-        render(&[], 0, &[Kind::User], &[(Kind::Assistant, 0)]),
+        render(
+            &[],
+            0,
+            &[Kind::User],
+            &[NotSearched {
+                kind: Kind::Assistant,
+                count: 0
+            }]
+        ),
         "No matches in user.
 Not searched: assistant 0.
 "
@@ -281,7 +296,7 @@ Not searched: assistant 0.
 fn not_searched_follows_single_match_summary() {
     use rutter::{
         block::{Kind, TextBlock},
-        output::{Hit, render},
+        output::{Hit, NotSearched, render},
     };
     let block = TextBlock {
         session_id: "s".into(),
@@ -290,13 +305,17 @@ fn not_searched_follows_single_match_summary() {
         kind: Kind::User,
         text: "x".into(),
     };
-    let hit = Hit {
-        block: &block,
-        score: 1.0,
-        snippet: "x".into(),
-    };
+    let hit = Hit::new(&block, 1.0, "x".into());
     assert_eq!(
-        render(&[hit], 1, &[Kind::User], &[(Kind::Thinking, 1)]),
+        render(
+            &[hit],
+            1,
+            &[Kind::User],
+            &[NotSearched {
+                kind: Kind::Thinking,
+                count: 1
+            }]
+        ),
         "1. t  user  session s  entry e  score 1.00
     x
 
@@ -310,7 +329,7 @@ Not searched: thinking 1.
 fn not_searched_follows_plural_match_summary() {
     use rutter::{
         block::{Kind, TextBlock},
-        output::{Hit, render},
+        output::{Hit, NotSearched, render},
     };
     let block = TextBlock {
         session_id: "s".into(),
@@ -320,19 +339,19 @@ fn not_searched_follows_plural_match_summary() {
         text: "x".into(),
     };
     let hits = [
-        Hit {
-            block: &block,
-            score: 1.0,
-            snippet: "x".into(),
-        },
-        Hit {
-            block: &block,
-            score: 1.0,
-            snippet: "x".into(),
-        },
+        Hit::new(&block, 1.0, "x".into()),
+        Hit::new(&block, 1.0, "x".into()),
     ];
     assert_eq!(
-        render(&hits, 2, &[Kind::User], &[(Kind::Thinking, 1)]),
+        render(
+            &hits,
+            2,
+            &[Kind::User],
+            &[NotSearched {
+                kind: Kind::Thinking,
+                count: 1
+            }]
+        ),
         "1. t  user  session s  entry e  score 1.00
     x
 
@@ -349,7 +368,7 @@ Not searched: thinking 1.
 fn not_searched_follows_limited_match_summary() {
     use rutter::{
         block::{Kind, TextBlock},
-        output::{Hit, render},
+        output::{Hit, NotSearched, render},
     };
     let block = TextBlock {
         session_id: "s".into(),
@@ -358,13 +377,17 @@ fn not_searched_follows_limited_match_summary() {
         kind: Kind::User,
         text: "x".into(),
     };
-    let hit = Hit {
-        block: &block,
-        score: 1.0,
-        snippet: "x".into(),
-    };
+    let hit = Hit::new(&block, 1.0, "x".into());
     assert_eq!(
-        render(&[hit], 2, &[Kind::User], &[(Kind::Thinking, 1)]),
+        render(
+            &[hit],
+            2,
+            &[Kind::User],
+            &[NotSearched {
+                kind: Kind::Thinking,
+                count: 1
+            }]
+        ),
         "1. t  user  session s  entry e  score 1.00
     x
 
@@ -399,7 +422,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
 #[test]
 fn selection_scope_serializes_every_scope_line_fact_in_order() {
     use rutter::harness::Harness;
-    use rutter::output::{scope_line, selection_scope, selection_scope_line};
+    use rutter::output::selection_scope;
     use rutter::scope::{Project, Scope, Selection, SessionFile, Target};
     use rutter::time::TimeRange;
     let selection = Selection {
@@ -437,10 +460,6 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             };
             let report = selection_scope(harness, &selection, &scope, &range);
             assert_eq!(
-                scope_line(&report),
-                selection_scope_line(harness, &selection, &scope, &range)
-            );
-            assert_eq!(
                 serde_json::to_string(&report).unwrap(),
                 format!(
                     "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"nested\":true,\"active_excluded\":true}}",
@@ -452,8 +471,8 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
     }
 }
 
-mod selection_scope_line {
-    use rutter::output::selection_scope_line;
+mod selection_scope_text {
+    use rutter::output::{scope_line, selection_scope};
     use rutter::scope::{Project, Scope, Selection, SessionFile, Target};
     use rutter::time::TimeRange;
     use std::path::Path;
@@ -479,12 +498,12 @@ mod selection_scope_line {
             active_file: None,
         };
         assert_eq!(
-            selection_scope_line(
+            scope_line(&selection_scope(
                 rutter::harness::Harness::Pi,
                 &selection(),
                 &scope,
                 &TimeRange::default()
-            ),
+            )),
             "Scope: 1 session; harness pi.\n"
         );
         let selection = Selection {
@@ -492,12 +511,12 @@ mod selection_scope_line {
             ..selection()
         };
         assert_eq!(
-            selection_scope_line(
+            scope_line(&selection_scope(
                 rutter::harness::Harness::Pi,
                 &selection,
                 &scope,
                 &TimeRange::default()
-            ),
+            )),
             "Scope: 1 session; harness pi; active session excluded.\n"
         );
     }
@@ -516,7 +535,12 @@ mod selection_scope_line {
             active_file: None,
         };
         assert_eq!(
-            selection_scope_line(rutter::harness::Harness::Pi, &selection(), &scope, &range),
+            scope_line(&selection_scope(
+                rutter::harness::Harness::Pi,
+                &selection(),
+                &scope,
+                &range
+            )),
             "Scope: 1 session; harness pi; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.\n"
         );
     }
@@ -530,12 +554,12 @@ mod selection_scope_line {
             active_file: None,
         };
         assert_eq!(
-            selection_scope_line(
+            scope_line(&selection_scope(
                 rutter::harness::Harness::Pi,
                 &selection(),
                 &scope,
                 &TimeRange::default()
-            ),
+            )),
             "Scope: 1 session; harness pi; session chosen.\n"
         );
     }
@@ -553,12 +577,12 @@ mod selection_scope_line {
             active_file: None,
         };
         assert_eq!(
-            selection_scope_line(
+            scope_line(&selection_scope(
                 rutter::harness::Harness::Pi,
                 &selection(),
                 &scope,
                 &TimeRange::default()
-            ),
+            )),
             "Scope: 1 session; harness pi; project /work/project.\n"
         );
     }
@@ -713,7 +737,7 @@ mod scope_line {
 fn match_found_only_after_normalization_is_centred() {
     let text = format!("{}ＨＡＲＢＯＲ{}", "x".repeat(100), "y".repeat(150));
     assert_eq!(
-        snippet(&text, &["harbor".into()]),
+        snippet(&text, &["harbor"]),
         format!("…{}ＨＡＲＢＯＲ{}…", "x".repeat(60), "y".repeat(94))
     );
 }
@@ -722,7 +746,7 @@ fn match_found_only_after_normalization_is_centred() {
 fn characters_that_expand_when_normalized_do_not_shift_the_match() {
     let text = format!("{}term!{}", "ﬃ".repeat(100), "y".repeat(150));
     assert_eq!(
-        snippet(&text, &["term".into()]),
+        snippet(&text, &["term"]),
         format!("…{}term!{}…", "ﬃ".repeat(60), "y".repeat(95))
     );
 }
@@ -731,7 +755,38 @@ fn characters_that_expand_when_normalized_do_not_shift_the_match() {
 fn match_across_a_base_letter_and_a_combining_mark_is_found() {
     let text = format!("{}cafe\u{301}!{}", "x".repeat(100), "y".repeat(150));
     assert_eq!(
-        snippet(&text, &["café".into()]),
+        snippet(&text, &["café"]),
         format!("…{}cafe\u{301}!{}…", "x".repeat(60), "y".repeat(94))
+    );
+}
+
+#[test]
+fn whitespace_collapsed_before_the_match_does_not_shift_the_window() {
+    let text = format!(
+        "{}{}term{}",
+        "\n".repeat(300),
+        "x".repeat(100),
+        "y".repeat(150)
+    );
+    assert_eq!(
+        snippet(&text, &["term"]),
+        format!("…{}term{}…", "x".repeat(60), "y".repeat(96))
+    );
+}
+
+#[test]
+fn hit_serializes_its_coordinates_in_order_with_the_score_as_the_text_shows_it() {
+    use rutter::block::{Kind, TextBlock};
+    use rutter::output::Hit;
+    let block = TextBlock {
+        session_id: "s1".into(),
+        entry_id: "e1".into(),
+        timestamp: "2026-01-01".into(),
+        kind: Kind::ToolResult,
+        text: "hello".into(),
+    };
+    assert_eq!(
+        serde_json::to_string(&Hit::new(&block, 1.875, "hello".into())).unwrap(),
+        "{\"session_id\":\"s1\",\"entry_id\":\"e1\",\"timestamp\":\"2026-01-01\",\"kind\":\"tool_result\",\"score\":1.88,\"snippet\":\"hello\"}"
     );
 }

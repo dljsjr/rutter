@@ -40,6 +40,39 @@ pub fn count_matches(terms: &Terms, normalized: &[&str]) -> usize {
         .count()
 }
 
+pub fn first_match(terms: &Terms, text: &str) -> Option<usize> {
+    let normalized = normalize(text);
+    let first = terms
+        .as_slice()
+        .iter()
+        .filter_map(|term| Finder::new(term).find(normalized.as_bytes()))
+        .min()?;
+    if text.is_ascii() {
+        return Some(first);
+    }
+    let ends: Vec<usize> = text
+        .char_indices()
+        .map(|(index, c)| index + c.len_utf8())
+        .collect();
+    let covers = |chars: usize| {
+        chars
+            .checked_sub(1)
+            .and_then(|last| ends.get(last))
+            .and_then(|end| text.get(..*end))
+            .is_some_and(|prefix| normalize(prefix).len() > first)
+    };
+    let (mut low, mut high) = (1, ends.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if covers(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Some(low.saturating_sub(1))
+}
+
 pub struct Match {
     pub index: usize,
     pub score: f64,

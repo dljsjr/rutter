@@ -1,4 +1,4 @@
-use rutter::rank::{rank, terms};
+use rutter::rank::{first_match, rank, terms};
 
 #[test]
 fn terms_split_whitespace_and_collapse_repeats_in_order() {
@@ -110,4 +110,39 @@ fn count_several_matching_blocks() {
 #[test]
 fn count_no_blocks_is_zero() {
     assert_eq!(rutter::rank::count_matches(&terms("cat").unwrap(), &[]), 0);
+}
+
+#[test]
+fn first_match_is_the_character_position_of_the_earliest_term() {
+    let terms = terms("second first").unwrap();
+    assert_eq!(first_match(&terms, "ab first cd second"), Some(3));
+}
+
+#[test]
+fn first_match_is_none_when_no_term_occurs() {
+    assert_eq!(first_match(&terms("missing").unwrap(), "some text"), None);
+}
+
+#[test]
+fn first_match_found_only_after_normalization_points_at_the_original_character() {
+    let text = format!("{}ＨＡＲＢＯＲ", "x".repeat(100));
+    assert_eq!(first_match(&terms("harbor").unwrap(), &text), Some(100));
+}
+
+#[test]
+fn first_match_is_not_shifted_by_characters_that_expand_when_normalized() {
+    let text = format!("{}term", "ﬃ".repeat(100));
+    assert_eq!(first_match(&terms("term").unwrap(), &text), Some(100));
+}
+
+#[test]
+fn first_match_inside_an_expanded_lowercase_maps_to_the_original_character() {
+    let text = format!("{}İ!", "x".repeat(80));
+    assert_eq!(first_match(&terms("\u{0307}").unwrap(), &text), Some(80));
+}
+
+#[test]
+fn first_match_across_a_base_letter_and_a_combining_mark_is_found() {
+    let text = format!("{}cafe\u{301}!", "x".repeat(100));
+    assert_eq!(first_match(&terms("café").unwrap(), &text), Some(100));
 }

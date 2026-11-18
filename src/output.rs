@@ -1,58 +1,29 @@
 use crate::block::{Kind, TextBlock};
-use crate::normalize::normalize;
 use crate::scope::{Scope, Selection, Target};
 use crate::time::TimeRange;
 use std::fmt::Write;
 
-fn first_match_position(text: &str, terms: &[String]) -> usize {
-    if terms.is_empty() {
-        return 0;
-    }
-    let normalized = normalize(text);
-    let Some(first) = terms.iter().filter_map(|term| normalized.find(term)).min() else {
-        return 0;
-    };
-    if text.is_ascii() {
-        return first;
-    }
-    let ends: Vec<usize> = text
-        .char_indices()
-        .map(|(index, c)| index + c.len_utf8())
-        .collect();
-    let covers = |chars: usize| {
-        chars
-            .checked_sub(1)
-            .and_then(|last| ends.get(last))
-            .and_then(|end| text.get(..*end))
-            .is_some_and(|prefix| normalize(prefix).len() > first)
-    };
-    let (mut low, mut high) = (1, ends.len());
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if covers(middle) {
-            high = middle;
-        } else {
-            low = middle + 1;
-        }
-    }
-    low.saturating_sub(1)
-}
-
-pub fn snippet(text: &str, terms: &[String]) -> String {
+pub fn snippet(text: &str, anchor: Option<usize>) -> String {
     let mut result = String::new();
     let mut whitespace = false;
-    for c in text.chars() {
+    let mut emitted = 0;
+    let mut position = 0usize;
+    for (index, c) in text.chars().enumerate() {
+        if Some(index) == anchor {
+            position = emitted;
+        }
         if c.is_whitespace() {
             if !whitespace {
                 result.push(' ');
+                emitted += 1;
             }
             whitespace = true;
         } else {
             result.push(c);
+            emitted += 1;
             whitespace = false;
         }
     }
-    let position = first_match_position(&result, terms);
     let start = position.saturating_sub(60);
     let count = result.chars().count();
     let mut snippet = String::new();
@@ -66,29 +37,51 @@ pub fn snippet(text: &str, terms: &[String]) -> String {
     snippet
 }
 
-pub struct Hit<'a> {
-    pub block: &'a TextBlock,
-    pub score: f64,
-    pub snippet: String,
+#[derive(serde::Serialize)]
+pub struct Hit {
+    session_id: String,
+    entry_id: String,
+    timestamp: String,
+    kind: Kind,
+    score: f64,
+    snippet: String,
+}
+
+impl Hit {
+    pub fn new(block: &TextBlock, score: f64, snippet: String) -> Self {
+        Self {
+            session_id: block.session_id.clone(),
+            entry_id: block.entry_id.clone(),
+            timestamp: block.timestamp.clone(),
+            kind: block.kind,
+            score: format!("{score:.2}").parse().unwrap_or(score),
+            snippet,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct NotSearched {
+    pub kind: Kind,
+    pub count: usize,
 }
 
 pub fn render(
     hits: &[Hit],
     total: usize,
     searched: &[Kind],
-    not_searched: &[(Kind, usize)],
+    not_searched: &[NotSearched],
 ) -> String {
     let mut output = String::new();
     for (index, hit) in hits.iter().enumerate() {
-        let block = hit.block;
         let _ = writeln!(
             output,
             "{}. {}  {}  session {}  entry {}  score {:.2}\n    {}\n",
             index + 1,
-            block.timestamp,
-            block.kind,
-            block.session_id,
-            block.entry_id,
+            hit.timestamp,
+            hit.kind,
+            hit.session_id,
+            hit.entry_id,
             hit.score,
             hit.snippet
         );
@@ -115,7 +108,7 @@ pub fn render(
     if !not_searched.is_empty() {
         let entries = not_searched
             .iter()
-            .map(|(kind, count)| format!("{kind} {count}"))
+            .map(|NotSearched { kind, count }| format!("{kind} {count}"))
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(output, "Not searched: {entries}.");
@@ -133,15 +126,6 @@ pub struct ScopeLine {
     pub until: Option<String>,
     pub nested: bool,
     pub active_excluded: bool,
-}
-
-pub fn selection_scope_line(
-    harness: crate::harness::Harness,
-    selection: &Selection,
-    scope: &Scope,
-    range: &TimeRange,
-) -> String {
-    scope_line(&selection_scope(harness, selection, scope, range))
 }
 
 pub fn selection_scope(
