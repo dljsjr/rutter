@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-84.md
++++ b/RUTTER-84.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "The Claude Code reader"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: "r84"
+ reporter: AGENT
+ created_at: 2026-11-18T20:21:22.919Z
+-updated_at: 2026-11-18T21:06:31.042Z
++updated_at: 2026-11-18T21:09:21.427Z
+ ---
+ 
+ # The Claude Code reader
+ 
+@@ -28,4 +28,8 @@
+ 
+ ## 2026-11-18T21:06:31.043Z
+ 
+ - **status**: NEEDS REVIEW → IN PROGRESS
++
++## 2026-11-18T21:09:21.430Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
