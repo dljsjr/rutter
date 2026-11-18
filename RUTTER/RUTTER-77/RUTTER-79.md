@@ -1,12 +1,12 @@
 ---
 title: "Let each harness own its default source and active caller"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-18T16:27:08.132Z
-updated_at: 2026-11-18T16:39:21.215Z
+updated_at: 2026-11-18T16:55:27.190Z
 ---
 
 # Let each harness own its default source and active caller
@@ -21,3 +21,7 @@ Spec: .sandpiper/docs/quality-plan.md (RUTTER-79 row).
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-11-18T16:55:27.190Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
