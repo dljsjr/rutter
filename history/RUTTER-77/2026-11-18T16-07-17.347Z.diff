@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-77.md
++++ b/RUTTER-77.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Code-quality review of the codebase"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-18T15:59:10.114Z
+-updated_at: 2026-11-18T15:59:10.166Z
++updated_at: 2026-11-18T16:07:17.346Z
+ ---
+ 
+ # Code-quality review of the codebase
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-18T15:59:10.167Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-18T16:07:17.347Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
