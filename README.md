@@ -2,7 +2,7 @@
 
 rutter is a command-line tool that searches the session files of coding agents. A session file is the record of one agent session in JSONL. It contains each message, tool call and tool result of the session. rutter reads the session files that [pi](https://github.com/earendil-works/pi) and Claude Code write. Use rutter to find previous discussions, decisions and tool output.
 
-rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. DuckDB gets the text from the files in memory. rutter then ranks the matches with BM25, a standard ranking method for text search.
+rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. rutter gets the text from the files and then ranks the matches with BM25, a standard ranking method for text search.
 
 rutter has three commands:
 
@@ -43,8 +43,6 @@ You can use rutter to:
 rutter operates on macOS and on Linux. It does not operate on Windows, because the package scripts use `sh`.
 
 To build rutter, you must have a Rust toolchain, for example from [rustup](https://rustup.rs). rutter builds from source.
-
-To use rutter, you must have the `duckdb` command, version 2.0 or a subsequent version, on `PATH`. On macOS, `brew install duckdb` installs it.
 
 ## Install
 
@@ -174,9 +172,9 @@ The agent gives you the data from the sessions that it finds. It tells you when 
 
 ## How it works
 
-For each query, rutter makes a list of the session files in scope and gives the list to DuckDB. DuckDB reads the files in memory and gets the text of each entry. rutter then normalizes the text, finds the blocks that contain each keyword, and ranks them with BM25. rutter keeps no cache, so a search also finds the session that an agent writes at this time.
+For each query, rutter makes a list of the session files in scope. It reads the files line by line on all the processor cores and gets the text of each entry. rutter then normalizes the text, finds the blocks that contain each keyword, and ranks them with BM25. It keeps only the numbers for the blocks with a match, not the text of all the files. rutter keeps no cache, so a search also finds the session that an agent writes at this time.
 
-In one measurement, a search of the sessions of one project took less than one second. A search of a full store of 576 sessions took approximately 2 seconds. [How rutter works](docs/design.md) tells the causes of this structure.
+In one measurement, a search of a full store of 584 sessions (700 MB) took approximately 0.3 seconds and used less than 70 MB of memory. [How rutter works](docs/design.md) tells the causes of this structure.
 
 ## Limits
 
@@ -200,7 +198,7 @@ At this time, rutter has these limits:
 
 ## Contributing
 
-To build rutter, use `cargo build`. To examine a change, use `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run`. The tests use `duckdb` on `PATH`, and they do not read your session files. To try the pi package or the Claude Code plugin from a clone, use `pi -e .` or `claude --plugin-dir .` in the root of the repository. [Contributing](docs/contributing.md) gives more instructions.
+To build rutter, use `cargo build`. To examine a change, use `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run`. The tests do not read your session files. To try the pi package or the Claude Code plugin from a clone, use `pi -e .` or `claude --plugin-dir .` in the root of the repository. [Contributing](docs/contributing.md) gives more instructions.
 
 ## License
 

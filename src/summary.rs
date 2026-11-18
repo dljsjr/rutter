@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
+
 use crate::{
     block::Kind,
     harness::{FileRead, Harness, Role, Row},
@@ -94,12 +96,15 @@ pub fn summaries(
     files: &[SessionFile],
     range: &TimeRange,
 ) -> anyhow::Result<Vec<SessionSummary>> {
-    let mut summaries = Vec::new();
-    for file in files {
-        if let Some(summary) = summarize(harness, file, range)? {
-            summaries.push(summary);
-        }
-    }
+    // Collect in file order so the first read error does not depend on scheduling.
+    let results: Vec<_> = files
+        .par_iter()
+        .map(|file| summarize(harness, file, range))
+        .collect();
+    let mut summaries = results
+        .into_iter()
+        .filter_map(Result::transpose)
+        .collect::<anyhow::Result<Vec<_>>>()?;
     summaries.sort_by(|a, b| {
         b.last_activity
             .cmp(&a.last_activity)

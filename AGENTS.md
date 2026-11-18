@@ -20,10 +20,10 @@ Read the design page before design or implementation work. Where the product req
 ## Product Invariants
 
 - JSONL session files are the source of truth. rutter never modifies them.
-- rutter keeps no cache. DuckDB runs in memory over the session files on every query.
+- rutter keeps no cache. It reads the session files on every query, one file at a time per thread, and never holds the text of the whole history.
 - rutter queries raw history. It does not write memory facts, and it does not mirror transcripts into a memory store.
 - Canned commands must cover the common recall workflows (keyword search, context around a hit, where a session ended) before raw SQL sophistication counts as success.
-- Knowledge of a harness's file format lives only in `src/harness/`. Commands query the shared tables.
+- Knowledge of a harness's file format lives only in `src/harness/`. Commands read only the rows that `Harness::read` gives.
 - Agent-facing output supports TOON.
 
 ## Workflow
@@ -46,7 +46,7 @@ cargo clippy --all-targets -- -D warnings
 cargo nextest run
 ```
 
-The tests need the `duckdb` command, version 2.0 or later, on `PATH`. Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs` and `tests/claude_code_tables.rs` read the block tables in `fixtures/README.md` and `fixtures/claude-code/README.md`, so keep those tables equal to the fixtures.
+Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs` and `tests/claude_code_tables.rs` read the block tables in `fixtures/README.md` and `fixtures/claude-code/README.md`, so keep those tables equal to the fixtures.
 
 Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `CLAUDE_CODE_SESSION_ID` itself, so that it does not take its harness, its session store or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file` in its environment.
 

@@ -8,7 +8,6 @@ You need:
 
 - A stable Rust toolchain with `rustfmt` and `clippy`. If you use rustup, `rust-toolchain.toml` selects it.
 - [cargo-nextest](https://nexte.st), which runs the tests.
-- The `duckdb` command, version 2.0 or later, on `PATH`. The tests run it.
 
 For the package checks, you also need `shellcheck`, `shfmt` and the `claude` command.
 

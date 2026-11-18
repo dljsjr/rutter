@@ -2,7 +2,7 @@
 
 This page shows you how to install rutter for an agent harness or for your own shell. A harness is the agent program that writes the session files, such as pi or Claude Code. The page also shows you how to keep rutter current and how to correct a build problem.
 
-Each installation builds rutter from source. Before you start, install a Rust toolchain, for example from [rustup](https://rustup.rs). Also install the `duckdb` command, version 2.0 or later, and make sure that it is on `PATH`.
+Each installation builds rutter from source. Before you start, install a Rust toolchain, for example from [rustup](https://rustup.rs).
 
 ## Install for pi
 
@@ -62,6 +62,5 @@ At the start of each session, `scripts/setup.sh` builds rutter again if a file i
 | `rutter cannot build: cargo is not on PATH.` | `setup.sh` did not find a Rust toolchain. Install one, then start a new session                                     |
 | `rutter cannot build: cargo build failed`    | The build failed. Run `sh <PACKAGE>/scripts/setup.sh` to see the output of `cargo`                                  |
 | `rutter is not built yet in <PACKAGE>.`      | The build is not finished, or it failed. Wait a few minutes. If the message stays, run the `setup.sh` that it names |
-| `rutter needs the duckdb command`            | `duckdb` is not on `PATH`. Install DuckDB 2.0 or later                                                              |
 
 `<PACKAGE>` is the directory of the clone of the package. Each message gives the full path.

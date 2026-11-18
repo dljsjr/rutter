@@ -124,25 +124,37 @@ fn read_hits(
             (index, *score, candidate),
         );
     }
+    let file_hits: Vec<_> = by_file
+        .into_par_iter()
+        .map(|(file_index, wanted)| -> anyhow::Result<_> {
+            let file = &files[file_index];
+            let mut hits = Vec::new();
+            harness.read(&file.path, |row| {
+                if let Row::Block(block) = row
+                    && let Some(&(index, score, candidate)) =
+                        wanted.get(&(block.entry_id, block.ordinal))
+                {
+                    let snippet =
+                        output::snippet(block.text, rank::first_match(matcher, block.text));
+                    let hit = output::Hit::new(
+                        &file.session_id,
+                        &candidate.entry_id,
+                        &candidate.timestamp,
+                        candidate.kind,
+                        score,
+                        snippet,
+                    );
+                    hits.push((index, hit));
+                }
+            })?;
+            Ok(hits)
+        })
+        .collect();
     let mut hits: Vec<_> = (0..matches.len()).map(|_| None).collect();
-    for (file_index, wanted) in by_file {
-        let file = &files[file_index];
-        harness.read(&file.path, |row| {
-            if let Row::Block(block) = row
-                && let Some(&(index, score, candidate)) =
-                    wanted.get(&(block.entry_id, block.ordinal))
-            {
-                let snippet = output::snippet(block.text, rank::first_match(matcher, block.text));
-                hits[index] = Some(output::Hit::new(
-                    &file.session_id,
-                    &candidate.entry_id,
-                    &candidate.timestamp,
-                    candidate.kind,
-                    score,
-                    snippet,
-                ));
-            }
-        })?;
+    for group in file_hits {
+        for (index, hit) in group? {
+            hits[index] = Some(hit);
+        }
     }
     // A file can vanish between the scan and the snippet read.
     Ok(hits.into_iter().flatten().collect())

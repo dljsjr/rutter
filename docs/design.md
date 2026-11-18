@@ -10,9 +10,9 @@ rutter treats the files as the only source of truth. It reads them and never wri
 
 ## No cache
 
-rutter reads the session files again for every command. DuckDB runs in memory, reads only the fields that rutter names, and extracts the text. rutter then normalizes, matches and ranks that text in Rust.
+rutter reads the session files again for every command. A reader for each harness reads each file line by line, takes only the fields that rutter needs, and extracts the text. rutter then normalizes, matches and ranks that text.
 
-A scan of a large history is fast. In the measurements for the design, on one computer, DuckDB read about 685 MB of session files in about a third of a second. At that speed, a cache brings only its costs:
+A scan of a large history is fast. In a measurement on one computer, rutter searched about 700 MB of session files in about a third of a second. At that speed, a cache brings only its costs:
 
 - Results lag behind a session while an agent writes it.
 - Several agents that search at the same time compete for the lock of one database file.
@@ -38,4 +38,4 @@ The document and the text come from the same value inside rutter, so they cannot
 
 ## One set of commands for every harness
 
-Each harness writes its own file format. All knowledge of a format is in one place in the code. There, a harness turns its files into three shared tables: entries, text blocks and sessions. The commands query only those tables. A new harness therefore needs a new set of tables and no change to the commands.
+Each harness writes its own file format. All knowledge of a format is in one place in the code. There, a harness reader turns each file into rows of three shared kinds: entries, text blocks and the session. The commands read only those rows. A new harness therefore needs a new reader and no change to the commands.

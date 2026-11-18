@@ -588,6 +588,28 @@ fn read_error_names_the_session_path() {
 }
 
 #[test]
+fn multiple_read_errors_report_the_first_file_in_input_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let make_unreadable = |id| {
+        let file = session(dir.path(), id, &[]);
+        std::fs::remove_file(&file.path).unwrap();
+        std::fs::create_dir(&file.path).unwrap();
+        file
+    };
+    let mut files = [make_unreadable("z"), make_unreadable("a")];
+    for _ in 0..2 {
+        let error = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(&format!("cannot read {}: ", files[0].path.display())),
+            "{error}"
+        );
+        files.reverse();
+    }
+}
+
+#[test]
 fn empty_file_list_returns_no_rows() {
     assert!(
         summaries(rutter::harness::Harness::Pi, &[], &TimeRange::default())
