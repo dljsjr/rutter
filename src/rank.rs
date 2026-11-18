@@ -28,18 +28,6 @@ pub fn terms(keyword: &str) -> Result<Terms, &'static str> {
     }
 }
 
-pub fn count_matches(terms: &Terms, normalized: &[&str]) -> usize {
-    let finders: Vec<_> = terms.as_slice().iter().map(Finder::new).collect();
-    normalized
-        .iter()
-        .filter(|text| {
-            finders
-                .iter()
-                .all(|finder| finder.find(text.as_bytes()).is_some())
-        })
-        .count()
-}
-
 pub fn first_match(terms: &Terms, text: &str) -> Option<usize> {
     let normalized = normalize(text);
     let first = terms
@@ -73,43 +61,76 @@ pub fn first_match(terms: &Terms, text: &str) -> Option<usize> {
     Some(low.saturating_sub(1))
 }
 
-pub struct Match {
-    pub index: usize,
-    pub score: f64,
+pub struct BlockCounts {
+    pub length: usize,
+    pub counts: Vec<usize>,
 }
 
-pub fn rank(terms: &Terms, normalized: &[&str]) -> Vec<Match> {
-    let n = normalized.len() as f64;
-    let avgdl = normalized.iter().map(|text| text.len() as f64).sum::<f64>() / n;
-    let mut scores = vec![0.0; normalized.len()];
-    let mut matched = vec![0usize; normalized.len()];
-    for term in terms.as_slice() {
-        let finder = Finder::new(term);
-        let counts: Vec<_> = normalized
+impl BlockCounts {
+    pub fn holds_every_term(&self) -> bool {
+        self.counts.iter().all(|&count| count > 0)
+    }
+}
+
+pub fn count_block(terms: &Terms, text: &str) -> BlockCounts {
+    BlockCounts {
+        length: text.len(),
+        counts: terms
+            .as_slice()
             .iter()
-            .map(|text| finder.find_iter(text.as_bytes()).count())
-            .collect();
-        let df = counts.iter().filter(|&&count| count > 0).count() as f64;
-        let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
-        for (((score, matches), text), count) in scores
-            .iter_mut()
-            .zip(&mut matched)
-            .zip(normalized)
-            .zip(counts)
-        {
+            .map(|term| Finder::new(term).find_iter(text.as_bytes()).count())
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stats {
+    blocks: usize,
+    length: usize,
+    document_counts: Vec<usize>,
+}
+
+impl Stats {
+    pub fn new(terms: &Terms) -> Self {
+        Stats {
+            blocks: 0,
+            length: 0,
+            document_counts: vec![0; terms.as_slice().len()],
+        }
+    }
+
+    pub fn add(&mut self, block: &BlockCounts) {
+        self.blocks += 1;
+        self.length += block.length;
+        for (documents, &count) in self.document_counts.iter_mut().zip(&block.counts) {
             if count > 0 {
-                *matches += 1;
-                let tf = count as f64;
-                let length_ratio = text.len() as f64 / avgdl;
-                *score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length_ratio));
+                *documents += 1;
             }
         }
     }
-    scores
-        .into_iter()
-        .zip(matched)
-        .enumerate()
-        .filter(|(_, (_, count))| *count == terms.as_slice().len())
-        .map(|(index, (score, _))| Match { index, score })
-        .collect()
+
+    pub fn merge(&mut self, other: Stats) {
+        self.blocks += other.blocks;
+        self.length += other.length;
+        for (documents, other) in self.document_counts.iter_mut().zip(other.document_counts) {
+            *documents += other;
+        }
+    }
+
+    pub fn score(&self, block: &BlockCounts) -> Option<f64> {
+        if !block.holds_every_term() {
+            return None;
+        }
+        let n = self.blocks as f64;
+        let avgdl = self.length as f64 / n;
+        let mut score = 0.0;
+        for (&documents, &count) in self.document_counts.iter().zip(&block.counts) {
+            let df = documents as f64;
+            let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+            let tf = count as f64;
+            let length_ratio = block.length as f64 / avgdl;
+            score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length_ratio));
+        }
+        Some(score)
+    }
 }

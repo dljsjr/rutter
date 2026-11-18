@@ -1,4 +1,13 @@
-use rutter::rank::{first_match, rank, terms};
+use rutter::rank::{Stats, Terms, count_block, first_match, terms};
+
+fn scores(terms: &Terms, blocks: &[&str]) -> Vec<Option<f64>> {
+    let counted: Vec<_> = blocks.iter().map(|text| count_block(terms, text)).collect();
+    let mut stats = Stats::new(terms);
+    for block in &counted {
+        stats.add(block);
+    }
+    counted.iter().map(|block| stats.score(block)).collect()
+}
 
 #[test]
 fn terms_split_whitespace_and_collapse_repeats_in_order() {
@@ -24,16 +33,19 @@ fn terms_reject_empty_or_whitespace_keywords() {
 }
 
 #[test]
-fn rank_matches_every_term_as_substrings_in_index_order() {
+fn score_gives_blocks_that_hold_every_term_as_substrings_in_block_order() {
     let blocks = ["alpha alone", "alphabet soup beta", "beta", "beta alpha"];
-    let matches = rank(&terms("alpha beta").unwrap(), &blocks);
-    assert_eq!(matches.iter().map(|m| m.index).collect::<Vec<_>>(), [1, 3]);
+    let scored = scores(&terms("alpha beta").unwrap(), &blocks);
+    assert_eq!(
+        scored.iter().map(Option::is_some).collect::<Vec<_>>(),
+        [false, true, false, true]
+    );
 }
 
 #[test]
-fn rank_scores_non_overlapping_occurrences_with_corpus_lengths() {
+fn score_counts_non_overlapping_occurrences_with_corpus_lengths() {
     let blocks = ["aaaa", "a", "zzzzzz"];
-    let hits = rank(&terms("aa").unwrap(), &blocks);
+    let scored = scores(&terms("aa").unwrap(), &blocks);
     let n = 3.0_f64;
     let df = 1.0;
     let tf = 2.0;
@@ -43,14 +55,14 @@ fn rank_scores_non_overlapping_occurrences_with_corpus_lengths() {
     let b = 0.75;
     let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
     let expected = idf * tf * (k1 + 1.0) / (tf + k1 * (1.0 - b + b * length / avgdl));
-    assert_eq!(hits.len(), 1);
-    assert!((hits[0].score - expected).abs() < 1e-9);
+    assert_eq!(scored.iter().flatten().count(), 1);
+    assert!((scored[0].unwrap() - expected).abs() < 1e-9);
 }
 
 #[test]
-fn rank_sums_two_term_scores_using_all_blocks_for_document_frequency() {
+fn score_sums_two_term_scores_using_all_blocks_for_document_frequency() {
     let blocks = ["cat cat dog", "cat", "dog dog", "neither"];
-    let hits = rank(&terms("cat dog").unwrap(), &blocks);
+    let scored = scores(&terms("cat dog").unwrap(), &blocks);
     let n = 4.0_f64;
     let cat_df = 2.0;
     let dog_df = 2.0;
@@ -65,51 +77,31 @@ fn rank_sums_two_term_scores_using_all_blocks_for_document_frequency() {
     let norm = k1 * (1.0 - b + b * length / avgdl);
     let cat_score = cat_idf * cat_tf * (k1 + 1.0) / (cat_tf + norm);
     let dog_score = dog_idf * dog_tf * (k1 + 1.0) / (dog_tf + norm);
-    assert_eq!(hits.len(), 1);
-    assert!((hits[0].score - (cat_score + dog_score)).abs() < 1e-9);
+    assert_eq!(scored.iter().flatten().count(), 1);
+    assert!((scored[0].unwrap() - (cat_score + dog_score)).abs() < 1e-9);
 }
 
 #[test]
-fn rank_returns_empty_for_no_blocks_or_no_matches() {
-    assert!(rank(&terms("cat").unwrap(), &[]).is_empty());
-    assert!(rank(&terms("cat").unwrap(), &["dog"]).is_empty());
+fn score_is_none_for_no_matches() {
+    assert!(scores(&terms("cat").unwrap(), &["dog"])[0].is_none());
+    assert!(scores(&terms("cat").unwrap(), &[]).is_empty());
 }
 
 #[test]
-fn count_block_with_every_term() {
-    assert_eq!(
-        rutter::rank::count_matches(&terms("alpha beta").unwrap(), &["alpha beta"]),
-        1
-    );
+fn block_with_every_term_holds_every_term() {
+    assert!(count_block(&terms("alpha beta").unwrap(), "alpha beta").holds_every_term());
 }
 
 #[test]
-fn count_rejects_block_with_only_some_terms() {
-    assert_eq!(
-        rutter::rank::count_matches(&terms("alpha beta").unwrap(), &["alpha"]),
-        0
-    );
+fn block_with_only_some_terms_does_not_hold_every_term() {
+    assert!(!count_block(&terms("alpha beta").unwrap(), "alpha").holds_every_term());
 }
 
 #[test]
-fn count_term_inside_longer_word() {
-    assert_eq!(
-        rutter::rank::count_matches(&terms("cat").unwrap(), &["scatter"]),
-        1
-    );
-}
-
-#[test]
-fn count_several_matching_blocks() {
-    assert_eq!(
-        rutter::rank::count_matches(&terms("cat").unwrap(), &["cat", "dog", "cats"]),
-        2
-    );
-}
-
-#[test]
-fn count_no_blocks_is_zero() {
-    assert_eq!(rutter::rank::count_matches(&terms("cat").unwrap(), &[]), 0);
+fn term_inside_a_longer_word_counts() {
+    let cat = terms("cat").unwrap();
+    assert!(count_block(&cat, "scatter").holds_every_term());
+    assert!(!count_block(&cat, "dog").holds_every_term());
 }
 
 #[test]
@@ -145,4 +137,154 @@ fn first_match_inside_an_expanded_lowercase_maps_to_the_original_character() {
 fn first_match_across_a_base_letter_and_a_combining_mark_is_found() {
     let text = format!("{}cafe\u{301}!", "x".repeat(100));
     assert_eq!(first_match(&terms("café").unwrap(), &text), Some(100));
+}
+
+#[test]
+fn block_numbers_give_length_and_non_overlapping_counts_in_term_order() {
+    let block = count_block(&terms("beta aa").unwrap(), "aaaa beta");
+    assert_eq!(block.length, 9);
+    assert_eq!(block.counts, [1, 2]);
+}
+
+#[test]
+fn block_holds_every_term_only_when_each_term_occurs() {
+    let both = terms("alpha beta").unwrap();
+    assert!(count_block(&both, "alpha beta").holds_every_term());
+    assert!(count_block(&both, "alphabetabeta").holds_every_term());
+    assert!(!count_block(&both, "alpha").holds_every_term());
+    assert!(!count_block(&both, "").holds_every_term());
+}
+
+fn reference_rank(terms: &Terms, normalized: &[&str]) -> Vec<(usize, f64)> {
+    let n = normalized.len() as f64;
+    let avgdl = normalized.iter().map(|text| text.len() as f64).sum::<f64>() / n;
+    let mut scores = vec![0.0; normalized.len()];
+    let mut matched = vec![0usize; normalized.len()];
+    for term in terms.as_slice() {
+        let counts: Vec<_> = normalized
+            .iter()
+            .map(|text| text.matches(term.as_str()).count())
+            .collect();
+        let df = counts.iter().filter(|&&count| count > 0).count() as f64;
+        let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+        for (((score, matches), text), count) in scores
+            .iter_mut()
+            .zip(&mut matched)
+            .zip(normalized)
+            .zip(counts)
+        {
+            if count > 0 {
+                *matches += 1;
+                let tf = count as f64;
+                let length_ratio = text.len() as f64 / avgdl;
+                *score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length_ratio));
+            }
+        }
+    }
+    scores
+        .into_iter()
+        .zip(matched)
+        .enumerate()
+        .filter(|(_, (_, count))| *count == terms.as_slice().len())
+        .map(|(index, (score, _))| (index, score))
+        .collect()
+}
+
+const CORPUS: [&str; 9] = [
+    "the cat sat on the mat with another cat",
+    "dog days and cat naps",
+    "",
+    "catalog of dogs and dogfood, dog dog dog",
+    "école des chats",
+    "neither one nor the other, just a long filler block of text to vary the length",
+    "cat",
+    "dog",
+    "cat dog bird fish cat dog bird fish cat dog",
+];
+
+#[test]
+fn scores_equal_the_reference_formula_bit_for_bit() {
+    for keyword in ["cat", "dog cat", "cat dog bird", "école", "the", "zzz", "a"] {
+        let terms = terms(keyword).unwrap();
+        let expected = reference_rank(&terms, &CORPUS);
+        let actual: Vec<_> = scores(&terms, &CORPUS)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, score)| score.map(|score| (index, score)))
+            .collect();
+        assert_eq!(
+            actual.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
+            expected.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
+            "{keyword}"
+        );
+        for ((_, actual), (_, expected)) in actual.iter().zip(&expected) {
+            assert_eq!(actual.to_bits(), expected.to_bits(), "{keyword}");
+        }
+    }
+}
+
+#[test]
+fn merged_partial_statistics_score_like_one_pass() {
+    let terms = terms("cat dog").unwrap();
+    let counted: Vec<_> = CORPUS
+        .iter()
+        .map(|text| count_block(&terms, text))
+        .collect();
+    let mut whole = Stats::new(&terms);
+    counted.iter().for_each(|block| whole.add(block));
+    for split in 0..=counted.len() {
+        let (head, tail) = counted.split_at(split);
+        let mut merged = Stats::new(&terms);
+        let mut first = Stats::new(&terms);
+        head.iter().for_each(|block| first.add(block));
+        let mut second = Stats::new(&terms);
+        tail.iter().for_each(|block| second.add(block));
+        merged.merge(second);
+        merged.merge(first);
+        assert_eq!(merged, whole);
+        for block in &counted {
+            assert_eq!(
+                merged.score(block).map(f64::to_bits),
+                whole.score(block).map(f64::to_bits)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_order_of_adds_does_not_change_scores() {
+    let terms = terms("cat dog").unwrap();
+    let counted: Vec<_> = CORPUS
+        .iter()
+        .map(|text| count_block(&terms, text))
+        .collect();
+    let mut forward = Stats::new(&terms);
+    counted.iter().for_each(|block| forward.add(block));
+    let mut backward = Stats::new(&terms);
+    counted.iter().rev().for_each(|block| backward.add(block));
+    for block in &counted {
+        assert_eq!(
+            forward.score(block).map(f64::to_bits),
+            backward.score(block).map(f64::to_bits)
+        );
+    }
+}
+
+#[test]
+fn a_block_missing_a_term_gets_no_score_but_counts_toward_the_terms_it_holds() {
+    let terms = terms("cat dog").unwrap();
+    let full = count_block(&terms, "cat dog");
+    let cat_only = count_block(&terms, "cat");
+    let mut with_partial = Stats::new(&terms);
+    with_partial.add(&full);
+    with_partial.add(&cat_only);
+    assert_eq!(with_partial.score(&cat_only), None);
+
+    let n = 2.0_f64;
+    let avgdl = (7.0 + 3.0) / n;
+    let cat_idf = (1.0 + (n - 2.0 + 0.5) / (2.0 + 0.5)).ln();
+    let dog_idf = (1.0 + (n - 1.0 + 0.5) / (1.0 + 0.5)).ln();
+    let norm = 1.2 * (0.25 + 0.75 * (7.0 / avgdl));
+    let expected = cat_idf * 2.2 / (1.0 + norm) + dog_idf * 2.2 / (1.0 + norm);
+    assert_eq!(with_partial.score(&full), Some(expected));
 }
