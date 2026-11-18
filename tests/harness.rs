@@ -1,5 +1,4 @@
 use rutter::harness::Harness;
-use std::path::Path;
 
 #[test]
 fn pi_starts_sessions_only_with_a_session_header() {
@@ -50,32 +49,28 @@ fn tables_dispatches_to_each_harness() {
 }
 
 #[test]
-fn claude_code_names_its_active_session_variable() {
-    assert_eq!(
-        Harness::ClaudeCode.active_variable(),
-        "CLAUDE_CODE_SESSION_ID"
-    );
-}
-
-#[test]
-fn pi_names_its_active_session_variable() {
-    assert_eq!(Harness::Pi.active_variable(), "PI_SESSION_ID");
-}
-
-#[test]
-fn claude_code_default_root_uses_the_given_home() {
-    assert_eq!(
-        Harness::ClaudeCode.default_root(Path::new("/home/test")),
-        Path::new("/home/test/.claude/projects")
-    );
-}
-
-#[test]
-fn pi_default_root_uses_the_given_home() {
-    assert_eq!(
-        Harness::Pi.default_root(Path::new("/home/test")),
-        Path::new("/home/test/.pi/agent/sessions")
-    );
+fn active_caller_uses_the_selected_harness_and_its_linked_sessions() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("active.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"copy"}}
+{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":""}}
+"#,
+    )
+    .unwrap();
+    let env = |key: &str| match key {
+        "PI_SESSION_ID" => Some("pi-caller".into()),
+        "PI_SESSION_FILE" => Some(path.as_os_str().to_owned()),
+        "CLAUDE_CODE_SESSION_ID" => Some("claude-caller".into()),
+        _ => None,
+    };
+    let pi = Harness::Pi.active_caller(&env).unwrap();
+    assert_eq!(pi.ids, ["pi-caller"]);
+    assert_eq!(pi.file.as_deref(), Some(path.as_path()));
+    let claude = Harness::ClaudeCode.active_caller(&env).unwrap();
+    assert_eq!(claude.ids, ["claude-caller", "copy"]);
+    assert_eq!(claude.file, None);
 }
 
 #[test]
@@ -135,7 +130,11 @@ fn caller_detection_follows_ai_agent() {
         (Some("not-claude-code"), Harness::Pi),
         (None, Harness::Pi),
     ] {
-        assert_eq!(Harness::detect(value), expected);
+        let env = |name: &str| match name {
+            "AI_AGENT" => value.map(Into::into),
+            _ => None,
+        };
+        assert_eq!(Harness::detect(&env), expected, "{value:?}");
     }
 }
 

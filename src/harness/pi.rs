@@ -1,4 +1,13 @@
 use std::io::BufRead;
+use std::path::PathBuf;
+
+use super::Environment;
+
+pub(super) fn caller_file(env: &Environment<'_>) -> Option<PathBuf> {
+    env("PI_SESSION_FILE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
 
 #[derive(serde::Deserialize)]
 struct LinkEntry {

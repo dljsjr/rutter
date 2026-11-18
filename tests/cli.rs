@@ -1,4 +1,5 @@
 use predicates::prelude::*;
+use rutter::cli::ScopeArgs;
 use rutter::harness::Harness;
 
 mod common;
@@ -99,47 +100,6 @@ fn pi_binary_uses_home_for_the_default_root() {
 }
 
 #[test]
-fn pi_binary_uses_sandpiper_root_only_for_the_sandpiper_caller() {
-    let home = tempfile::tempdir().unwrap();
-    for (agent, directory) in [
-        ("sandpiper", ".sandpiper"),
-        ("sandpiper_test", ".pi"),
-        ("pi", ".pi"),
-        ("claude-code_test", ".pi"),
-    ] {
-        scrubbed_command()
-            .env("HOME", home.path())
-            .env("AI_AGENT", agent)
-            .args(["--harness", "pi", "sessions"])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!(
-                "no session files under {}\n",
-                home.path().join(directory).join("agent/sessions").display()
-            ));
-    }
-}
-
-#[test]
-fn pi_binary_uses_the_agent_directory_before_the_caller_default() {
-    let home = tempfile::tempdir().unwrap();
-    let agent = home.path().join("custom-agent");
-    scrubbed_command()
-        .env("HOME", home.path())
-        .env("AI_AGENT", "sandpiper")
-        .env("PI_CODING_AGENT_DIR", &agent)
-        .args(["--harness", "pi", "sessions"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "no session files under {}\n",
-            agent.join("sessions").display()
-        ));
-}
-
-#[test]
 fn explicit_pi_matches_the_default_harness_for_every_command() {
     for args in [
         vec!["sessions"],
@@ -170,15 +130,14 @@ fn explicit_pi_matches_the_default_harness_for_every_command() {
 
 #[test]
 fn scope_uses_the_selected_harness_project_rule() {
-    let scope = rutter::cli::scope(
-        Harness::ClaudeCode,
-        Some(std::path::Path::new("./a/../b")),
-        None,
-        false,
-        false,
-        vec![],
-        std::path::Path::new("/work"),
-    );
+    let scope = ScopeArgs {
+        project: Some("./a/../b".into()),
+        ..Default::default()
+    }
+    .resolve(Harness::ClaudeCode, std::path::Path::new("/work"), &|_| {
+        None
+    })
+    .unwrap();
     let rutter::scope::Target::Project(project) = scope.target else {
         panic!("expected project")
     };
@@ -187,175 +146,86 @@ fn scope_uses_the_selected_harness_project_rule() {
 }
 
 #[test]
-fn explicit_session_directory_overrides_each_harness_default() {
-    for harness in [Harness::Pi, Harness::ClaudeCode] {
-        let source = rutter::cli::source(
-            harness,
-            None,
-            Some("override".into()),
-            std::path::Path::new("/home/test"),
-            Default::default(),
-        );
-        assert_eq!(source.harness, harness);
+fn source_precedence_uses_the_first_applicable_location() {
+    use clap::Parser;
+    use rutter::cli::Cli;
+    use rutter::scope::{Location, Source};
+
+    use Harness::{ClaudeCode, Pi};
+    let root = |path: &str| Location::Root(path.into());
+    let dir = |path: &str| Location::SessionDir(path.into());
+    let pi_root = root("/home/test/.pi/agent/sessions");
+    let sandpiper_root = root("/home/test/.sandpiper/agent/sessions");
+    let claude_root = root("/home/test/.claude/projects");
+    let sandpiper = Some("sandpiper");
+    let claude = Some("claude-code_agent");
+    let agent = Some("/custom/agent");
+    let flat = Some("/custom/flat");
+    let empty = Some("");
+    #[rustfmt::skip]
+    let cases = [
+        // AI_AGENT, pi agent dir, pi session dir, CLI flags, expected harness and location
+        (None,                   None,            None,             "",                       Pi,         pi_root.clone()),
+        (sandpiper,              None,            None,             "",                       Pi,         sandpiper_root.clone()),
+        (Some("sandpiper_test"), None,            None,             "",                       Pi,         pi_root.clone()),
+        (Some("pi"),             None,            empty,            "",                       Pi,         pi_root.clone()),
+        (claude,                 None,            None,             "--harness pi",           Pi,         pi_root.clone()),
+        (empty,                  None,            None,             "",                       Pi,         pi_root.clone()),
+        (None,                   agent,           None,             "",                       Pi,         root("/custom/agent/sessions")),
+        (sandpiper,              agent,           empty,            "",                       Pi,         root("/custom/agent/sessions")),
+        (sandpiper,              empty,           empty,            "",                       Pi,         sandpiper_root),
+        (Some("pi"),             empty,           None,             "",                       Pi,         pi_root),
+        (sandpiper,              agent,           flat,             "",                       Pi,         dir("/custom/flat")),
+        (None,                   Some("~"),       None,             "",                       Pi,         root("/home/test/sessions")),
+        (None,                   Some("~/store"), None,             "",                       Pi,         root("/home/test/store/sessions")),
+        (None,                   None,            Some("~"),        "",                       Pi,         dir("/home/test")),
+        (None,                   None,            Some("~/store"),  "",                       Pi,         dir("/home/test/store")),
+        (None,                   Some("~me/dir"), None,             "",                       Pi,         root("~me/dir/sessions")),
+        (None,                   None,            Some("~me/dir"),  "",                       Pi,         dir("~me/dir")),
+        (sandpiper,              agent,           flat,             "--root override",        Pi,         root("override")),
+        (sandpiper,              agent,           flat,             "--session-dir override", Pi,         dir("override")),
+        (sandpiper,              agent,           flat,             "--harness claude-code",   ClaudeCode, claude_root.clone()),
+        (claude,                 None,            None,             "",                       ClaudeCode, claude_root),
+        (claude,                 None,            None,             "--root override",        ClaudeCode, root("override")),
+        (claude,                 None,            None,             "--session-dir override", ClaudeCode, dir("override")),
+    ];
+    for (agent, agent_dir, session_dir, flags, harness, location) in cases {
+        let cli = Cli::try_parse_from(
+            ["rutter", "sessions"]
+                .into_iter()
+                .chain(flags.split_whitespace()),
+        )
+        .unwrap();
+        let source = cli
+            .source(&|name| {
+                match name {
+                    "HOME" => Some("/home/test"),
+                    "AI_AGENT" => agent,
+                    "PI_CODING_AGENT_DIR" => agent_dir,
+                    "PI_CODING_AGENT_SESSION_DIR" => session_dir,
+                    _ => None,
+                }
+                .map(Into::into)
+            })
+            .unwrap();
         assert_eq!(
-            source.location,
-            rutter::scope::Location::SessionDir("override".into())
+            source,
+            Source { harness, location },
+            "{flags}: {agent:?}, {agent_dir:?}, {session_dir:?}"
         );
     }
 }
 
 #[test]
-fn explicit_root_overrides_each_harness_default() {
-    for harness in [Harness::Pi, Harness::ClaudeCode] {
-        let source = rutter::cli::source(
-            harness,
-            Some("override".into()),
-            None,
-            std::path::Path::new("/home/test"),
-            Default::default(),
-        );
-        assert_eq!(source.harness, harness);
-        assert_eq!(
-            source.location,
-            rutter::scope::Location::Root("override".into())
-        );
-    }
-}
-
-#[test]
-fn source_uses_each_harness_default_root_from_the_given_home() {
-    use std::path::Path;
-    for (harness, root) in [
-        (Harness::Pi, "/home/test/.pi/agent/sessions"),
-        (Harness::ClaudeCode, "/home/test/.claude/projects"),
-    ] {
-        let source = rutter::cli::source(
-            harness,
-            None,
-            None,
-            Path::new("/home/test"),
-            Default::default(),
-        );
-        assert_eq!(source.harness, harness);
-        assert_eq!(source.location, rutter::scope::Location::Root(root.into()));
-    }
-}
-
-#[test]
-fn source_uses_sandpiper_root_only_for_the_sandpiper_caller() {
-    use std::path::Path;
-    for (agent, directory) in [
-        (Some("sandpiper"), ".sandpiper"),
-        (Some("sandpiper_test"), ".pi"),
-        (Some("pi"), ".pi"),
-        (Some("claude-code_test"), ".pi"),
-        (Some(""), ".pi"),
-        (None, ".pi"),
-    ] {
-        let source = rutter::cli::source(
-            Harness::Pi,
-            None,
-            None,
-            Path::new("/home/test"),
-            rutter::cli::SourceDefaults {
-                ai_agent: agent,
-                ..Default::default()
-            },
-        );
-        assert_eq!(
-            source.location,
-            rutter::scope::Location::Root(
-                Path::new("/home/test")
-                    .join(directory)
-                    .join("agent/sessions")
-            )
-        );
-    }
-}
-
-#[test]
-fn source_uses_the_pi_agent_directory_before_the_caller_default() {
-    use std::path::Path;
-    for agent in [None, Some("sandpiper")] {
-        let source = rutter::cli::source(
-            Harness::Pi,
-            None,
-            None,
-            Path::new("/home/test"),
-            rutter::cli::SourceDefaults {
-                ai_agent: agent,
-                pi_agent_dir: Some(Path::new("/custom/agent")),
-                ..Default::default()
-            },
-        );
-        assert_eq!(
-            source.location,
-            rutter::scope::Location::Root("/custom/agent/sessions".into())
-        );
-    }
-}
-
-#[test]
-fn empty_pi_agent_directory_falls_back_to_the_caller_default() {
-    use std::path::Path;
+fn pi_binary_reads_files_directly_from_the_session_directory_variable() {
     let home = tempfile::tempdir().unwrap();
-    for (agent, directory) in [("sandpiper", ".sandpiper"), ("pi", ".pi")] {
-        let expected = home.path().join(directory).join("agent/sessions");
-        let source = rutter::cli::source(
-            Harness::Pi,
-            None,
-            None,
-            home.path(),
-            rutter::cli::SourceDefaults {
-                ai_agent: Some(agent),
-                pi_agent_dir: Some(Path::new("")),
-                ..Default::default()
-            },
-        );
-        assert_eq!(
-            source.location,
-            rutter::scope::Location::Root(expected.clone())
-        );
-        scrubbed_command()
-            .env("HOME", home.path())
-            .env("AI_AGENT", agent)
-            .env("PI_CODING_AGENT_DIR", "")
-            .args(["--harness", "pi", "sessions"])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!("no session files under {}\n", expected.display()));
-    }
-}
-
-#[test]
-fn pi_session_directory_takes_precedence_and_reads_files_directly() {
-    use std::path::Path;
-    let home = tempfile::tempdir().unwrap();
-    let sessions = home.path().join("flat");
-    std::fs::create_dir(&sessions).unwrap();
-    std::fs::copy("fixtures/sessions/--Users-me-proj-a--/2026-01-01T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl", sessions.join("stamp_aaaaaaaa-0000-4000-8000-000000000001.jsonl")).unwrap();
-    let source = rutter::cli::source(
-        Harness::Pi,
-        None,
-        None,
-        home.path(),
-        rutter::cli::SourceDefaults {
-            ai_agent: Some("sandpiper"),
-            pi_agent_dir: Some(Path::new("/unrelated/agent")),
-            pi_session_dir: Some(&sessions),
-        },
-    );
-    assert_eq!(
-        source.location,
-        rutter::scope::Location::SessionDir(sessions.clone())
-    );
     scrubbed_command()
         .env("HOME", home.path())
-        .env("AI_AGENT", "sandpiper")
-        .env("PI_CODING_AGENT_DIR", home.path().join("unrelated"))
-        .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
-        .args(["--harness", "pi", "search", "--keyword", "garden"])
+        .env(
+            "PI_CODING_AGENT_SESSION_DIR",
+            "fixtures/sessions/--Users-me-proj-a--",
+        )
+        .args(["search", "--keyword", "garden"])
         .assert()
         .success()
         .stderr("")
@@ -363,99 +233,6 @@ fn pi_session_directory_takes_precedence_and_reads_files_directly() {
             predicate::str::contains("garden")
                 .and(predicate::str::ends_with("Scope: 1 session; harness pi.\n")),
         );
-}
-
-#[test]
-fn empty_pi_session_directory_falls_back_through_the_remaining_defaults() {
-    use std::path::Path;
-    let home = tempfile::tempdir().unwrap();
-    for (agent, agent_dir, relative) in [
-        ("sandpiper", Some("custom"), "custom/sessions"),
-        ("sandpiper", Some(""), ".sandpiper/agent/sessions"),
-        ("pi", None, ".pi/agent/sessions"),
-    ] {
-        let directory = agent_dir.map(|path| {
-            if path.is_empty() {
-                Path::new("").to_path_buf()
-            } else {
-                home.path().join(path)
-            }
-        });
-        let expected = home.path().join(relative);
-        let source = rutter::cli::source(
-            Harness::Pi,
-            None,
-            None,
-            home.path(),
-            rutter::cli::SourceDefaults {
-                ai_agent: Some(agent),
-                pi_agent_dir: directory.as_deref(),
-                pi_session_dir: Some(Path::new("")),
-            },
-        );
-        assert_eq!(
-            source.location,
-            rutter::scope::Location::Root(expected.clone())
-        );
-        let mut command = scrubbed_command();
-        command
-            .env("HOME", home.path())
-            .env("AI_AGENT", agent)
-            .env("PI_CODING_AGENT_SESSION_DIR", "");
-        if let Some(directory) = directory {
-            command.env("PI_CODING_AGENT_DIR", directory);
-        }
-        command
-            .args(["--harness", "pi", "sessions"])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!("no session files under {}\n", expected.display()));
-    }
-}
-
-#[test]
-fn pi_source_variables_expand_a_lone_tilde_and_a_tilde_slash_to_home() {
-    use rutter::scope::Location;
-    use std::path::Path;
-    let home = tempfile::tempdir().unwrap();
-    for value in ["~", "~/custom"] {
-        let expanded = if value == "~" {
-            home.path().to_path_buf()
-        } else {
-            home.path().join("custom")
-        };
-        for session_directory in [false, true] {
-            let defaults = rutter::cli::SourceDefaults {
-                pi_agent_dir: (!session_directory).then_some(Path::new(value)),
-                pi_session_dir: session_directory.then_some(Path::new(value)),
-                ..Default::default()
-            };
-            let expected = if session_directory {
-                Location::SessionDir(expanded.clone())
-            } else {
-                Location::Root(expanded.join("sessions"))
-            };
-            let source = rutter::cli::source(Harness::Pi, None, None, home.path(), defaults);
-            assert_eq!(source.location, expected);
-            let variable = if session_directory {
-                "PI_CODING_AGENT_SESSION_DIR"
-            } else {
-                "PI_CODING_AGENT_DIR"
-            };
-            scrubbed_command()
-                .env("HOME", home.path())
-                .env(variable, value)
-                .args(["--harness", "pi", "sessions"])
-                .assert()
-                .code(1)
-                .stdout("")
-                .stderr(format!(
-                    "no session files under {}\n",
-                    source.path().display()
-                ));
-        }
-    }
 }
 
 #[test]
@@ -473,91 +250,11 @@ fn project_with_the_pi_session_directory_variable_is_a_usage_error() {
 }
 
 #[test]
-fn pi_source_variables_do_not_expand_another_users_tilde() {
-    use std::path::Path;
+fn explicit_root_allows_project_with_the_session_directory_variable() {
     let home = tempfile::tempdir().unwrap();
-    for session_directory in [false, true] {
-        let source = rutter::cli::source(
-            Harness::Pi,
-            None,
-            None,
-            home.path(),
-            rutter::cli::SourceDefaults {
-                pi_agent_dir: (!session_directory).then_some(Path::new("~other/store")),
-                pi_session_dir: session_directory.then_some(Path::new("~other/store")),
-                ..Default::default()
-            },
-        );
-        let expected = if session_directory {
-            "~other/store"
-        } else {
-            "~other/store/sessions"
-        };
-        assert_eq!(source.path(), Path::new(expected));
-        let variable = if session_directory {
-            "PI_CODING_AGENT_SESSION_DIR"
-        } else {
-            "PI_CODING_AGENT_DIR"
-        };
-        scrubbed_command()
-            .current_dir(home.path())
-            .env("HOME", home.path())
-            .env(variable, "~other/store")
-            .args(["--harness", "pi", "sessions"])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!("no session files under {expected}\n"));
-    }
-}
-
-#[test]
-fn explicit_pi_sources_override_both_source_variables() {
-    use rutter::scope::Location;
-    let home = tempfile::tempdir().unwrap();
-    let agent = home.path().join("agent");
-    let sessions = home.path().join("flat");
-    let explicit = home.path().join("explicit");
-    for session_directory in [false, true] {
-        let source = rutter::cli::source(
-            Harness::Pi,
-            (!session_directory).then_some(explicit.clone()),
-            session_directory.then_some(explicit.clone()),
-            home.path(),
-            rutter::cli::SourceDefaults {
-                ai_agent: Some("sandpiper"),
-                pi_agent_dir: Some(&agent),
-                pi_session_dir: Some(&sessions),
-            },
-        );
-        let expected = if session_directory {
-            Location::SessionDir(explicit.clone())
-        } else {
-            Location::Root(explicit.clone())
-        };
-        assert_eq!(source.location, expected);
-        let option = if session_directory {
-            "--session-dir"
-        } else {
-            "--root"
-        };
-        scrubbed_command()
-            .env("HOME", home.path())
-            .env("AI_AGENT", "sandpiper")
-            .env("PI_CODING_AGENT_DIR", &agent)
-            .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
-            .args(["--harness", "pi", option])
-            .arg(&explicit)
-            .arg("sessions")
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!("no session files under {}\n", explicit.display()));
-    }
     scrubbed_command()
         .env("HOME", home.path())
-        .env("PI_CODING_AGENT_DIR", &agent)
-        .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
+        .env("PI_CODING_AGENT_SESSION_DIR", home.path().join("flat"))
         .args([
             "--harness",
             "pi",
@@ -572,53 +269,6 @@ fn explicit_pi_sources_override_both_source_variables() {
         .stderr("")
         .stdout(predicate::str::ends_with(
             "Scope: 1 session; harness pi; project /Users/me/proj-a.\n",
-        ));
-    scrubbed_command()
-        .env("HOME", home.path())
-        .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
-        .args(["--harness", "pi", "--session-dir"])
-        .arg(&explicit)
-        .args(["sessions", "--project", "/work"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(
-            "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n",
-        );
-}
-
-#[test]
-fn claude_code_default_source_ignores_pi_source_variables_and_the_sandpiper_caller() {
-    let home = tempfile::tempdir().unwrap();
-    let agent = home.path().join("agent");
-    let sessions = home.path().join("flat");
-    let source = rutter::cli::source(
-        Harness::ClaudeCode,
-        None,
-        None,
-        home.path(),
-        rutter::cli::SourceDefaults {
-            ai_agent: Some("sandpiper"),
-            pi_agent_dir: Some(&agent),
-            pi_session_dir: Some(&sessions),
-        },
-    );
-    assert_eq!(
-        source.location,
-        rutter::scope::Location::Root(home.path().join(".claude/projects"))
-    );
-    scrubbed_command()
-        .env("HOME", home.path())
-        .env("AI_AGENT", "sandpiper")
-        .env("PI_CODING_AGENT_DIR", &agent)
-        .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
-        .args(["--harness", "claude-code", "sessions", "--project", "/work"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "no session files under {}\n",
-            source.path().display()
         ));
 }
 
@@ -1192,20 +842,9 @@ fn search_accepts_root_before_and_after_subcommand() {
 }
 
 #[test]
-fn search_defaults_to_home_session_directory_and_twenty_hits() {
+fn search_defaults_to_twenty_hits() {
     use clap::Parser;
     let cli = rutter::cli::Cli::try_parse_from(["rutter", "search", "--keyword", "hello"]).unwrap();
-    assert_eq!(
-        rutter::cli::source(
-            cli.harness.unwrap_or(Harness::Pi),
-            cli.root,
-            cli.session_dir,
-            std::path::Path::new("/home/test"),
-            Default::default()
-        )
-        .path(),
-        std::path::Path::new("/home/test/.pi/agent/sessions")
-    );
     let rutter::cli::Command::Search { limit, .. } = cli.command else {
         panic!("expected search command");
     };
@@ -1337,15 +976,12 @@ fn invalid_kind_selections_exit_with_usage_error() {
 #[test]
 fn scope_preserves_the_nested_option() {
     for nested in [false, true] {
-        let scope = rutter::cli::scope(
-            Harness::Pi,
-            None,
-            None,
-            false,
+        let scope = ScopeArgs {
             nested,
-            vec![],
-            std::path::Path::new("/work"),
-        );
+            ..Default::default()
+        }
+        .resolve(Harness::Pi, std::path::Path::new("/work"), &|_| None)
+        .unwrap();
         assert_eq!(scope.nested, nested);
     }
 }
@@ -1354,15 +990,9 @@ fn scope_preserves_the_nested_option() {
 fn scope_defaults_to_all_sessions_without_an_active_id() {
     use std::path::Path;
     assert_eq!(
-        rutter::cli::scope(
-            Harness::Pi,
-            None,
-            None,
-            false,
-            false,
-            vec![],
-            Path::new("/work")
-        ),
+        ScopeArgs::default()
+            .resolve(Harness::Pi, Path::new("/work"), &|_| None)
+            .unwrap(),
         rutter::scope::Scope {
             nested: false,
             target: rutter::scope::Target::All,
@@ -1382,15 +1012,16 @@ fn scope_keeps_only_nonempty_active_ids_unless_included() {
         (Some("active"), true, None),
         (Some(" "), false, Some(" ")),
     ] {
-        let scope = rutter::cli::scope(
-            Harness::Pi,
-            None,
-            None,
-            include,
-            false,
-            active.into_iter().map(str::to_owned).collect(),
-            Path::new("/work"),
-        );
+        let env = |key: &str| match key {
+            "PI_SESSION_ID" => active.map(Into::into),
+            _ => None,
+        };
+        let scope = ScopeArgs {
+            include_active: include,
+            ..Default::default()
+        }
+        .resolve(Harness::Pi, Path::new("/work"), &env)
+        .unwrap();
         assert_eq!(
             scope.active,
             expected.into_iter().map(str::to_owned).collect::<Vec<_>>()
@@ -1404,15 +1035,12 @@ fn scope_resolves_projects_and_preserves_session_ids() {
     use std::path::Path;
     let cwd = Path::new("/work");
     assert_eq!(
-        rutter::cli::scope(
-            Harness::Pi,
-            Some(Path::new("./project")),
-            None,
-            false,
-            false,
-            vec![],
-            cwd
-        )
+        ScopeArgs {
+            project: Some("./project".into()),
+            ..Default::default()
+        }
+        .resolve(Harness::Pi, cwd, &|_| None)
+        .unwrap()
         .target,
         Target::Project(Project::resolve(
             rutter::harness::Harness::Pi,
@@ -1421,15 +1049,12 @@ fn scope_resolves_projects_and_preserves_session_ids() {
         ))
     );
     assert_eq!(
-        rutter::cli::scope(
-            Harness::Pi,
-            None,
-            Some(" id ".into()),
-            false,
-            false,
-            vec![],
-            cwd
-        )
+        ScopeArgs {
+            session: Some(" id ".into()),
+            ..Default::default()
+        }
+        .resolve(Harness::Pi, cwd, &|_| None)
+        .unwrap()
         .target,
         Target::Session(" id ".into())
     );
@@ -1749,37 +1374,6 @@ mod session_dir {
                 .stderr(format!("session nope not found under {PROJECT_B}\n"));
         }
     }
-
-    #[test]
-    fn source_is_the_session_directory_when_one_is_given() {
-        use rutter::scope::{Location, Source};
-        assert_eq!(
-            rutter::cli::source(
-                rutter::harness::Harness::Pi,
-                Some("root".into()),
-                Some("sessions".into()),
-                std::path::Path::new("/home/test"),
-                Default::default()
-            ),
-            Source {
-                harness: rutter::harness::Harness::Pi,
-                location: Location::SessionDir("sessions".into())
-            }
-        );
-        assert_eq!(
-            rutter::cli::source(
-                rutter::harness::Harness::Pi,
-                Some("root".into()),
-                None,
-                std::path::Path::new("/home/test"),
-                Default::default()
-            ),
-            Source {
-                harness: rutter::harness::Harness::Pi,
-                location: Location::Root("root".into())
-            }
-        );
-    }
 }
 
 #[test]
@@ -1926,22 +1520,6 @@ fn explicit_harness_wins_over_the_caller() {
             .stdout(predicates::str::ends_with(format!(
                 "Scope: 2 sessions; harness {harness}.\n"
             )));
-    }
-}
-
-#[test]
-fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
-    for (include, expected) in [(false, vec!["one", "two"]), (true, vec![])] {
-        let scope = rutter::cli::scope(
-            Harness::Pi,
-            None,
-            None,
-            include,
-            false,
-            vec!["".into(), "one".into(), "".into(), "two".into()],
-            std::path::Path::new("/work"),
-        );
-        assert_eq!(scope.active, expected);
     }
 }
 

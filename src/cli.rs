@@ -1,4 +1,12 @@
+use std::path::{Path, PathBuf};
+
 use clap::{Args, Parser, Subcommand};
+
+use crate::block::Kind;
+use crate::harness::{ActiveCaller, Environment, Harness};
+use crate::scope::{Location, Project, Scope, Source, Target};
+
+const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
 
 #[derive(Parser)]
 #[command(about = "Search and read the session history of coding agents")]
@@ -33,6 +41,29 @@ pub struct Cli {
     pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
     pub command: Command,
+}
+
+impl Cli {
+    pub fn source(&self, env: &Environment<'_>) -> Result<Source, &'static str> {
+        let harness = self.harness.unwrap_or_else(|| Harness::detect(env));
+        let location = if let Some(path) = &self.session_dir {
+            Location::SessionDir(path.clone())
+        } else if let Some(path) = &self.root {
+            Location::Root(path.clone())
+        } else {
+            harness.default_location(env)
+        };
+        if matches!(&self.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } if scope.project.is_some())
+            && matches!(location, Location::SessionDir(_))
+        {
+            return Err(if self.session_dir.is_some() {
+                "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
+            } else {
+                "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
+            });
+        }
+        Ok(Source { harness, location })
+    }
 }
 
 #[derive(Subcommand)]
@@ -76,7 +107,7 @@ pub enum Command {
         #[arg(
             long,
             value_delimiter = ',',
-            help = "Kinds to search, replacing the default user,assistant: user, assistant, thinking, tool_call, tool_result, custom_message, or all"
+            help = kinds_help()
         )]
         kinds: Vec<String>,
         #[arg(
@@ -93,7 +124,7 @@ pub enum Command {
     },
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct ScopeArgs {
     #[arg(
         long,
@@ -133,50 +164,6 @@ pub struct ScopeArgs {
     pub until: Option<String>,
 }
 
-#[derive(Default)]
-pub struct SourceDefaults<'a> {
-    pub ai_agent: Option<&'a str>,
-    pub pi_agent_dir: Option<&'a std::path::Path>,
-    pub pi_session_dir: Option<&'a std::path::Path>,
-}
-
-pub fn source(
-    harness: crate::harness::Harness,
-    root: Option<std::path::PathBuf>,
-    session_dir: Option<std::path::PathBuf>,
-    home: &std::path::Path,
-    defaults: SourceDefaults<'_>,
-) -> crate::scope::Source {
-    use crate::scope::{Location, Source};
-    let expand_home = |path: &std::path::Path| match path.strip_prefix("~") {
-        Ok(relative) => home.join(relative),
-        Err(_) => path.to_path_buf(),
-    };
-    let location = match (session_dir, root) {
-        (Some(path), _) => Location::SessionDir(path),
-        (None, Some(path)) => Location::Root(path),
-        (None, None) if harness == crate::harness::Harness::Pi => {
-            if let Some(path) = defaults
-                .pi_session_dir
-                .filter(|path| !path.as_os_str().is_empty())
-            {
-                Location::SessionDir(expand_home(path))
-            } else if let Some(path) = defaults
-                .pi_agent_dir
-                .filter(|path| !path.as_os_str().is_empty())
-            {
-                Location::Root(expand_home(path).join("sessions"))
-            } else if defaults.ai_agent == Some("sandpiper") {
-                Location::Root(home.join(".sandpiper/agent/sessions"))
-            } else {
-                Location::Root(harness.default_root(home))
-            }
-        }
-        (None, None) => Location::Root(harness.default_root(home)),
-    };
-    Source { harness, location }
-}
-
 fn parse_id(value: &str) -> Result<String, &'static str> {
     if value.trim().is_empty() {
         Err("id must not be empty or whitespace")
@@ -196,16 +183,32 @@ fn parse_keyword(value: &str) -> Result<crate::rank::Terms, &'static str> {
     crate::rank::terms(value)
 }
 
-pub fn searched_kinds(
-    kinds: &[String],
-    exclude: &[String],
-) -> Result<Vec<crate::block::Kind>, String> {
-    use crate::block::Kind;
+fn kind_names(kinds: &[Kind], separator: &str) -> String {
+    kinds
+        .iter()
+        .map(Kind::to_string)
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn kinds_help() -> String {
+    format!(
+        "Kinds to search, replacing the default {}: {}, or all",
+        kind_names(&DEFAULT_KINDS, ","),
+        kind_names(&Kind::ALL, ", ")
+    )
+}
+
+pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
     let parse = |name: &str, option: &str| -> Result<Kind, String> {
-        name.parse().map_err(|_| format!("invalid {option} kind '{name}'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message{}", if option == "--kinds" { ", all" } else { "" }))
+        name.parse().map_err(|_| {
+            let names = kind_names(&Kind::ALL, ", ");
+            let all = if option == "--kinds" { ", all" } else { "" };
+            format!("invalid {option} kind '{name}'; valid names: {names}{all}")
+        })
     };
     let mut selected = if kinds.is_empty() {
-        vec![Kind::User, Kind::Assistant]
+        DEFAULT_KINDS.to_vec()
     } else {
         Vec::new()
     };
@@ -223,34 +226,43 @@ pub fn searched_kinds(
     if selected.is_empty() {
         return Err("selection must include at least one kind".into());
     }
-    Ok(crate::block::Kind::ALL
+    Ok(Kind::ALL
         .into_iter()
         .filter(|kind| selected.contains(kind))
         .collect())
 }
 
-pub fn scope(
-    harness: crate::harness::Harness,
-    project: Option<&std::path::Path>,
-    session: Option<String>,
-    include_active: bool,
-    nested: bool,
-    active: Vec<String>,
-    cwd: &std::path::Path,
-) -> crate::scope::Scope {
-    use crate::scope::{Project, Scope, Target};
-    let target = match (project, session) {
-        (Some(path), _) => Target::Project(Project::resolve(harness, path, cwd)),
-        (_, Some(id)) => Target::Session(id),
-        _ => Target::All,
-    };
-    Scope {
-        target,
-        nested,
-        active_file: None,
-        active: active
-            .into_iter()
-            .filter(|id| !id.is_empty() && !include_active)
-            .collect(),
+impl ScopeArgs {
+    pub fn resolve(
+        self,
+        harness: Harness,
+        cwd: &Path,
+        env: &Environment<'_>,
+    ) -> anyhow::Result<Scope> {
+        let caller = if self.include_active || self.session.is_some() {
+            ActiveCaller::default()
+        } else {
+            harness.active_caller(env)?
+        };
+        let target = match (self.project, self.session) {
+            (Some(path), _) => {
+                let path = if let Ok(relative) = path.strip_prefix("~")
+                    && let Some(home) = env("HOME")
+                {
+                    PathBuf::from(home).join(relative)
+                } else {
+                    path
+                };
+                Target::Project(Project::resolve(harness, &path, cwd))
+            }
+            (_, Some(id)) => Target::Session(id),
+            _ => Target::All,
+        };
+        Ok(Scope {
+            target,
+            nested: self.nested,
+            active: caller.ids,
+            active_file: caller.file,
+        })
     }
 }
