@@ -21,16 +21,6 @@ impl TimeRange {
                 .as_ref()
                 .is_none_or(|bound| timestamp < bound.as_str())
     }
-
-    pub fn sql(&self) -> String {
-        let since = self.since.as_ref().map_or_else(String::new, |bound| {
-            format!(" AND timestamp >= '{}'", bound.as_str())
-        });
-        let until = self.until.as_ref().map_or_else(String::new, |bound| {
-            format!(" AND timestamp < '{}'", bound.as_str())
-        });
-        since + &until
-    }
 }
 
 impl Bound {

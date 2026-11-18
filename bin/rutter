@@ -6,8 +6,4 @@ if [ ! -x "$binary" ]; then
 	echo "rutter is not built yet in $root. It builds at session start, which takes up to a few minutes. If it stays unbuilt, run: sh $root/scripts/setup.sh" >&2
 	exit 1
 fi
-if ! command -v duckdb >/dev/null 2>&1; then
-	echo "rutter needs the duckdb command, version 2.0 or later, on PATH." >&2
-	exit 1
-fi
 exec "$binary" "$@"

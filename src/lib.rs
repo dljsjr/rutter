@@ -1,8 +1,6 @@
 pub mod block;
 pub mod cli;
 pub mod context;
-pub mod duckdb;
-pub mod extract;
 pub mod format;
 pub mod harness;
 pub mod normalize;

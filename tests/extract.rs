@@ -1,18 +1,52 @@
-use rutter::block::{Kind, TextBlock};
+use rutter::block::Kind;
+use rutter::harness::{Harness, Row};
 use rutter::scope::{Location, SessionFile, Source, discover};
+use rutter::time::{self, TimeRange};
 use std::path::Path;
+
+#[derive(Debug, PartialEq, Eq)]
+struct FixtureBlock {
+    session_id: String,
+    entry_id: String,
+    timestamp: String,
+    kind: Kind,
+    text: String,
+}
+
+fn read_blocks(
+    harness: Harness,
+    files: &[SessionFile],
+    range: &TimeRange,
+) -> anyhow::Result<Vec<FixtureBlock>> {
+    let mut blocks = Vec::new();
+    for file in files {
+        harness.read(&file.path, |row| {
+            if let Row::Block(block) = row
+                && range.contains(block.timestamp)
+            {
+                blocks.push(FixtureBlock {
+                    session_id: file.session_id.clone(),
+                    entry_id: block.entry_id.to_owned(),
+                    timestamp: block.timestamp.to_owned(),
+                    kind: block.kind,
+                    text: block.text.to_owned(),
+                });
+            }
+        })?;
+    }
+    Ok(blocks)
+}
 
 fn source(root: &Path) -> Source {
     Source {
-        harness: rutter::harness::Harness::Pi,
+        harness: Harness::Pi,
         location: Location::Root(root.to_path_buf()),
     }
 }
-use rutter::time::{self, TimeRange};
 
-fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
-    rutter::extract::text_blocks(
-        rutter::harness::Harness::Pi,
+fn text_blocks(root: &Path) -> anyhow::Result<Vec<FixtureBlock>> {
+    read_blocks(
+        Harness::Pi,
         &discover(&source(root))?
             .into_iter()
             .filter(|file| file.parent.is_none())
@@ -21,7 +55,7 @@ fn text_blocks(root: &Path) -> anyhow::Result<Vec<TextBlock>> {
     )
 }
 
-fn sorted(mut blocks: Vec<TextBlock>) -> Vec<TextBlock> {
+fn sorted(mut blocks: Vec<FixtureBlock>) -> Vec<FixtureBlock> {
     blocks.sort_by(|a, b| {
         (&a.session_id, &a.entry_id, &a.text).cmp(&(&b.session_id, &b.entry_id, &b.text))
     });
@@ -38,7 +72,7 @@ fn missing_pi_file_alone_gives_no_blocks() {
         parent: None,
     };
     assert!(
-        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[file], &TimeRange::default(),)
+        read_blocks(Harness::Pi, &[file], &TimeRange::default(),)
             .unwrap()
             .is_empty()
     );
@@ -54,20 +88,14 @@ fn missing_claude_code_file_alone_gives_no_blocks() {
         parent: None,
     };
     assert!(
-        rutter::extract::text_blocks(
-            rutter::harness::Harness::ClaudeCode,
-            &[missing],
-            &TimeRange::default(),
-        )
-        .unwrap()
-        .is_empty()
+        read_blocks(Harness::ClaudeCode, &[missing], &TimeRange::default(),)
+            .unwrap()
+            .is_empty()
     );
 }
 
 #[test]
 fn missing_files_among_real_sessions_keep_the_real_blocks_for_both_harnesses() {
-    use rutter::harness::Harness;
-
     for (harness, fixture) in [
         (
             Harness::Pi,
@@ -86,20 +114,15 @@ fn missing_files_among_real_sessions_keep_the_real_blocks_for_both_harnesses() {
             parent: None,
         };
         std::fs::copy(fixture, &real.path).unwrap();
-        let expected = rutter::extract::text_blocks(
-            harness,
-            std::slice::from_ref(&real),
-            &TimeRange::default(),
-        )
-        .unwrap();
+        let expected =
+            read_blocks(harness, std::slice::from_ref(&real), &TimeRange::default()).unwrap();
         let missing = SessionFile {
             path: dir.path().join("vanished 'é\nfile.jsonl"),
             session_id: "missing".into(),
             project_dir: None,
             parent: None,
         };
-        let actual =
-            rutter::extract::text_blocks(harness, &[missing, real], &TimeRange::default()).unwrap();
+        let actual = read_blocks(harness, &[missing, real], &TimeRange::default()).unwrap();
         assert!(!expected.is_empty());
         assert_eq!(sorted(actual), sorted(expected), "{harness:?}");
     }
@@ -141,7 +164,7 @@ fn tool_results_extract_string_list_and_text_beside_image() {
         ),
     ]
     .into_iter()
-    .map(|(session, entry, timestamp, text)| TextBlock {
+    .map(|(session, entry, timestamp, text)| FixtureBlock {
         session_id: session.into(),
         entry_id: entry.into(),
         timestamp: timestamp.into(),
@@ -182,7 +205,7 @@ fn custom_messages_extract_string_and_list_text() {
         ),
     ]
     .into_iter()
-    .map(|(session, entry, timestamp, text)| TextBlock {
+    .map(|(session, entry, timestamp, text)| FixtureBlock {
         session_id: session.into(),
         entry_id: entry.into(),
         timestamp: timestamp.into(),
@@ -217,7 +240,7 @@ fn thinking_extracts_readable_text_and_drops_encrypted() {
         ),
     ]
     .into_iter()
-    .map(|(session, entry, timestamp, text)| TextBlock {
+    .map(|(session, entry, timestamp, text)| FixtureBlock {
         session_id: session.into(),
         entry_id: entry.into(),
         timestamp: timestamp.into(),
@@ -270,7 +293,7 @@ fn tool_calls_include_name_and_arguments_or_name_alone() {
         ),
     ]
     .into_iter()
-    .map(|(session, entry, timestamp, text)| TextBlock {
+    .map(|(session, entry, timestamp, text)| FixtureBlock {
         session_id: session.into(),
         entry_id: entry.into(),
         timestamp: timestamp.into(),
@@ -314,14 +337,13 @@ fn harbor_and_beacon_have_the_documented_kind_counts() {
     }
 }
 
-#[test]
-fn extracted_blocks_equal_every_row_in_fixture_readme() {
-    let expected = include_str!("../fixtures/README.md")
+fn readme_blocks(readme: &str) -> Vec<FixtureBlock> {
+    readme
         .lines()
         .filter(|line| line.starts_with("| `"))
         .map(|line| {
             let columns: Vec<_> = line.split('|').map(str::trim).collect();
-            TextBlock {
+            FixtureBlock {
                 session_id: columns[1].trim_matches('`').into(),
                 entry_id: columns[2].trim_matches('`').into(),
                 timestamp: columns[3].trim_matches('`').into(),
@@ -329,10 +351,30 @@ fn extracted_blocks_equal_every_row_in_fixture_readme() {
                 text: columns[6].into(),
             }
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn extracted_pi_blocks_equal_every_row_in_fixture_readme() {
     assert_eq!(
         sorted(text_blocks(Path::new("fixtures/sessions")).unwrap()),
-        sorted(expected)
+        sorted(readme_blocks(include_str!("../fixtures/README.md")))
+    );
+}
+
+#[test]
+fn extracted_claude_code_blocks_equal_every_row_in_fixture_readme() {
+    let source = Source {
+        harness: Harness::ClaudeCode,
+        location: Location::Root("fixtures/claude-code/projects".into()),
+    };
+    let files = discover(&source).unwrap();
+    let blocks = read_blocks(source.harness, &files, &TimeRange::default()).unwrap();
+    assert_eq!(
+        sorted(blocks),
+        sorted(readme_blocks(include_str!(
+            "../fixtures/claude-code/README.md"
+        )))
     );
 }
 
@@ -488,7 +530,7 @@ fn system_messages_with_string_or_list_content_produce_no_blocks() {
 }
 
 #[test]
-fn missing_entry_id_is_rejected_at_the_decoding_boundary() {
+fn missing_entry_id_produces_no_blocks() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("project");
     std::fs::create_dir(&dir).unwrap();
@@ -496,15 +538,11 @@ fn missing_entry_id_is_rejected_at_the_decoding_boundary() {
         dir.join("session.jsonl"),
         r#"{"type":"message","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"no id"}}"#,
     ).unwrap();
-    let error = text_blocks(root.path()).unwrap_err();
-    assert!(
-        error.downcast_ref::<serde_json::Error>().is_some(),
-        "{error}"
-    );
+    assert!(text_blocks(root.path()).unwrap().is_empty());
 }
 
 #[test]
-fn missing_timestamp_is_rejected_at_the_decoding_boundary() {
+fn missing_timestamp_produces_no_blocks() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("project");
     std::fs::create_dir(&dir).unwrap();
@@ -513,11 +551,7 @@ fn missing_timestamp_is_rejected_at_the_decoding_boundary() {
         r#"{"type":"message","id":"entry","message":{"role":"assistant","content":"no time"}}"#,
     )
     .unwrap();
-    let error = text_blocks(root.path()).unwrap_err();
-    assert!(
-        error.downcast_ref::<serde_json::Error>().is_some(),
-        "{error}"
-    );
+    assert!(text_blocks(root.path()).unwrap().is_empty());
 }
 
 #[test]
@@ -615,8 +649,8 @@ fn since_keeps_entries_on_the_bound_and_after_it() {
         until: None,
     };
     let blocks = sorted(
-        rutter::extract::text_blocks(
-            rutter::harness::Harness::Pi,
+        read_blocks(
+            Harness::Pi,
             &discover(&source(root.path())).unwrap(),
             &range,
         )
@@ -633,8 +667,8 @@ fn until_drops_entries_on_the_bound_and_after_it() {
         since: None,
         until: Some(time::until("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let blocks = rutter::extract::text_blocks(
-        rutter::harness::Harness::Pi,
+    let blocks = read_blocks(
+        Harness::Pi,
         &discover(&source(root.path())).unwrap(),
         &range,
     )
@@ -650,8 +684,8 @@ fn both_bounds_keep_only_blocks_in_the_half_open_interval() {
         since: Some(time::since("2026-01-01T09:00:02Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: Some(time::until("2026-01-01T09:00:03Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let blocks = rutter::extract::text_blocks(
-        rutter::harness::Harness::Pi,
+    let blocks = read_blocks(
+        Harness::Pi,
         &discover(&source(root.path())).unwrap(),
         &range,
     )
@@ -669,8 +703,8 @@ fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
             until: Some(time::until(until, &jiff::tz::TimeZone::UTC).unwrap()),
         };
         assert!(
-            rutter::extract::text_blocks(
-                rutter::harness::Harness::Pi,
+            read_blocks(
+                Harness::Pi,
                 &discover(&source(root.path())).unwrap(),
                 &range
             )
@@ -681,16 +715,15 @@ fn reversed_or_equal_bounds_give_no_blocks_without_an_error() {
 }
 
 #[test]
-fn empty_file_list_gives_no_blocks_without_running_duckdb() {
+fn empty_file_list_gives_no_blocks() {
     assert_eq!(
-        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[], &TimeRange::default())
-            .unwrap(),
+        read_blocks(Harness::Pi, &[], &TimeRange::default()).unwrap(),
         vec![]
     );
 }
 
 #[test]
-fn quote_in_a_listed_path_does_not_alter_the_sql() {
+fn quoted_listed_path_is_read_literally() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("it's ') broken");
     std::fs::create_dir(&dir).unwrap();
@@ -702,9 +735,7 @@ fn quote_in_a_listed_path_does_not_alter_the_sql() {
         project_dir: Some("it's ') broken".into()),
         parent: None,
     };
-    let blocks =
-        rutter::extract::text_blocks(rutter::harness::Harness::Pi, &[file], &TimeRange::default())
-            .unwrap();
+    let blocks = read_blocks(Harness::Pi, &[file], &TimeRange::default()).unwrap();
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].session_id, "quoted-id");
 }

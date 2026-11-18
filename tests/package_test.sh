@@ -46,16 +46,10 @@ tools() {
 	done
 }
 
-with_duckdb() {
-	printf '#!/bin/sh\n' >"$tools/duckdb"
-	chmod +x "$tools/duckdb"
-}
-
 test_wrapper_runs_the_built_binary_with_its_arguments() {
 	package wrapper-runs
 	built
 	tools wrapper-runs
-	with_duckdb
 	assert_eq "wrapper runs the built binary with its arguments" \
 		"arg:search
 arg:--keyword
@@ -67,7 +61,6 @@ test_wrapper_passes_each_argument_through_unchanged() {
 	package wrapper-arguments
 	built
 	tools wrapper-arguments
-	with_duckdb
 	assert_eq "wrapper passes each argument through unchanged" \
 		"arg:search
 arg:two words
@@ -79,23 +72,11 @@ arg:--keyword" \
 test_wrapper_without_a_binary_says_it_is_not_built() {
 	package wrapper-unbuilt
 	tools wrapper-unbuilt
-	with_duckdb
 	output=$(PATH="$tools" /bin/sh "$pkg/bin/rutter" sessions 2>&1 >/dev/null)
 	status=$?
 	root=$(cd "$pkg" && pwd -P)
 	assert_eq "wrapper without a binary says it is not built" \
 		"1 rutter is not built yet in $root. It builds at session start, which takes up to a few minutes. If it stays unbuilt, run: sh $root/scripts/setup.sh" \
-		"$status $output"
-}
-
-test_wrapper_without_duckdb_names_the_missing_command() {
-	package wrapper-no-duckdb
-	built
-	tools wrapper-no-duckdb
-	output=$(PATH="$tools" /bin/sh "$pkg/bin/rutter" sessions 2>&1 >/dev/null)
-	status=$?
-	assert_eq "wrapper without duckdb names the missing command" \
-		"1 rutter needs the duckdb command, version 2.0 or later, on PATH." \
 		"$status $output"
 }
 
@@ -194,7 +175,6 @@ events session_start" \
 test_wrapper_runs_the_built_binary_with_its_arguments
 test_extension_adds_bin_to_the_path_once_and_registers_session_start
 test_wrapper_passes_each_argument_through_unchanged
-test_wrapper_without_duckdb_names_the_missing_command
 test_wrapper_without_a_binary_says_it_is_not_built
 test_setup_builds_a_missing_binary
 test_setup_leaves_a_binary_newer_than_its_sources

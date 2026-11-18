@@ -143,27 +143,6 @@ impl Harness {
         }
     }
 
-    /// Defines three shared SQL common table expressions over `files`:
-    ///
-    /// - `entries(filename, id, parent_id, timestamp, role)`: one row per entry.
-    ///   `id` is unique within the file. A root has no `parent_id`. `role` is
-    ///   `user` or `assistant` for counted messages and null otherwise.
-    /// - `blocks(filename, id, timestamp, ordinal, kind, text)`: one row per
-    ///   nonempty text block. `id` and `timestamp` come from the entry.
-    ///   `ordinal` orders its blocks, and `kind` names a [`crate::block::Kind`].
-    /// - `sessions(filename, started, cwd, name)`: one row per file with entries.
-    ///   `started` and `cwd` are required. `name` is null when absent or empty.
-    ///
-    /// All columns except the integer `ordinal` are text. `filename` matches
-    /// the input path. `timestamp` and `started` use 24-character UTC timestamps.
-    /// Commands apply time filters and leave the `src_` prefix for adapter queries.
-    pub fn tables(self, files: &str) -> String {
-        match self {
-            Self::Pi => pi::tables(files),
-            Self::ClaudeCode => claude_code::tables(files),
-        }
-    }
-
     pub fn active_caller(self, env: &Environment<'_>) -> anyhow::Result<ActiveCaller> {
         let variable = match self {
             Self::Pi => "PI_SESSION_ID",

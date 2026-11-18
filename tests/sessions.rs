@@ -529,7 +529,7 @@ fn include_active_keeps_the_active_session_without_an_exclusion_clause() {
 }
 
 #[test]
-fn project_without_sessions_succeeds_without_duckdb() {
+fn project_without_sessions_succeeds_with_an_empty_listing() {
     let empty_path = tempfile::tempdir().unwrap();
     command()
         .env("PATH", empty_path.path())

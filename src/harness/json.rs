@@ -19,7 +19,8 @@ pub(super) fn varchar(raw: &RawValue) -> Option<Cow<'_, str>> {
     }
 }
 
-// DuckDB writes normalized JSON, preserving object order and duplicate keys.
+// Keeps the text form of earlier rutter versions: escapes decoded so they can be
+// searched, source key order and duplicate keys kept.
 // Scan the validated raw JSON without building a value tree.
 pub(super) fn append_json(output: &mut String, raw: &RawValue) -> Option<()> {
     let mut rest = raw.get();

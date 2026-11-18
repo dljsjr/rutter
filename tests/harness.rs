@@ -80,18 +80,6 @@ fn claude_code_starts_sessions_only_with_a_session_id_key() {
 }
 
 #[test]
-fn tables_dispatches_to_each_harness() {
-    assert_eq!(
-        Harness::Pi.tables("['file.jsonl']"),
-        rutter::harness::pi::tables("['file.jsonl']")
-    );
-    assert_eq!(
-        Harness::ClaudeCode.tables("['file.jsonl']"),
-        rutter::harness::claude_code::tables("['file.jsonl']")
-    );
-}
-
-#[test]
 fn active_caller_uses_the_selected_harness_and_its_linked_sessions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("active.jsonl");

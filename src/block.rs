@@ -58,12 +58,3 @@ impl fmt::Display for Kind {
         })
     }
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextBlock {
-    pub session_id: String,
-    pub entry_id: String,
-    pub timestamp: String,
-    pub kind: Kind,
-    pub text: String,
-}
