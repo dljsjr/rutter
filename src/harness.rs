@@ -3,8 +3,11 @@ pub mod pi;
 
 use clap::ValueEnum;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+use std::path::{Path, PathBuf};
 
+use crate::block::Kind;
 use crate::scope::Location;
 
 pub type Environment<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
@@ -15,10 +18,70 @@ pub enum Harness {
     ClaudeCode,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub id: &'a str,
+    pub parent_id: Option<&'a str>,
+    pub timestamp: &'a str,
+    pub role: Option<Role>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Block<'a> {
+    pub entry_id: &'a str,
+    pub timestamp: &'a str,
+    pub ordinal: u32,
+    pub kind: Kind,
+    pub text: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Row<'a> {
+    Entry(Entry<'a>),
+    Block(Block<'a>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SessionRow {
+    pub started: String,
+    pub cwd: String,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum FileRead {
+    Missing,
+    Read { session: Option<SessionRow> },
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ActiveCaller {
     pub ids: Vec<String>,
     pub file: Option<PathBuf>,
+}
+
+fn read_lines(path: &Path, mut visit: impl FnMut(&str)) -> anyhow::Result<bool> {
+    let read_error = |error| anyhow::anyhow!("cannot read {}: {error}", path.display());
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(read_error(error)),
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line).map_err(read_error)? != 0 {
+        if let Ok(text) = std::str::from_utf8(&line) {
+            visit(text);
+        }
+        line.clear();
+    }
+    Ok(true)
 }
 
 impl serde::Serialize for Harness {
@@ -37,6 +100,21 @@ impl std::fmt::Display for Harness {
 }
 
 impl Harness {
+    pub fn read(self, path: &Path, mut visit: impl FnMut(Row<'_>)) -> anyhow::Result<FileRead> {
+        match self {
+            Self::Pi => {
+                let mut reader = pi::Reader::default();
+                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                    return Ok(FileRead::Missing);
+                }
+                Ok(FileRead::Read {
+                    session: reader.session(),
+                })
+            }
+            Self::ClaudeCode => anyhow::bail!("the claude-code reader is not implemented yet"),
+        }
+    }
+
     pub fn starts_session(self, first_line: &str) -> bool {
         let Ok(object) =
             serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(first_line)

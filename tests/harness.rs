@@ -1,4 +1,47 @@
-use rutter::harness::Harness;
+use rutter::harness::{FileRead, Harness};
+
+#[test]
+fn reader_reports_a_vanished_file_without_visiting_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("vanished.jsonl");
+    std::fs::write(&path, "").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        Harness::Pi
+            .read(&path, |_| panic!("unexpected row"))
+            .unwrap(),
+        FileRead::Missing
+    );
+}
+
+#[test]
+fn reader_reports_a_read_error_with_the_path_and_reason() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let reason = std::fs::read(path).unwrap_err();
+    let error = Harness::Pi
+        .read(path, |_| panic!("unexpected row"))
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("cannot read {}: {reason}", path.display())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reader_reports_an_open_error_other_than_not_found() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().join("not-a-directory.jsonl");
+    let reason = std::fs::File::open(&path).unwrap_err();
+    let error = Harness::Pi
+        .read(&path, |_| panic!("unexpected row"))
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("cannot read {}: {reason}", path.display())
+    );
+}
 
 #[test]
 fn pi_starts_sessions_only_with_a_session_header() {

@@ -12,6 +12,16 @@ pub struct TimeRange {
 }
 
 impl TimeRange {
+    pub fn contains(&self, timestamp: &str) -> bool {
+        self.since
+            .as_ref()
+            .is_none_or(|bound| timestamp >= bound.as_str())
+            && self
+                .until
+                .as_ref()
+                .is_none_or(|bound| timestamp < bound.as_str())
+    }
+
     pub fn sql(&self) -> String {
         let since = self.since.as_ref().map_or_else(String::new, |bound| {
             format!(" AND timestamp >= '{}'", bound.as_str())

@@ -98,3 +98,37 @@ fn since_date_is_the_start_of_the_day_west_of_utc() {
     assert_eq!(bound.as_str(), "2026-11-10T06:00:00.000Z");
     assert_eq!(bound.to_string(), bound.as_str());
 }
+
+#[test]
+fn time_range_contains_uses_inclusive_since_and_exclusive_until_as_text() {
+    let start = "2026-11-10T14:00:04.000Z";
+    let end = "2026-11-10T14:00:05.000Z";
+    let range = time::TimeRange {
+        since: Some(time::since(start, &TimeZone::UTC).unwrap()),
+        until: Some(time::until(end, &TimeZone::UTC).unwrap()),
+    };
+    assert!(!range.contains("2026-11-10T14:00:03.999Z"));
+    assert!(range.contains(start));
+    assert!(range.contains("2026-11-10T14:00:04.999Z"));
+    assert!(!range.contains(end));
+    assert!(range.contains("2026-11-10T14:00:04.999+01:00"));
+}
+
+#[test]
+fn time_range_contains_applies_each_bound_independently() {
+    let bound = "2026-01-01T00:00:00.000Z";
+    let earlier = "2025-12-31T23:59:59.999Z";
+    let later = "2026-01-01T00:00:00.001Z";
+    let mut range = time::TimeRange::default();
+    assert!(range.contains(earlier));
+    assert!(range.contains(later));
+
+    range.since = Some(time::since(bound, &TimeZone::UTC).unwrap());
+    assert!(!range.contains(earlier));
+    assert!(range.contains(later));
+
+    range.since = None;
+    range.until = Some(time::until(bound, &TimeZone::UTC).unwrap());
+    assert!(range.contains(earlier));
+    assert!(!range.contains(later));
+}
