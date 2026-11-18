@@ -1,12 +1,17 @@
-use rutter::rank::{Stats, Terms, count_block, first_match, terms};
+use rutter::rank::{Matcher, Stats, Terms, first_match, terms};
 
 fn scores(terms: &Terms, blocks: &[&str]) -> Vec<Option<f64>> {
-    let counted: Vec<_> = blocks.iter().map(|text| count_block(terms, text)).collect();
+    let matcher = Matcher::new(terms);
+    let counted: Vec<_> = blocks
+        .iter()
+        .map(|text| matcher.count_block(text))
+        .collect();
     let mut stats = Stats::new(terms);
     for block in &counted {
         stats.add(block);
     }
-    counted.iter().map(|block| stats.score(block)).collect()
+    let scorer = stats.scorer();
+    counted.iter().map(|block| scorer.score(block)).collect()
 }
 
 #[test]
@@ -89,59 +94,86 @@ fn score_is_none_for_no_matches() {
 
 #[test]
 fn block_with_every_term_holds_every_term() {
-    assert!(count_block(&terms("alpha beta").unwrap(), "alpha beta").holds_every_term());
+    assert!(
+        Matcher::new(&terms("alpha beta").unwrap())
+            .count_block("alpha beta")
+            .holds_every_term()
+    );
 }
 
 #[test]
 fn block_with_only_some_terms_does_not_hold_every_term() {
-    assert!(!count_block(&terms("alpha beta").unwrap(), "alpha").holds_every_term());
+    assert!(
+        !Matcher::new(&terms("alpha beta").unwrap())
+            .count_block("alpha")
+            .holds_every_term()
+    );
 }
 
 #[test]
 fn term_inside_a_longer_word_counts() {
     let cat = terms("cat").unwrap();
-    assert!(count_block(&cat, "scatter").holds_every_term());
-    assert!(!count_block(&cat, "dog").holds_every_term());
+    let matcher = Matcher::new(&cat);
+    assert!(matcher.count_block("scatter").holds_every_term());
+    assert!(!matcher.count_block("dog").holds_every_term());
 }
 
 #[test]
 fn first_match_is_the_character_position_of_the_earliest_term() {
     let terms = terms("second first").unwrap();
-    assert_eq!(first_match(&terms, "ab first cd second"), Some(3));
+    assert_eq!(
+        first_match(&Matcher::new(&terms), "ab first cd second"),
+        Some(3)
+    );
 }
 
 #[test]
 fn first_match_is_none_when_no_term_occurs() {
-    assert_eq!(first_match(&terms("missing").unwrap(), "some text"), None);
+    assert_eq!(
+        first_match(&Matcher::new(&terms("missing").unwrap()), "some text"),
+        None
+    );
 }
 
 #[test]
 fn first_match_found_only_after_normalization_points_at_the_original_character() {
     let text = format!("{}ＨＡＲＢＯＲ", "x".repeat(100));
-    assert_eq!(first_match(&terms("harbor").unwrap(), &text), Some(100));
+    assert_eq!(
+        first_match(&Matcher::new(&terms("harbor").unwrap()), &text),
+        Some(100)
+    );
 }
 
 #[test]
 fn first_match_is_not_shifted_by_characters_that_expand_when_normalized() {
     let text = format!("{}term", "ﬃ".repeat(100));
-    assert_eq!(first_match(&terms("term").unwrap(), &text), Some(100));
+    assert_eq!(
+        first_match(&Matcher::new(&terms("term").unwrap()), &text),
+        Some(100)
+    );
 }
 
 #[test]
 fn first_match_inside_an_expanded_lowercase_maps_to_the_original_character() {
     let text = format!("{}İ!", "x".repeat(80));
-    assert_eq!(first_match(&terms("\u{0307}").unwrap(), &text), Some(80));
+    assert_eq!(
+        first_match(&Matcher::new(&terms("\u{0307}").unwrap()), &text),
+        Some(80)
+    );
 }
 
 #[test]
 fn first_match_across_a_base_letter_and_a_combining_mark_is_found() {
     let text = format!("{}cafe\u{301}!", "x".repeat(100));
-    assert_eq!(first_match(&terms("café").unwrap(), &text), Some(100));
+    assert_eq!(
+        first_match(&Matcher::new(&terms("café").unwrap()), &text),
+        Some(100)
+    );
 }
 
 #[test]
 fn block_numbers_give_length_and_non_overlapping_counts_in_term_order() {
-    let block = count_block(&terms("beta aa").unwrap(), "aaaa beta");
+    let block = Matcher::new(&terms("beta aa").unwrap()).count_block("aaaa beta");
     assert_eq!(block.length, 9);
     assert_eq!(block.counts, [1, 2]);
 }
@@ -149,10 +181,11 @@ fn block_numbers_give_length_and_non_overlapping_counts_in_term_order() {
 #[test]
 fn block_holds_every_term_only_when_each_term_occurs() {
     let both = terms("alpha beta").unwrap();
-    assert!(count_block(&both, "alpha beta").holds_every_term());
-    assert!(count_block(&both, "alphabetabeta").holds_every_term());
-    assert!(!count_block(&both, "alpha").holds_every_term());
-    assert!(!count_block(&both, "").holds_every_term());
+    let matcher = Matcher::new(&both);
+    assert!(matcher.count_block("alpha beta").holds_every_term());
+    assert!(matcher.count_block("alphabetabeta").holds_every_term());
+    assert!(!matcher.count_block("alpha").holds_every_term());
+    assert!(!matcher.count_block("").holds_every_term());
 }
 
 fn reference_rank(terms: &Terms, normalized: &[&str]) -> Vec<(usize, f64)> {
@@ -226,12 +259,14 @@ fn scores_equal_the_reference_formula_bit_for_bit() {
 #[test]
 fn merged_partial_statistics_score_like_one_pass() {
     let terms = terms("cat dog").unwrap();
+    let matcher = Matcher::new(&terms);
     let counted: Vec<_> = CORPUS
         .iter()
-        .map(|text| count_block(&terms, text))
+        .map(|text| matcher.count_block(text))
         .collect();
     let mut whole = Stats::new(&terms);
     counted.iter().for_each(|block| whole.add(block));
+    let whole_scorer = whole.scorer();
     for split in 0..=counted.len() {
         let (head, tail) = counted.split_at(split);
         let mut merged = Stats::new(&terms);
@@ -242,10 +277,11 @@ fn merged_partial_statistics_score_like_one_pass() {
         merged.merge(second);
         merged.merge(first);
         assert_eq!(merged, whole);
+        let merged_scorer = merged.scorer();
         for block in &counted {
             assert_eq!(
-                merged.score(block).map(f64::to_bits),
-                whole.score(block).map(f64::to_bits)
+                merged_scorer.score(block).map(f64::to_bits),
+                whole_scorer.score(block).map(f64::to_bits)
             );
         }
     }
@@ -254,14 +290,17 @@ fn merged_partial_statistics_score_like_one_pass() {
 #[test]
 fn the_order_of_adds_does_not_change_scores() {
     let terms = terms("cat dog").unwrap();
+    let matcher = Matcher::new(&terms);
     let counted: Vec<_> = CORPUS
         .iter()
-        .map(|text| count_block(&terms, text))
+        .map(|text| matcher.count_block(text))
         .collect();
     let mut forward = Stats::new(&terms);
     counted.iter().for_each(|block| forward.add(block));
     let mut backward = Stats::new(&terms);
     counted.iter().rev().for_each(|block| backward.add(block));
+    let forward = forward.scorer();
+    let backward = backward.scorer();
     for block in &counted {
         assert_eq!(
             forward.score(block).map(f64::to_bits),
@@ -273,11 +312,13 @@ fn the_order_of_adds_does_not_change_scores() {
 #[test]
 fn a_block_missing_a_term_gets_no_score_but_counts_toward_the_terms_it_holds() {
     let terms = terms("cat dog").unwrap();
-    let full = count_block(&terms, "cat dog");
-    let cat_only = count_block(&terms, "cat");
+    let matcher = Matcher::new(&terms);
+    let full = matcher.count_block("cat dog");
+    let cat_only = matcher.count_block("cat");
     let mut with_partial = Stats::new(&terms);
     with_partial.add(&full);
     with_partial.add(&cat_only);
+    let with_partial = with_partial.scorer();
     assert_eq!(with_partial.score(&cat_only), None);
 
     let n = 2.0_f64;

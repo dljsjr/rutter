@@ -895,51 +895,6 @@ fn empty_root_reports_the_directory_and_exits_one() {
 }
 
 #[test]
-fn missing_duckdb_reports_path_and_exits_one() {
-    use predicates::prelude::*;
-    let empty_path = tempfile::tempdir().unwrap();
-    scrubbed_command()
-        .env("PATH", empty_path.path())
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "garden",
-        ])
-        .assert()
-        .code(1)
-        .stderr(predicate::str::contains("duckdb").and(predicate::str::contains("PATH")));
-}
-
-#[cfg(unix)]
-#[test]
-fn failing_duckdb_reports_its_stderr_and_exits_one() {
-    use predicates::prelude::*;
-    use std::os::unix::fs::PermissionsExt;
-    let directory = tempfile::tempdir().unwrap();
-    let program = directory.path().join("duckdb");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\necho fake-duckdb-failure >&2\nexit 9\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    scrubbed_command()
-        .env("PATH", directory.path())
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "garden",
-        ])
-        .assert()
-        .code(1)
-        .stderr(predicate::str::contains("fake-duckdb-failure"));
-}
-
-#[test]
 fn equal_hits_in_one_session_are_ordered_by_entry_id() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("project");
@@ -965,6 +920,32 @@ fn equal_hits_in_one_session_are_ordered_by_entry_id() {
     assert_eq!(entries.len(), 2);
     assert!(entries[0].contains("session plain  entry a  "));
     assert!(entries[1].contains("session plain  entry z  "));
+}
+
+#[test]
+fn tied_hits_in_one_entry_show_the_snippet_of_each_block_in_block_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let line = serde_json::json!({
+        "type":"message", "id":"entry", "timestamp":"2026-01-01T00:00:00.000Z",
+        "message":{"role":"user", "content":[
+            {"type":"text", "text":"same orchard A"},
+            {"type":"text", "text":"same orchard B"}
+        ]}
+    });
+    std::fs::write(directory.path().join("s.jsonl"), line.to_string()).unwrap();
+    let stdout = scrubbed_command()
+        .args(["--format", "json", "--session-dir"])
+        .arg(directory.path())
+        .args(["search", "--keyword", "orchard"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let report: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(report["total"], 2);
+    assert_eq!(report["hits"][0]["snippet"], "same orchard A");
+    assert_eq!(report["hits"][1]["snippet"], "same orchard B");
 }
 
 #[test]
@@ -1238,7 +1219,7 @@ fn naming_the_active_session_searches_it_without_an_exclusion_clause() {
 }
 
 #[test]
-fn project_without_sessions_succeeds_without_duckdb_and_reports_zero_counts() {
+fn project_without_sessions_succeeds_and_reports_zero_counts() {
     use predicates::prelude::*;
     let empty_path = tempfile::tempdir().unwrap();
     scrubbed_command()

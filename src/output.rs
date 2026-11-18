@@ -1,4 +1,4 @@
-use crate::block::{Kind, TextBlock};
+use crate::block::Kind;
 use crate::scope::{Scope, Selection, Target};
 use crate::time::TimeRange;
 use std::fmt::Write;
@@ -48,12 +48,19 @@ pub struct Hit {
 }
 
 impl Hit {
-    pub fn new(block: &TextBlock, score: f64, snippet: String) -> Self {
+    pub fn new(
+        session_id: &str,
+        entry_id: &str,
+        timestamp: &str,
+        kind: Kind,
+        score: f64,
+        snippet: String,
+    ) -> Self {
         Self {
-            session_id: block.session_id.clone(),
-            entry_id: block.entry_id.clone(),
-            timestamp: block.timestamp.clone(),
-            kind: block.kind,
+            session_id: session_id.to_owned(),
+            entry_id: entry_id.to_owned(),
+            timestamp: timestamp.to_owned(),
+            kind,
             score: format!("{score:.2}").parse().unwrap_or(score),
             snippet,
         }

@@ -1,7 +1,7 @@
 fn snippet(text: &str, terms: &[&str]) -> String {
     let anchor = rutter::rank::terms(&terms.join(" "))
         .ok()
-        .and_then(|terms| rutter::rank::first_match(&terms, text));
+        .and_then(|terms| rutter::rank::first_match(&rutter::rank::Matcher::new(&terms), text));
     rutter::output::snippet(text, anchor)
 }
 
@@ -30,16 +30,16 @@ fn middle_term_has_sixty_characters_of_context_and_both_ellipses() {
 
 #[test]
 fn one_hit_renders_exactly() {
-    use rutter::block::{Kind, TextBlock};
+    use rutter::block::Kind;
     use rutter::output::{Hit, render};
-    let block = TextBlock {
-        session_id: "s1".into(),
-        entry_id: "e1".into(),
-        timestamp: "2026-01-01".into(),
-        kind: Kind::Assistant,
-        text: "hello".into(),
-    };
-    let hits = [Hit::new(&block, 1.875, "hello".into())];
+    let hits = [Hit::new(
+        "s1",
+        "e1",
+        "2026-01-01",
+        Kind::Assistant,
+        1.875,
+        "hello".into(),
+    )];
     assert_eq!(
         render(&hits, 1, &[Kind::User, Kind::Assistant], &[]),
         "1. 2026-01-01  assistant  session s1  entry e1  score 1.88
@@ -136,18 +136,11 @@ fn no_hits_and_no_matches_renders_only_summary() {
 
 #[test]
 fn multiple_hits_have_ranks_and_plural_summary() {
-    use rutter::block::{Kind, TextBlock};
+    use rutter::block::Kind;
     use rutter::output::{Hit, render};
-    let block = TextBlock {
-        session_id: "s".into(),
-        entry_id: "e".into(),
-        timestamp: "t".into(),
-        kind: Kind::User,
-        text: "text".into(),
-    };
     let hits = [
-        Hit::new(&block, 2.0, "a".into()),
-        Hit::new(&block, 0.5, "b".into()),
+        Hit::new("s", "e", "t", Kind::User, 2.0, "a".into()),
+        Hit::new("s", "e", "t", Kind::User, 0.5, "b".into()),
     ];
     assert_eq!(
         render(&hits, 2, &[Kind::User, Kind::Assistant], &[]),
@@ -171,17 +164,10 @@ fn match_inside_expanded_lowercase_maps_to_original_character() {
 #[test]
 fn summary_names_searched_kinds_in_every_form() {
     use rutter::{
-        block::{Kind, TextBlock},
+        block::Kind,
         output::{Hit, render},
     };
-    let block = TextBlock {
-        session_id: "s".into(),
-        entry_id: "e".into(),
-        timestamp: "t".into(),
-        kind: Kind::User,
-        text: "x".into(),
-    };
-    let hits = [Hit::new(&block, 1.0, "x".into())];
+    let hits = [Hit::new("s", "e", "t", Kind::User, 1.0, "x".into())];
     let searched = [Kind::User, Kind::Thinking];
     assert_eq!(
         render(&[], 0, &searched, &[]),
@@ -201,8 +187,8 @@ fn summary_names_searched_kinds_in_every_form() {
 "
     ));
     let hits = [
-        Hit::new(&block, 1.0, "x".into()),
-        Hit::new(&block, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
     ];
     assert!(render(&hits, 2, &searched, &[]).ends_with(
         "2 matches in user, thinking.
@@ -295,17 +281,10 @@ Not searched: assistant 0.
 #[test]
 fn not_searched_follows_single_match_summary() {
     use rutter::{
-        block::{Kind, TextBlock},
+        block::Kind,
         output::{Hit, NotSearched, render},
     };
-    let block = TextBlock {
-        session_id: "s".into(),
-        entry_id: "e".into(),
-        timestamp: "t".into(),
-        kind: Kind::User,
-        text: "x".into(),
-    };
-    let hit = Hit::new(&block, 1.0, "x".into());
+    let hit = Hit::new("s", "e", "t", Kind::User, 1.0, "x".into());
     assert_eq!(
         render(
             &[hit],
@@ -328,19 +307,12 @@ Not searched: thinking 1.
 #[test]
 fn not_searched_follows_plural_match_summary() {
     use rutter::{
-        block::{Kind, TextBlock},
+        block::Kind,
         output::{Hit, NotSearched, render},
     };
-    let block = TextBlock {
-        session_id: "s".into(),
-        entry_id: "e".into(),
-        timestamp: "t".into(),
-        kind: Kind::User,
-        text: "x".into(),
-    };
     let hits = [
-        Hit::new(&block, 1.0, "x".into()),
-        Hit::new(&block, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
     ];
     assert_eq!(
         render(
@@ -367,17 +339,10 @@ Not searched: thinking 1.
 #[test]
 fn not_searched_follows_limited_match_summary() {
     use rutter::{
-        block::{Kind, TextBlock},
+        block::Kind,
         output::{Hit, NotSearched, render},
     };
-    let block = TextBlock {
-        session_id: "s".into(),
-        entry_id: "e".into(),
-        timestamp: "t".into(),
-        kind: Kind::User,
-        text: "x".into(),
-    };
-    let hit = Hit::new(&block, 1.0, "x".into());
+    let hit = Hit::new("s", "e", "t", Kind::User, 1.0, "x".into());
     assert_eq!(
         render(
             &[hit],
@@ -776,17 +741,18 @@ fn whitespace_collapsed_before_the_match_does_not_shift_the_window() {
 
 #[test]
 fn hit_serializes_its_coordinates_in_order_with_the_score_as_the_text_shows_it() {
-    use rutter::block::{Kind, TextBlock};
+    use rutter::block::Kind;
     use rutter::output::Hit;
-    let block = TextBlock {
-        session_id: "s1".into(),
-        entry_id: "e1".into(),
-        timestamp: "2026-01-01".into(),
-        kind: Kind::ToolResult,
-        text: "hello".into(),
-    };
     assert_eq!(
-        serde_json::to_string(&Hit::new(&block, 1.875, "hello".into())).unwrap(),
+        serde_json::to_string(&Hit::new(
+            "s1",
+            "e1",
+            "2026-01-01",
+            Kind::ToolResult,
+            1.875,
+            "hello".into()
+        ))
+        .unwrap(),
         "{\"session_id\":\"s1\",\"entry_id\":\"e1\",\"timestamp\":\"2026-01-01\",\"kind\":\"tool_result\",\"score\":1.88,\"snippet\":\"hello\"}"
     );
 }
