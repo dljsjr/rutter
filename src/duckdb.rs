@@ -1,14 +1,103 @@
+use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fmt;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde::de::DeserializeOwned;
 
-use crate::scope::{FileList, SessionFile};
+use crate::scope::SessionFile;
 
-pub fn query_with<T: DeserializeOwned>(
+struct PreparedFile<'a> {
+    path: &'a str,
+    literal: String,
+}
+
+pub struct FilePlan<'a> {
+    files: Vec<PreparedFile<'a>>,
+    session_ids: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> FilePlan<'a> {
+    pub fn new(files: &'a [SessionFile]) -> anyhow::Result<Self> {
+        Self::prepare(files, "session file")
+    }
+
+    pub(crate) fn single(file: &'a SessionFile) -> anyhow::Result<Self> {
+        Self::prepare(std::slice::from_ref(file), "session path")
+    }
+
+    fn prepare(files: &'a [SessionFile], path_label: &str) -> anyhow::Result<Self> {
+        let mut plan = Self {
+            files: Vec::with_capacity(files.len()),
+            session_ids: HashMap::with_capacity(files.len()),
+        };
+        for file in files {
+            let path = file.path.to_str().ok_or_else(|| {
+                anyhow::anyhow!("{path_label} is not valid UTF-8: {}", file.path.display())
+            })?;
+            plan.files.push(PreparedFile {
+                path,
+                literal: format!("'{}'", path.replace('\'', "''")),
+            });
+            plan.session_ids.insert(path, &file.session_id);
+        }
+        Ok(plan)
+    }
+
+    pub fn sql(&self) -> String {
+        file_list(self.files.iter())
+    }
+
+    pub fn session_id(&self, filename: &str) -> anyhow::Result<String> {
+        self.session_ids
+            .get(filename)
+            .map(|id| (*id).to_owned())
+            .ok_or_else(|| anyhow::anyhow!("duckdb returned unknown file {filename}"))
+    }
+}
+
+fn file_list<'a>(files: impl Iterator<Item = &'a PreparedFile<'a>>) -> String {
+    let literals: Vec<_> = files.map(|file| file.literal.as_str()).collect();
+    format!("[{}]", literals.join(", "))
+}
+
+#[derive(Debug)]
+struct QueryFailure {
+    stderr: String,
+    missing_file: Option<usize>,
+}
+
+impl fmt::Display for QueryFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "duckdb failed: {}", self.stderr)
+    }
+}
+
+impl std::error::Error for QueryFailure {}
+
+fn missing_listed_file(stderr: &str, attempted: &[&PreparedFile<'_>]) -> Option<usize> {
+    let (path_and_tail, suffix) = if let Some(path) =
+        stderr.strip_prefix("IO Error: No files found that match the pattern \"")
+    {
+        (path, "\"\n")
+    } else {
+        (
+            stderr.strip_prefix("IO Error: Cannot open file \"")?,
+            "\": No such file or directory\n",
+        )
+    };
+    attempted.iter().position(|file| {
+        path_and_tail
+            .strip_prefix(file.path)
+            .is_some_and(|tail| tail.starts_with(suffix))
+    })
+}
+
+fn query_attempt<T: DeserializeOwned>(
     program: impl AsRef<OsStr>,
     select: &str,
+    attempted: &[&PreparedFile<'_>],
 ) -> anyhow::Result<Vec<T>> {
     let sql = format!("SET preserve_insertion_order = false; {select};");
     let mut child = Command::new(program)
@@ -34,7 +123,13 @@ pub fn query_with<T: DeserializeOwned>(
         child.wait_with_output()
     })?;
     if !output.status.success() {
-        anyhow::bail!("duckdb failed: {}", String::from_utf8_lossy(&output.stderr));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let missing_file = missing_listed_file(&stderr, attempted);
+        return Err(QueryFailure {
+            stderr: stderr.into_owned(),
+            missing_file,
+        }
+        .into());
     }
     output
         .stdout
@@ -44,54 +139,53 @@ pub fn query_with<T: DeserializeOwned>(
         .collect()
 }
 
+pub fn query_with<T: DeserializeOwned>(
+    program: impl AsRef<OsStr>,
+    select: &str,
+) -> anyhow::Result<Vec<T>> {
+    query_attempt(program, select, &[])
+}
+
 pub fn query<T: DeserializeOwned>(select: &str) -> anyhow::Result<Vec<T>> {
     query_with("duckdb", select)
 }
 
 pub fn query_files_with<T: DeserializeOwned>(
     program: impl AsRef<OsStr>,
-    files: &[SessionFile],
+    plan: &FilePlan<'_>,
     select: impl Fn(&str) -> String,
 ) -> anyhow::Result<Vec<T>> {
-    let mut remaining = files.to_vec();
+    let mut attempted: Vec<_> = plan.files.iter().collect();
     let mut retries = 0;
     loop {
-        if remaining.is_empty() {
+        if attempted.is_empty() {
             return Ok(Vec::new());
         }
-        let list = FileList::new(&remaining)?;
-        let error = match query_with(&program, &select(list.sql())) {
+        let error = match query_attempt(
+            &program,
+            &select(&file_list(attempted.iter().copied())),
+            &attempted,
+        ) {
             Ok(rows) => return Ok(rows),
             Err(error) => error,
         };
         if retries == 3 {
             return Err(error);
         }
-        let message = error.to_string();
-        let Some(index) = remaining.iter().position(|file| {
-            [
-                format!(
-                    "duckdb failed: IO Error: No files found that match the pattern \"{}\"\n",
-                    file.path.display()
-                ),
-                format!(
-                    "duckdb failed: IO Error: Cannot open file \"{}\": No such file or directory\n",
-                    file.path.display()
-                ),
-            ]
-            .iter()
-            .any(|prefix| message.starts_with(prefix))
-        }) else {
+        let Some(index) = error
+            .downcast_ref::<QueryFailure>()
+            .and_then(|failure| failure.missing_file)
+        else {
             return Err(error);
         };
-        remaining.remove(index);
+        attempted.remove(index);
         retries += 1;
     }
 }
 
 pub fn query_files<T: DeserializeOwned>(
-    files: &[SessionFile],
+    plan: &FilePlan<'_>,
     select: impl Fn(&str) -> String,
 ) -> anyhow::Result<Vec<T>> {
-    query_files_with("duckdb", files, select)
+    query_files_with("duckdb", plan, select)
 }

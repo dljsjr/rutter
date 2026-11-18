@@ -1,4 +1,4 @@
-use rutter::duckdb::{query, query_files_with, query_with};
+use rutter::duckdb::{FilePlan, query, query_files_with, query_with};
 use rutter::scope::SessionFile;
 use serde::Deserialize;
 
@@ -43,7 +43,9 @@ fn listed_file_that_vanishes_when_opened_is_removed_before_rerunning() {
         ),
     );
     let lists = std::cell::RefCell::new(Vec::new());
-    let rows: Vec<Row> = query_files_with(&program, &[missing, real.clone()], |list| {
+    let files = [missing, real];
+    let plan = FilePlan::new(&files).unwrap();
+    let rows: Vec<Row> = query_files_with(&program, &plan, |list| {
         lists.borrow_mut().push(list.to_owned());
         format!("SELECT * FROM read_text({list})")
     })
@@ -56,7 +58,18 @@ fn listed_file_that_vanishes_when_opened_is_removed_before_rerunning() {
         }]
     );
     assert_eq!(lists.borrow().len(), 2);
-    assert_eq!(lists.borrow()[1], format!("['{}']", real.path.display()));
+    assert_eq!(
+        lists.borrow()[0],
+        format!(
+            "['{}', '{}']",
+            files[0].path.display(),
+            files[1].path.display()
+        )
+    );
+    assert_eq!(
+        lists.borrow()[1],
+        format!("['{}']", files[1].path.display())
+    );
     assert_eq!(
         std::fs::read(program.with_extension("calls")).unwrap(),
         b"xx"
@@ -86,7 +99,8 @@ fn vanished_files_are_retried_at_most_three_times_after_the_first_query() {
         .collect::<Vec<_>>()
         .join("\n");
     let program = fake_duckdb(dir.path(), &format!("case \"$sql\" in\n{cases}\nesac"));
-    let error = query_files_with::<Row>(&program, &files, |list| {
+    let plan = FilePlan::new(&files).unwrap();
+    let error = query_files_with::<Row>(&program, &plan, |list| {
         format!("SELECT * FROM read_text({list})")
     })
     .unwrap_err();
@@ -112,7 +126,8 @@ fn read_json_keeps_real_rows_after_three_missing_files_are_dropped() {
         .collect();
     files.push(real);
     let calls = std::cell::Cell::new(0);
-    let rows: Vec<Row> = query_files_with("duckdb", &files, |list| {
+    let plan = FilePlan::new(&files).unwrap();
+    let rows: Vec<Row> = query_files_with("duckdb", &plan, |list| {
         calls.set(calls.get() + 1);
         format!("SELECT 7 AS number, type AS text FROM read_json({list}, columns={{type:'VARCHAR'}}, format='newline_delimited')")
     })
@@ -143,11 +158,12 @@ fn other_query_errors_are_returned_without_retrying() {
             dir.path(),
             &format!("printf '%s\\n' '{message}' >&2\nexit 1"),
         );
-        let error = query_files_with::<Row>(&program, &[file], |list| {
+        let plan = FilePlan::new(std::slice::from_ref(&file)).unwrap();
+        let error = query_files_with::<Row>(&program, &plan, |list| {
             format!("SELECT * FROM read_text({list})")
         })
         .unwrap_err();
-        assert!(error.to_string().contains(&message), "{error}");
+        assert_eq!(error.to_string(), format!("duckdb failed: {message}\n"));
         assert_eq!(
             std::fs::read(program.with_extension("calls")).unwrap(),
             b"x"
@@ -166,7 +182,8 @@ fn last_vanished_file_returns_no_rows_without_rerunning_an_empty_list() {
             file.path.display(),
         ),
     );
-    let rows: Vec<Row> = query_files_with(&program, &[file], |list| {
+    let plan = FilePlan::new(std::slice::from_ref(&file)).unwrap();
+    let rows: Vec<Row> = query_files_with(&program, &plan, |list| {
         format!("SELECT * FROM read_text({list})")
     })
     .unwrap();

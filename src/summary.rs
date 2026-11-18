@@ -1,9 +1,9 @@
 use serde::Deserialize;
 
 use crate::{
-    duckdb,
+    duckdb::{self, FilePlan},
     harness::Harness,
-    scope::{FileList, SessionFile},
+    scope::SessionFile,
     time::TimeRange,
 };
 
@@ -38,11 +38,9 @@ pub fn summaries(
     files: &[SessionFile],
     range: &TimeRange,
 ) -> anyhow::Result<Vec<SessionSummary>> {
-    if files.is_empty() {
-        return Ok(Vec::new());
-    }
+    let plan = FilePlan::new(files)?;
     let time = range.sql();
-    let rows: Vec<Row> = duckdb::query_files(files, |list| {
+    let rows: Vec<Row> = duckdb::query_files(&plan, |list| {
         let tables = harness.tables(list);
         format!(
             r#"
@@ -67,11 +65,10 @@ pub fn summaries(
     "#
         )
     })?;
-    let files = FileList::new(files)?;
     let mut summaries = rows
         .into_iter()
         .map(|row| {
-            let session_id = files.session_id(&row.filename)?;
+            let session_id = plan.session_id(&row.filename)?;
             Ok(SessionSummary {
                 session_id,
                 started: row.started,

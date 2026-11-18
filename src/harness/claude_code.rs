@@ -42,16 +42,16 @@ src_json AS (
     WHERE src_raw.id IS NOT NULL AND src_raw.type = 'assistant' AND mid IS NOT NULL
           AND json_type(content) = 'ARRAY' AND b.value->>'type' = 'tool_use'
 ), src_light AS (
-    SELECT filename, n, id, raw_parent, timestamp, type, mid,
+    SELECT r.filename, r.n, r.id, raw_parent, timestamp, type, mid,
            CASE WHEN type = 'user' AND json_type(content) = 'ARRAY'
                      AND json_extract_string(content, '$[0].type') = 'tool_result'
                 THEN json_extract_string(content, '$[0].tool_use_id') END AS answers,
            CASE WHEN type = 'assistant' THEN 'assistant'
                 WHEN type = 'user' AND NOT meta AND NOT compact
                      AND (json_type(content) = 'VARCHAR' OR NOT list_contains(json_extract_string(content, '$[*].type'), 'tool_result')) THEN 'user'
-                WHEN type = 'attachment' AND attachment.type = 'queued_command' AND attachment.commandMode = 'prompt'
-                     AND attachment.isMeta IS NOT TRUE AND json_type(attachment.prompt) = 'VARCHAR' THEN 'user' END AS role
-    FROM src_raw WHERE id IS NOT NULL
+                WHEN q.kind = 'user' THEN q.kind END AS role
+    FROM src_raw r LEFT JOIN src_queued q ON q.filename = r.filename AND q.n = r.n
+    WHERE r.id IS NOT NULL
 ), src_lines AS (
     SELECT l.filename, l.n, l.id, l.raw_parent, l.timestamp, l.role,
            CASE WHEN l.type = 'assistant' AND l.mid IS NOT NULL THEN 'a:' || l.mid

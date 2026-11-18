@@ -1,6 +1,6 @@
-use rutter::duckdb::query;
+use rutter::duckdb::{FilePlan, query};
 use rutter::harness::Harness;
-use rutter::scope::{FileList, Location, Source, list};
+use rutter::scope::{Location, Source, list};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -28,8 +28,8 @@ fn a_file_with_only_a_header_gives_no_sessions_row() {
         location: Location::Root(root.path().to_path_buf()),
     })
     .unwrap();
-    let files = FileList::new(&files).unwrap();
-    let tables = Harness::Pi.tables(files.sql());
+    let plan = FilePlan::new(&files).unwrap();
+    let tables = Harness::Pi.tables(&plan.sql());
     let rows: Vec<Row> = query(&format!("WITH {tables} SELECT filename FROM sessions")).unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].filename.ends_with("full.jsonl"));
@@ -52,14 +52,14 @@ fn nested_files() -> Vec<rutter::scope::SessionFile> {
 fn nested<T: serde::de::DeserializeOwned>(select: &str) -> Vec<(String, T)> {
     let files = nested_files();
     assert_eq!(files.len(), 1);
-    let list = FileList::new(&files).unwrap();
-    let tables = Harness::Pi.tables(list.sql());
+    let plan = FilePlan::new(&files).unwrap();
+    let tables = Harness::Pi.tables(&plan.sql());
     let rows: Vec<serde_json::Value> = query(&format!("WITH {tables} {select}")).unwrap();
     rows.into_iter()
         .map(|row| {
             let filename = row["filename"].as_str().unwrap();
             (
-                list.session_id(filename).unwrap(),
+                plan.session_id(filename).unwrap(),
                 serde_json::from_value(row).unwrap(),
             )
         })
@@ -167,12 +167,12 @@ fn nested_file_is_a_session_apart_from_its_parent_although_its_header_has_its_ow
         location: Location::Root(root),
     })
     .unwrap();
-    let list = FileList::new(&files).unwrap();
-    let tables = Harness::Pi.tables(list.sql());
+    let plan = FilePlan::new(&files).unwrap();
+    let tables = Harness::Pi.tables(&plan.sql());
     let rows: Vec<Row> = query(&format!("WITH {tables} SELECT filename FROM sessions")).unwrap();
     let mut ids: Vec<String> = rows
         .iter()
-        .map(|row| list.session_id(&row.filename).unwrap())
+        .map(|row| plan.session_id(&row.filename).unwrap())
         .collect();
     ids.sort_unstable();
     assert_eq!(

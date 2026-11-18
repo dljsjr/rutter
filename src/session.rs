@@ -1,10 +1,9 @@
-use std::path::PathBuf;
-
 use serde::Deserialize;
 
+use crate::block::Kind;
 use crate::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
-use crate::duckdb;
-use crate::scope::{self, Source};
+use crate::duckdb::{self, FilePlan};
+use crate::scope::{self, SessionFile, Source};
 
 #[derive(Deserialize)]
 struct Row {
@@ -18,11 +17,11 @@ struct Row {
 
 #[derive(Deserialize)]
 struct Block {
-    kind: String,
+    kind: Kind,
     text: String,
 }
 
-fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<PathBuf> {
+fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFile> {
     let files = if session_id.contains('/') {
         scope::list_nested(source)?
     } else {
@@ -32,7 +31,7 @@ fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<PathBuf> {
         .into_iter()
         .filter(|file| file.session_id == session_id);
     match (matching.next(), matching.next()) {
-        (Some(file), None) => Ok(file.path),
+        (Some(file), None) => Ok(file),
         (Some(_), Some(_)) => {
             anyhow::bail!("ambiguous session {session_id}: multiple matching files")
         }
@@ -51,11 +50,8 @@ pub fn context(
     after: usize,
 ) -> anyhow::Result<ContextWindow> {
     let file = selected_file(source, session_id)?;
-    let path = file
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("session path is not valid UTF-8: {}", file.display()))?
-        .replace('\'', "''");
-    let tables = source.harness.tables(&format!("['{path}']"));
+    let plan = FilePlan::single(&file)?;
+    let tables = source.harness.tables(&plan.sql());
     let anchor = anchor_id.replace('\'', "''");
     let rows: Vec<Row> = duckdb::query(&format!(
         r#"
@@ -95,24 +91,20 @@ pub fn context(
     let entries = rows
         .into_iter()
         .filter(|row| row.included)
-        .map(|row| {
-            Ok(ContextEntry {
-                id: row.id,
-                timestamp: row.timestamp,
-                blocks: row
-                    .blocks
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|block| {
-                        Ok(ContextBlock {
-                            kind: block.kind.parse().map_err(anyhow::Error::msg)?,
-                            text: block.text,
-                        })
-                    })
-                    .collect::<anyhow::Result<_>>()?,
-            })
+        .map(|row| ContextEntry {
+            id: row.id,
+            timestamp: row.timestamp,
+            blocks: row
+                .blocks
+                .unwrap_or_default()
+                .into_iter()
+                .map(|block| ContextBlock {
+                    kind: block.kind,
+                    text: block.text,
+                })
+                .collect(),
         })
-        .collect::<anyhow::Result<_>>()?;
+        .collect();
     Ok(ContextWindow {
         session_id: session_id.into(),
         anchor_id: anchor_id.into(),

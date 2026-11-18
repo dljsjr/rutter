@@ -1,6 +1,6 @@
-use rutter::duckdb::query;
+use rutter::duckdb::{FilePlan, query};
 use rutter::harness::Harness;
-use rutter::scope::{FileList, Location, Source, list};
+use rutter::scope::{Location, Source, list};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -20,8 +20,8 @@ fn run<T: serde::de::DeserializeOwned>(root: &Path, select: &str) -> Vec<T> {
     .into_iter()
     .filter(|file| file.parent.is_none())
     .collect::<Vec<_>>();
-    let list = FileList::new(&files).unwrap();
-    let tables = Harness::ClaudeCode.tables(list.sql());
+    let plan = FilePlan::new(&files).unwrap();
+    let tables = Harness::ClaudeCode.tables(&plan.sql());
     query(&format!("WITH {tables} {select}")).unwrap()
 }
 
@@ -996,14 +996,14 @@ fn with_ids<T: serde::de::DeserializeOwned>(
     files: &[rutter::scope::SessionFile],
     select: &str,
 ) -> Vec<(String, T)> {
-    let list = FileList::new(files).unwrap();
-    let tables = Harness::ClaudeCode.tables(list.sql());
+    let plan = FilePlan::new(files).unwrap();
+    let tables = Harness::ClaudeCode.tables(&plan.sql());
     let rows: Vec<serde_json::Value> = query(&format!("WITH {tables} {select}")).unwrap();
     rows.into_iter()
         .map(|row| {
             let filename = row["filename"].as_str().unwrap();
             (
-                list.session_id(filename).unwrap(),
+                plan.session_id(filename).unwrap(),
                 serde_json::from_value(row).unwrap(),
             )
         })
