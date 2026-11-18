@@ -1,8 +1,8 @@
-use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
-    duckdb::{self, FilePlan},
-    harness::Harness,
+    block::Kind,
+    harness::{FileRead, Harness, Role, Row},
     scope::SessionFile,
     time::TimeRange,
 };
@@ -20,17 +20,73 @@ pub struct SessionSummary {
     pub first_user_text: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Row {
-    filename: String,
-    name: Option<String>,
-    started: String,
-    cwd: String,
-    last_activity: String,
-    last_entry_id: String,
-    user_messages: usize,
-    assistant_messages: usize,
-    first_user_text: Option<String>,
+fn summarize(
+    harness: Harness,
+    file: &SessionFile,
+    range: &TimeRange,
+) -> anyhow::Result<Option<SessionSummary>> {
+    let mut entries = Vec::new();
+    let mut parents = HashSet::new();
+    let mut user_messages = 0;
+    let mut assistant_messages = 0;
+    let mut first_user: Option<(String, String)> = None;
+    let mut user_texts = HashMap::new();
+    let read = harness.read(&file.path, |row| match row {
+        Row::Entry(entry) if range.contains(entry.timestamp) => {
+            if let Some(parent) = entry.parent_id {
+                parents.insert(parent.to_owned());
+            }
+            let key = (entry.timestamp.to_owned(), entry.id.to_owned());
+            match entry.role {
+                Some(Role::User) => {
+                    user_messages += 1;
+                    if first_user.as_ref().is_none_or(|first| key < *first) {
+                        first_user = Some(key.clone());
+                    }
+                }
+                Some(Role::Assistant) => assistant_messages += 1,
+                None => {}
+            }
+            entries.push(key);
+        }
+        Row::Block(block)
+            if block.kind == Kind::User
+                && range.contains(block.timestamp)
+                && !user_texts.contains_key(block.entry_id) =>
+        {
+            user_texts.insert(
+                block.entry_id.to_owned(),
+                block.text.chars().take(1000).collect(),
+            );
+        }
+        _ => {}
+    })?;
+    let FileRead::Read {
+        session: Some(session),
+    } = read
+    else {
+        return Ok(None);
+    };
+    let Some((last_activity, _)) = entries.iter().max() else {
+        return Ok(None);
+    };
+    let last_activity = last_activity.clone();
+    let (_, last_entry_id) = entries
+        .into_iter()
+        .filter(|(_, id)| !parents.contains(id))
+        .max()
+        .ok_or_else(|| anyhow::anyhow!("no leaf entry in session {}", file.session_id))?;
+    Ok(Some(SessionSummary {
+        session_id: file.session_id.clone(),
+        started: session.started,
+        cwd: session.cwd,
+        name: session.name,
+        last_activity,
+        last_entry_id,
+        user_messages,
+        assistant_messages,
+        first_user_text: first_user.and_then(|(_, id)| user_texts.remove(&id)),
+    }))
 }
 
 pub fn summaries(
@@ -38,50 +94,12 @@ pub fn summaries(
     files: &[SessionFile],
     range: &TimeRange,
 ) -> anyhow::Result<Vec<SessionSummary>> {
-    let plan = FilePlan::new(files)?;
-    let time = range.sql();
-    let rows: Vec<Row> = duckdb::query_files(&plan, |list| {
-        let tables = harness.tables(list);
-        format!(
-            r#"
-        WITH {tables}, body AS (
-            SELECT * FROM entries WHERE true{time}
-        ), stats AS (
-            SELECT filename, max(timestamp) AS last_activity,
-                   arg_max(id, (timestamp, id)) FILTER (WHERE id NOT IN (
-                       SELECT parent_id FROM body p
-                       WHERE p.filename = body.filename AND p.parent_id IS NOT NULL
-                   )) AS last_entry_id,
-                   count(*) FILTER (WHERE role = 'user') AS user_messages,
-                   count(*) FILTER (WHERE role = 'assistant') AS assistant_messages,
-                   arg_min(id, (timestamp, id)) FILTER (WHERE role = 'user') AS first_user_id
-            FROM body GROUP BY filename
-        )
-        SELECT filename, started, cwd, name, last_activity, last_entry_id, user_messages, assistant_messages,
-               (SELECT left(text, 1000) FROM blocks b
-                WHERE b.filename = stats.filename AND b.id = stats.first_user_id AND b.kind = 'user'
-                ORDER BY ordinal LIMIT 1) AS first_user_text
-        FROM stats JOIN sessions USING (filename)
-    "#
-        )
-    })?;
-    let mut summaries = rows
-        .into_iter()
-        .map(|row| {
-            let session_id = plan.session_id(&row.filename)?;
-            Ok(SessionSummary {
-                session_id,
-                started: row.started,
-                cwd: row.cwd,
-                name: row.name,
-                last_activity: row.last_activity,
-                last_entry_id: row.last_entry_id,
-                user_messages: row.user_messages,
-                assistant_messages: row.assistant_messages,
-                first_user_text: row.first_user_text,
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut summaries = Vec::new();
+    for file in files {
+        if let Some(summary) = summarize(harness, file, range)? {
+            summaries.push(summary);
+        }
+    }
     summaries.sort_by(|a, b| {
         b.last_activity
             .cmp(&a.last_activity)

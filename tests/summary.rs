@@ -303,6 +303,16 @@ fn first_user_text_is_cut_to_one_thousand_characters_not_bytes() {
 }
 
 #[test]
+fn first_user_text_can_end_inside_a_grapheme() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = format!("{}e", "🌱".repeat(999));
+    let text = format!("{prefix}\u{301} and more");
+    let file = session(dir.path(), "s", &[message("u", 1, "user", text.into())]);
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].first_user_text.as_deref(), Some(prefix.as_str()));
+}
+
+#[test]
 fn latest_timestamp_selects_the_leaf_not_its_parent() {
     let dir = tempfile::tempdir().unwrap();
     let parent = message("parent", 2, "user", "parent".into());
@@ -314,6 +324,18 @@ fn latest_timestamp_selects_the_leaf_not_its_parent() {
             .last_entry_id,
         "leaf"
     );
+}
+
+#[test]
+fn last_activity_includes_parent_timestamps_even_when_the_leaf_is_older() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = message("parent", 3, "user", "parent".into());
+    let mut leaf = message("leaf", 2, "assistant", "leaf".into());
+    leaf["parentId"] = "parent".into();
+    let file = session(dir.path(), "s", &[parent, leaf]);
+    let rows = summaries(rutter::harness::Harness::Pi, &[file], &TimeRange::default()).unwrap();
+    assert_eq!(rows[0].last_entry_id, "leaf");
+    assert_eq!(rows[0].last_activity, "2026-01-01T09:00:03.000Z");
 }
 
 #[test]
@@ -533,7 +555,7 @@ fn incomplete_last_line_does_not_change_the_summary() {
 }
 
 #[test]
-fn quoted_path_is_read_without_altering_the_sql() {
+fn quoted_path_is_read_literally() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("it's ') a directory");
     std::fs::create_dir(&path).unwrap();
@@ -546,7 +568,27 @@ fn quoted_path_is_read_without_altering_the_sql() {
 }
 
 #[test]
-fn empty_file_list_returns_no_rows_without_running_duckdb() {
+fn read_error_names_the_session_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = session(dir.path(), "s", &[]);
+    std::fs::remove_file(&file.path).unwrap();
+    std::fs::create_dir(&file.path).unwrap();
+    let error = summaries(
+        rutter::harness::Harness::Pi,
+        std::slice::from_ref(&file),
+        &TimeRange::default(),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .starts_with(&format!("cannot read {}: ", file.path.display())),
+        "{error}"
+    );
+}
+
+#[test]
+fn empty_file_list_returns_no_rows() {
     assert!(
         summaries(rutter::harness::Harness::Pi, &[], &TimeRange::default())
             .unwrap()

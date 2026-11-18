@@ -62,7 +62,7 @@ fn image_blocks_with_text_fields_never_become_conversation_text() {
 
 #[cfg(unix)]
 #[test]
-fn unrelated_session_files_are_not_read_by_duckdb() {
+fn unrelated_session_files_are_not_read() {
     use std::os::unix::fs::PermissionsExt;
 
     let root = session(
@@ -567,14 +567,14 @@ fn assistant_blocks_keep_original_order_without_empty_or_opaque_payloads() {
 }
 
 #[test]
-fn missing_timestamp_is_rejected_at_the_decoding_boundary() {
+fn an_anchor_with_no_timestamp_is_not_an_entry() {
     let root = session(
         r#"{"type":"message","id":"anchor","message":{"role":"user","content":"no time"}}"#,
     );
     let error = context(root.path(), "session", "anchor", 0, 0).unwrap_err();
-    assert!(
-        error.downcast_ref::<serde_json::Error>().is_some(),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "entry anchor not found in session session"
     );
 }
 

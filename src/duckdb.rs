@@ -23,10 +23,6 @@ impl<'a> FilePlan<'a> {
         Self::prepare(files, "session file")
     }
 
-    pub(crate) fn single(file: &'a SessionFile) -> anyhow::Result<Self> {
-        Self::prepare(std::slice::from_ref(file), "session path")
-    }
-
     fn prepare(files: &'a [SessionFile], path_label: &str) -> anyhow::Result<Self> {
         let mut plan = Self {
             files: Vec::with_capacity(files.len()),

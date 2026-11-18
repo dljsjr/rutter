@@ -1,24 +1,19 @@
-use serde::Deserialize;
+use std::collections::HashMap;
 
-use crate::block::Kind;
 use crate::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
-use crate::duckdb::{self, FilePlan};
+use crate::harness::{FileRead, Row};
 use crate::scope::{self, SessionFile, Source};
 
-#[derive(Deserialize)]
-struct Row {
-    id: String,
+struct Entry {
     timestamp: String,
-    blocks: Option<Vec<Block>>,
-    children: Vec<String>,
-    forked: bool,
-    included: bool,
+    parent_id: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Block {
-    kind: Kind,
-    text: String,
+fn session_not_found(source: &Source, session_id: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "session {session_id} not found under {}",
+        source.path().display()
+    )
 }
 
 fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFile> {
@@ -35,10 +30,7 @@ fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFil
         (Some(_), Some(_)) => {
             anyhow::bail!("ambiguous session {session_id}: multiple matching files")
         }
-        (None, _) => anyhow::bail!(
-            "session {session_id} not found under {}",
-            source.path().display()
-        ),
+        (None, _) => Err(session_not_found(source, session_id)),
     }
 }
 
@@ -50,65 +42,97 @@ pub fn context(
     after: usize,
 ) -> anyhow::Result<ContextWindow> {
     let file = selected_file(source, session_id)?;
-    let plan = FilePlan::single(&file)?;
-    let tables = source.harness.tables(&plan.sql());
-    let anchor = anchor_id.replace('\'', "''");
-    let rows: Vec<Row> = duckdb::query(&format!(
-        r#"
-        WITH RECURSIVE {tables}, grouped AS (
-            SELECT id, list({{'kind':kind, 'text':text}} ORDER BY ordinal) AS blocks
-            FROM blocks GROUP BY id
-        ), child_ids AS (
-            SELECT parent_id, list(id ORDER BY id) AS children FROM entries GROUP BY parent_id
-        ), walk_entries AS (
-            SELECT entries.id, entries.parent_id, timestamp, blocks, coalesce(children, []) AS children
-            FROM entries LEFT JOIN grouped USING (id) LEFT JOIN child_ids ON entries.id = child_ids.parent_id
-        ), walk AS (
-            SELECT e.*, 0::BIGINT AS depth, 0::UBIGINT AS collected,
-                   direction, requested
-            FROM walk_entries e, (VALUES (-1, {before}::UBIGINT), (1, {after}::UBIGINT)) limits(direction, requested)
-            WHERE id = '{anchor}'
-            UNION ALL
-            SELECT e.*, w.depth + 1, w.collected + CASE WHEN e.blocks IS NULL THEN 0 ELSE 1 END,
-                   w.direction, w.requested
-            FROM walk w JOIN walk_entries e ON (w.direction = -1 AND e.id = w.parent_id)
-                                      OR (w.direction = 1 AND len(w.children) = 1 AND e.parent_id = w.id)
-            WHERE w.collected < w.requested
-        )
-        SELECT *, direction = 1 AND collected < requested AND len(children) > 1 AS forked,
-                  (depth = 0 AND direction = -1) OR (depth > 0 AND blocks IS NOT NULL) AS included
-        FROM walk WHERE included OR forked
-        ORDER BY direction, depth * direction
-    "#
-    ))?;
-    if rows.is_empty() {
-        anyhow::bail!("entry {anchor_id} not found in session {session_id}");
-    }
-    let fork = rows.iter().find(|row| row.forked).map(|row| Fork {
-        entry_id: row.id.clone(),
-        children: row.children.clone(),
-    });
-    let entries = rows
-        .into_iter()
-        .filter(|row| row.included)
-        .map(|row| ContextEntry {
-            id: row.id,
-            timestamp: row.timestamp,
-            blocks: row
-                .blocks
-                .unwrap_or_default()
-                .into_iter()
-                .map(|block| ContextBlock {
+    let mut entries = HashMap::new();
+    let mut blocks: HashMap<String, Vec<ContextBlock>> = HashMap::new();
+    let read = source.harness.read(&file.path, |row| match row {
+        Row::Entry(entry) => {
+            entries.insert(
+                entry.id.to_owned(),
+                Entry {
+                    timestamp: entry.timestamp.to_owned(),
+                    parent_id: entry.parent_id.map(str::to_owned),
+                },
+            );
+        }
+        Row::Block(block) => {
+            blocks
+                .entry(block.entry_id.to_owned())
+                .or_default()
+                .push(ContextBlock {
                     kind: block.kind,
-                    text: block.text,
-                })
-                .collect(),
-        })
-        .collect();
+                    text: block.text.to_owned(),
+                });
+        }
+    })?;
+    if read == FileRead::Missing {
+        return Err(session_not_found(source, session_id));
+    }
+    let Some(anchor) = entries.get(anchor_id) else {
+        anyhow::bail!("entry {anchor_id} not found in session {session_id}");
+    };
+    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, entry) in &entries {
+        if let Some(parent) = entry.parent_id.as_deref() {
+            children.entry(parent).or_default().push(id);
+        }
+    }
+
+    let mut window = Vec::new();
+    let mut current = anchor;
+    while window.len() < before {
+        let Some(id) = current.parent_id.as_deref() else {
+            break;
+        };
+        let Some(entry) = entries.get(id) else { break };
+        if let Some(blocks) = blocks.remove(id) {
+            window.push(context_entry(id, entry, blocks));
+        }
+        current = entry;
+    }
+    window.reverse();
+    window.push(context_entry(
+        anchor_id,
+        anchor,
+        blocks.remove(anchor_id).unwrap_or_default(),
+    ));
+
+    let mut fork = None;
+    let mut id = anchor_id;
+    let mut remaining = after;
+    while remaining > 0 {
+        match children.get(id).map(Vec::as_slice).unwrap_or_default() {
+            [] => break,
+            [child] => {
+                id = child;
+                if let Some(blocks) = blocks.remove(id) {
+                    window.push(context_entry(id, &entries[id], blocks));
+                    remaining -= 1;
+                }
+            }
+            child_ids => {
+                let mut children: Vec<_> =
+                    child_ids.iter().map(|&child| child.to_owned()).collect();
+                children.sort_unstable();
+                fork = Some(Fork {
+                    entry_id: id.to_owned(),
+                    children,
+                });
+                break;
+            }
+        }
+    }
     Ok(ContextWindow {
         session_id: session_id.into(),
         anchor_id: anchor_id.into(),
-        entries,
+        entries: window,
         fork,
     })
+}
+
+fn context_entry(id: &str, entry: &Entry, blocks: Vec<ContextBlock>) -> ContextEntry {
+    ContextEntry {
+        id: id.to_owned(),
+        timestamp: entry.timestamp.clone(),
+        blocks,
+    }
 }
