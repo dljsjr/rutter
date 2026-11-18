@@ -113,7 +113,7 @@ impl Harness {
                 })
             }
             Self::ClaudeCode => {
-                let mut reader = claude_code::Reader;
+                let mut reader = claude_code::Reader::default();
                 if !read_lines(path, |line| reader.line(line, &mut visit))? {
                     return Ok(FileRead::Missing);
                 }

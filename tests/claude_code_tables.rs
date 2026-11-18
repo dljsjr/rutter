@@ -145,8 +145,22 @@ fn blocks_of_one_entry_are_ordered_by_ordinal_in_content_order() {
 
 #[test]
 fn tool_results_of_string_and_list_content_give_one_block_per_text_in_order() {
+    let file = fixture_root()
+        .join("-Users-me-proj-a")
+        .join(format!("{FIRST}.jsonl"));
+    let mut results = Vec::new();
+    Harness::ClaudeCode
+        .read(&file, |row| {
+            if let rutter::harness::Row::Block(block) = row
+                && block.entry_id == "a07"
+                && block.kind == rutter::block::Kind::ToolResult
+            {
+                results.push(block.text.to_owned());
+            }
+        })
+        .unwrap();
     assert_eq!(
-        texts("tool_result", "a07"),
+        results,
         [
             "Harbor map result.",
             "Garden grep result.",
@@ -157,8 +171,26 @@ fn tool_results_of_string_and_list_content_give_one_block_per_text_in_order() {
 
 #[test]
 fn meta_user_string_gives_a_custom_message_and_no_user_block() {
-    assert_eq!(texts("custom_message", "a10"), ["Harbor meta note."]);
-    assert!(texts("user", "a10").is_empty());
+    let file = fixture_root()
+        .join("-Users-me-proj-a")
+        .join(format!("{FIRST}.jsonl"));
+    let mut blocks = Vec::new();
+    Harness::ClaudeCode
+        .read(&file, |row| {
+            if let rutter::harness::Row::Block(block) = row
+                && block.entry_id == "a10"
+            {
+                blocks.push((block.kind, block.text.to_owned()));
+            }
+        })
+        .unwrap();
+    assert_eq!(
+        blocks,
+        [(
+            rutter::block::Kind::CustomMessage,
+            "Harbor meta note.".into()
+        )]
+    );
 }
 
 #[test]
@@ -1245,4 +1277,70 @@ fn line_order_survives_invalid_utf8_when_naming_a_session() {
     write_bytes(root.path(), "s.jsonl", &bytes);
     let rows: Vec<Name> = run(root.path(), "SELECT name FROM sessions");
     assert_eq!(rows[0].name.as_deref(), Some("Final name"));
+}
+
+fn trace(bytes: impl AsRef<[u8]>) -> (Vec<String>, rutter::harness::FileRead) {
+    use rutter::harness::Row;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), bytes).unwrap();
+    let mut rows = Vec::new();
+    let result = Harness::ClaudeCode
+        .read(file.path(), |row| match row {
+            Row::Entry(entry) => rows.push(format!(
+                "{} {:?} {:?} {}",
+                entry.id, entry.parent_id, entry.role, entry.timestamp
+            )),
+            Row::Block(block) => rows.push(format!(
+                "{} {} {} {}: {}",
+                block.entry_id, block.timestamp, block.ordinal, block.kind, block.text
+            )),
+        })
+        .unwrap();
+    (rows, result)
+}
+
+#[test]
+fn reply_rows_are_emitted_in_file_order_with_gap_free_ordinals() {
+    use serde_json::json;
+    let rows = trace([
+        message_line("z", None, "assistant", Some("m"), json!([{"type":"image"}, {"type":"text","text":"first"}, {"type":"text","text":""}]), 3),
+        message_line("q", Some("z"), "system", None, json!(null), 2),
+        message_line("part", Some("q"), "assistant", Some("m"), json!([{"type":"text","text":"second"}]), 1),
+        message_line("a", Some("part"), "user", None, json!("last"), 4),
+    ].join("\n")).0;
+    assert_eq!(
+        rows,
+        [
+            "z None Some(Assistant) 2026-01-03T09:00:03.000Z",
+            "z 2026-01-03T09:00:03.000Z 1 assistant: first",
+            "q Some(\"z\") None 2026-01-03T09:00:02.000Z",
+            "z 2026-01-03T09:00:03.000Z 2 assistant: second",
+            "a Some(\"z\") Some(User) 2026-01-03T09:00:04.000Z",
+            "a 2026-01-03T09:00:04.000Z 1 user: last",
+        ]
+    );
+}
+
+#[test]
+fn tool_call_arguments_keep_normalized_json_in_source_order() {
+    let line = r#"{"type":"assistant","uuid":"a","timestamp":"2026-01-03T09:00:00.000Z","cwd":"/w","message":{"content":[
+        {"type":"tool_use","name":"Read","input":{ "z": [1.00e+03,-0,1e-6], "a\u0062":"\u00e9\/\u000b", "ab": "second" }},
+        {"type":"tool_use","name":"Read","input":"\u00e9\/"},
+        {"type":"tool_use","name":"Read","input":null},
+        {"type":"tool_use","name":"Read"},
+        {"type":"tool_use","input":{}},
+        {"type":"tool_use","name":"","input":false}
+    ]}}"#.replace('\n', "");
+    let rows = trace(line).0;
+    assert_eq!(
+        rows,
+        [
+            "a None Some(Assistant) 2026-01-03T09:00:00.000Z",
+            r#"a 2026-01-03T09:00:00.000Z 1 tool_call: Read {"z":[1000.0,0,0.000001],"ab":"é/\u000B","ab":"second"}"#,
+            r#"a 2026-01-03T09:00:00.000Z 2 tool_call: Read "é/""#,
+            "a 2026-01-03T09:00:00.000Z 3 tool_call: Read",
+            "a 2026-01-03T09:00:00.000Z 4 tool_call: Read",
+            "a 2026-01-03T09:00:00.000Z 5 tool_call:  false",
+        ]
+    );
 }
