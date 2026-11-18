@@ -211,9 +211,16 @@ struct Conversation<'a> {
     compact: bool,
 }
 
+enum Parent {
+    Line(String),
+    Reply(usize),
+}
+
 struct Head {
     id: Rc<str>,
     timestamp: String,
+    parent: Option<Parent>,
+    role: Option<Role>,
     ordinal: u32,
 }
 
@@ -298,23 +305,18 @@ impl Reader {
             index
         } else {
             let parent = match unit {
-                Unit::Results { reply } => Some(reply),
+                Unit::Results { reply } => Some(Parent::Reply(reply)),
                 _ => line
                     .parent_id
                     .or(line.logical_parent_id)
-                    .and_then(|Text(parent)| self.line_heads.get(parent.as_ref()).copied()),
+                    .map(|Text(parent)| Parent::Line(parent.into_owned())),
             };
-            let parent_id = parent.map(|index| self.heads[index].id.as_ref());
-            visit(Row::Entry(Entry {
-                id: &id,
-                parent_id,
-                timestamp: &timestamp,
-                role,
-            }));
             let index = self.heads.len();
             self.heads.push(Head {
                 id: Rc::clone(&id),
                 timestamp: timestamp.into_owned(),
+                parent,
+                role,
                 ordinal: 0,
             });
             match unit {
@@ -430,7 +432,21 @@ impl Reader {
         }
     }
 
-    pub(super) fn session(self) -> Option<SessionRow> {
+    pub(super) fn finish(self, visit: &mut impl FnMut(Row<'_>)) -> Option<SessionRow> {
+        // A parent UUID can name a line that was written after its child.
+        for head in &self.heads {
+            let parent = match &head.parent {
+                Some(Parent::Line(id)) => self.line_heads.get(id.as_str()).copied(),
+                Some(Parent::Reply(reply)) => Some(*reply),
+                None => None,
+            };
+            visit(Row::Entry(Entry {
+                id: &head.id,
+                parent_id: parent.map(|index| self.heads[index].id.as_ref()),
+                timestamp: &head.timestamp,
+                role: head.role,
+            }));
+        }
         Some(SessionRow {
             started: self.metadata.started?,
             cwd: self.metadata.earliest_cwd?.1,

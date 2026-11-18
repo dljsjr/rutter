@@ -787,6 +787,34 @@ fn a_parent_line_absent_from_the_file_gives_a_null_parent() {
 }
 
 #[test]
+fn a_forward_parent_resolves_to_the_head_of_its_unit() {
+    use serde_json::json;
+    let root = message_file(&[
+        message_line(
+            "attachment",
+            Some("part"),
+            "attachment",
+            None,
+            json!(null),
+            3,
+        ),
+        message_line("reply", None, "assistant", Some("m"), json!("head"), 1),
+        message_line(
+            "part",
+            Some("reply"),
+            "assistant",
+            Some("m"),
+            json!("tail"),
+            2,
+        ),
+    ]);
+    assert_eq!(
+        parents(&run(root.path())),
+        [("attachment", Some("reply")), ("reply", None)]
+    );
+}
+
+#[test]
 fn only_the_first_tool_result_decides_which_reply_it_answers() {
     use serde_json::json;
     let root = message_file(&[
@@ -1211,7 +1239,7 @@ fn trace(bytes: impl AsRef<[u8]>) -> (Vec<String>, rutter::harness::FileRead) {
 }
 
 #[test]
-fn reply_rows_are_emitted_in_file_order_with_gap_free_ordinals() {
+fn blocks_stream_in_file_order_with_gap_free_ordinals_before_the_entries() {
     use serde_json::json;
     let rows = trace([
         message_line("z", None, "assistant", Some("m"), json!([{"type":"image"}, {"type":"text","text":"first"}, {"type":"text","text":""}]), 3),
@@ -1222,12 +1250,12 @@ fn reply_rows_are_emitted_in_file_order_with_gap_free_ordinals() {
     assert_eq!(
         rows,
         [
-            "z None Some(Assistant) 2026-01-03T09:00:03.000Z",
             "z 2026-01-03T09:00:03.000Z 1 assistant: first",
-            "q Some(\"z\") None 2026-01-03T09:00:02.000Z",
             "z 2026-01-03T09:00:03.000Z 2 assistant: second",
-            "a Some(\"z\") Some(User) 2026-01-03T09:00:04.000Z",
             "a 2026-01-03T09:00:04.000Z 1 user: last",
+            "z None Some(Assistant) 2026-01-03T09:00:03.000Z",
+            "q Some(\"z\") None 2026-01-03T09:00:02.000Z",
+            "a Some(\"z\") Some(User) 2026-01-03T09:00:04.000Z",
         ]
     );
 }
@@ -1246,12 +1274,12 @@ fn tool_call_arguments_keep_normalized_json_in_source_order() {
     assert_eq!(
         rows,
         [
-            "a None Some(Assistant) 2026-01-03T09:00:00.000Z",
             r#"a 2026-01-03T09:00:00.000Z 1 tool_call: Read {"z":[1000.0,0,0.000001],"ab":"é/\u000B","ab":"second"}"#,
             r#"a 2026-01-03T09:00:00.000Z 2 tool_call: Read "é/""#,
             "a 2026-01-03T09:00:00.000Z 3 tool_call: Read",
             "a 2026-01-03T09:00:00.000Z 4 tool_call: Read",
             "a 2026-01-03T09:00:00.000Z 5 tool_call:  false",
+            "a None Some(Assistant) 2026-01-03T09:00:00.000Z",
         ]
     );
 }
@@ -1301,8 +1329,8 @@ fn unpaired_surrogates_in_ignored_fields_invalidate_the_whole_line() {
     assert_eq!(
         trace(lines.join("\n")).0,
         [
-            "ready None Some(User) 2026-01-03T09:00:01.000Z",
             "ready 2026-01-03T09:00:01.000Z 1 user: 😀",
+            "ready None Some(User) 2026-01-03T09:00:01.000Z",
         ]
     );
 }
@@ -1343,7 +1371,7 @@ fn missing_or_null_identity_fields_skip_rows_but_empty_strings_do_not() {
     let empty =
         r#"{"uuid":"","timestamp":"","cwd":"","type":"user","message":{"content":"hello"}}"#;
     let (rows, result) = trace(empty);
-    assert_eq!(rows, [" None Some(User) ", "  1 user: hello"]);
+    assert_eq!(rows, ["  1 user: hello", " None Some(User) "]);
     assert_eq!(
         result,
         FileRead::Read {
@@ -1367,10 +1395,10 @@ fn mixed_result_content_suppresses_the_user_role_but_keeps_text_and_results() {
     assert_eq!(
         rows,
         [
-            "x None None 2026-01-03T09:00:00.000Z",
             r#"x 2026-01-03T09:00:00.000Z 1 user: {"z":0.000001,"a":"é/"}"#,
             "x 2026-01-03T09:00:00.000Z 2 tool_result: true",
             "x 2026-01-03T09:00:00.000Z 3 user: last",
+            "x None None 2026-01-03T09:00:00.000Z",
         ]
     );
 }
@@ -1385,8 +1413,8 @@ fn invalid_utf8_in_an_otherwise_complete_line_invalidates_the_entry() {
     assert_eq!(
         trace(bytes).0,
         [
-            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
             "x1 2026-01-03T09:00:00.000Z 1 user: hello",
+            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
             "after None None 2026-01-03T09:00:02.000Z",
         ]
     );
@@ -1405,8 +1433,8 @@ fn invalid_json_and_trailing_commas_do_not_hide_surrounding_entries() {
     assert_eq!(
         trace(lines.join("\n")).0,
         [
-            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
             "x1 2026-01-03T09:00:00.000Z 1 user: hello",
+            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
             "after None None 2026-01-03T09:00:01.000Z",
         ]
     );
