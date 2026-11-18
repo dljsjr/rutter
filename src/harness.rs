@@ -1,4 +1,5 @@
 pub mod claude_code;
+mod json;
 pub mod pi;
 
 use clap::ValueEnum;
@@ -111,7 +112,15 @@ impl Harness {
                     session: reader.session(),
                 })
             }
-            Self::ClaudeCode => anyhow::bail!("the claude-code reader is not implemented yet"),
+            Self::ClaudeCode => {
+                let mut reader = claude_code::Reader;
+                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                    return Ok(FileRead::Missing);
+                }
+                Ok(FileRead::Read {
+                    session: reader.session(),
+                })
+            }
         }
     }
 

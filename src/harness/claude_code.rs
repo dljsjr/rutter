@@ -1,3 +1,129 @@
+use serde::de::{SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
+
+use crate::block::Kind;
+
+use super::json::{Text, object, unicode_escapes_are_paired, varchar};
+use super::{Block, Entry, Role, Row, SessionRow};
+
+#[derive(Deserialize)]
+struct Line<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(rename = "uuid", borrow)]
+    id: Option<Text<'a>>,
+    #[serde(borrow)]
+    timestamp: Option<Text<'a>>,
+    #[serde(borrow)]
+    message: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct Message<'a> {
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct Part<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    text: Option<&'a RawValue>,
+}
+
+fn parts<'a>(content: &'a RawValue, mut visit: impl FnMut(Option<Part<'a>>)) {
+    struct Parts<F>(F);
+
+    impl<'de, F: FnMut(Option<Part<'de>>)> Visitor<'de> for Parts<F> {
+        type Value = ();
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an array of Claude Code content blocks")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
+            while let Some(raw) = seq.next_element::<&RawValue>()? {
+                (self.0)(object::<Part<'_>>(raw));
+            }
+            Ok(())
+        }
+    }
+
+    if content.get().starts_with('[') {
+        let _ =
+            serde_json::Deserializer::from_str(content.get()).deserialize_seq(Parts(&mut visit));
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Reader;
+
+impl Reader {
+    pub(super) fn line(&mut self, line: &str, visit: &mut impl FnMut(Row<'_>)) {
+        if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Line<'_>>(line) else {
+            return;
+        };
+        let (Some(Text(id)), Some(Text(timestamp))) = (line.id, line.timestamp) else {
+            return;
+        };
+        let content = line
+            .message
+            .and_then(object::<Message<'_>>)
+            .and_then(|m| m.content);
+        let kind = match line.kind.as_ref().map(|text| text.0.as_ref()) {
+            Some("user") => Some((Role::User, Kind::User)),
+            Some("assistant") => Some((Role::Assistant, Kind::Assistant)),
+            _ => None,
+        };
+        visit(Row::Entry(Entry {
+            id: &id,
+            parent_id: None,
+            timestamp: &timestamp,
+            role: kind.map(|(role, _)| role),
+        }));
+        if let (Some((_, kind)), Some(content)) = (kind, content) {
+            let mut ordinal = 0u32;
+            let mut emit = |kind, text: &str| {
+                if !text.is_empty()
+                    && let Some(next) = ordinal.checked_add(1)
+                {
+                    ordinal = next;
+                    visit(Row::Block(Block {
+                        entry_id: &id,
+                        timestamp: &timestamp,
+                        ordinal,
+                        kind,
+                        text,
+                    }));
+                }
+            };
+            if content.get().starts_with('"')
+                && let Some(text) = varchar(content)
+            {
+                emit(kind, &text);
+            } else {
+                parts(content, |part| {
+                    if let Some(part) = part
+                        && part.kind.as_ref().is_some_and(|text| text.0 == "text")
+                        && let Some(text) = part.text.and_then(varchar)
+                    {
+                        emit(kind, &text);
+                    }
+                });
+            }
+        }
+    }
+
+    pub(super) fn session(self) -> Option<SessionRow> {
+        None
+    }
+}
+
 pub fn tables(files: &str) -> String {
     SQL.replace("__FILES__", files)
 }

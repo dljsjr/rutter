@@ -43,15 +43,40 @@ fn texts(kind: &str, id: &str) -> Vec<String> {
 
 #[test]
 fn user_entry_with_string_content_gives_one_user_block() {
-    assert_eq!(texts("user", "a01"), ["Plan the harbor garden."]);
+    let file = fixture_root()
+        .join("-Users-me-proj-a")
+        .join(format!("{FIRST}.jsonl"));
+    let mut user = Vec::new();
+    Harness::ClaudeCode
+        .read(&file, |row| {
+            if let rutter::harness::Row::Block(block) = row
+                && block.entry_id == "a01"
+                && block.kind == rutter::block::Kind::User
+            {
+                user.push(block.text.to_owned());
+            }
+        })
+        .unwrap();
+    assert_eq!(user, ["Plan the harbor garden."]);
 }
 
 #[test]
 fn user_entry_with_text_list_gives_one_block_per_text_in_order_and_skips_images() {
-    assert_eq!(
-        texts("user", "a11"),
-        ["Garden list first.", "Garden list second."]
-    );
+    let file = fixture_root()
+        .join("-Users-me-proj-a")
+        .join(format!("{FIRST}.jsonl"));
+    let mut user = Vec::new();
+    Harness::ClaudeCode
+        .read(&file, |row| {
+            if let rutter::harness::Row::Block(block) = row
+                && block.entry_id == "a11"
+                && block.kind == rutter::block::Kind::User
+            {
+                user.push(block.text.to_owned());
+            }
+        })
+        .unwrap();
+    assert_eq!(user, ["Garden list first.", "Garden list second."]);
 }
 
 #[test]
