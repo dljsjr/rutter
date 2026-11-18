@@ -29,6 +29,44 @@ struct Line<'a> {
     compact: Option<&'a RawValue>,
     #[serde(borrow)]
     message: Option<&'a RawValue>,
+    #[serde(borrow)]
+    attachment: Option<&'a RawValue>,
+    #[serde(borrow)]
+    cwd: Option<Text<'a>>,
+    #[serde(rename = "customTitle", borrow)]
+    custom_title: Option<Text<'a>>,
+    #[serde(rename = "aiTitle", borrow)]
+    ai_title: Option<Text<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Attachment<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(rename = "commandMode", borrow)]
+    mode: Option<Text<'a>>,
+    #[serde(rename = "isMeta", borrow)]
+    meta: Option<&'a RawValue>,
+    #[serde(borrow)]
+    prompt: Option<&'a RawValue>,
+}
+
+impl<'a> Attachment<'a> {
+    fn queued(self) -> Option<(Kind, &'a RawValue)> {
+        let prompt = self.prompt?;
+        if self.kind?.0 != "queued_command" || !prompt.get().starts_with('"') {
+            return None;
+        }
+        let user = !is_true(self.meta) && self.mode.is_some_and(|text| text.0 == "prompt");
+        Some((
+            if user {
+                Kind::User
+            } else {
+                Kind::CustomMessage
+            },
+            prompt,
+        ))
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -88,9 +126,8 @@ impl<'a> Part<'a> {
         {
             emit(Kind::ToolResult, &text);
         } else {
-            parts(content, |part| {
-                if let Some(part) = part
-                    && part.kind() == "text"
+            parts(content, |_, part| {
+                if part.kind() == "text"
                     && let Some(text) = part.text.and_then(varchar)
                 {
                     emit(Kind::ToolResult, &text);
@@ -111,10 +148,10 @@ impl<'a> Part<'a> {
     }
 }
 
-fn parts<'a>(content: &'a RawValue, mut visit: impl FnMut(Option<Part<'a>>)) {
+fn parts<'a>(content: &'a RawValue, visit: impl FnMut(usize, Part<'a>)) {
     struct Parts<F>(F);
 
-    impl<'de, F: FnMut(Option<Part<'de>>)> Visitor<'de> for Parts<F> {
+    impl<'de, F: FnMut(usize, Part<'de>)> Visitor<'de> for Parts<F> {
         type Value = ();
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -122,16 +159,19 @@ fn parts<'a>(content: &'a RawValue, mut visit: impl FnMut(Option<Part<'a>>)) {
         }
 
         fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
+            let mut index = 0;
             while let Some(raw) = seq.next_element::<&RawValue>()? {
-                (self.0)(object::<Part<'_>>(raw));
+                if let Some(part) = object::<Part<'_>>(raw) {
+                    (self.0)(index, part);
+                }
+                index += 1;
             }
             Ok(())
         }
     }
 
     if content.get().starts_with('[') {
-        let _ =
-            serde_json::Deserializer::from_str(content.get()).deserialize_seq(Parts(&mut visit));
+        let _ = serde_json::Deserializer::from_str(content.get()).deserialize_seq(Parts(visit));
     }
 }
 
@@ -153,10 +193,67 @@ fn is_true(raw: Option<&RawValue>) -> bool {
     }
 }
 
+#[derive(Default)]
+enum Unit<'a> {
+    #[default]
+    Single,
+    Reply(Text<'a>),
+    Results {
+        reply: usize,
+    },
+}
+
+#[derive(Default)]
+struct Conversation<'a> {
+    unit: Unit<'a>,
+    role: Option<Role>,
+    content: Option<(Kind, &'a RawValue)>,
+    compact: bool,
+}
+
 struct Head {
     id: Rc<str>,
     timestamp: String,
     ordinal: u32,
+}
+
+#[derive(Default)]
+struct Metadata {
+    started: Option<String>,
+    earliest_cwd: Option<(String, String)>,
+    custom_title: Option<String>,
+    ai_title: Option<String>,
+}
+
+impl Metadata {
+    fn titles(&mut self, custom: Option<Text<'_>>, ai: Option<Text<'_>>) {
+        for (latest, title) in [(&mut self.custom_title, custom), (&mut self.ai_title, ai)] {
+            if let Some(Text(title)) = title
+                && !title.is_empty()
+            {
+                *latest = Some(title.into_owned());
+            }
+        }
+    }
+
+    fn entry(&mut self, timestamp: &str, cwd: Option<Text<'_>>) {
+        if self
+            .started
+            .as_deref()
+            .is_none_or(|started| timestamp < started)
+        {
+            self.started = Some(timestamp.into());
+        }
+        // The SQL's arg_min skips null cwd independently of min(timestamp).
+        if let Some(Text(cwd)) = cwd
+            && self
+                .earliest_cwd
+                .as_ref()
+                .is_none_or(|(time, _)| timestamp < time.as_str())
+        {
+            self.earliest_cwd = Some((timestamp.into(), cwd.into_owned()));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -166,6 +263,7 @@ pub(super) struct Reader {
     replies: HashMap<String, usize>,
     calls: HashMap<String, usize>,
     results: HashMap<usize, usize>,
+    metadata: Metadata,
 }
 
 impl Reader {
@@ -173,63 +271,39 @@ impl Reader {
         if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
             return;
         }
-        let Ok(line) = serde_json::from_str::<Line<'_>>(line) else {
+        let Ok(mut line) = serde_json::from_str::<Line<'_>>(line) else {
             return;
         };
-        let (Some(Text(id)), Some(Text(timestamp))) = (line.id, line.timestamp) else {
+        self.metadata
+            .titles(line.custom_title.take(), line.ai_title.take());
+        let (Some(Text(id)), Some(Text(timestamp))) = (line.id.take(), line.timestamp.take())
+        else {
             return;
         };
-        let Message { id: mid, content } = line.message.and_then(object).unwrap_or_default();
-        let compact = is_true(line.compact);
-        let mut answers = None;
-        let mut has_result = false;
-        let (role, kind, mid) = match line.kind.as_ref().map(|text| text.0.as_ref()) {
-            Some("user") => {
-                if let Some(content) = content {
-                    let mut first = true;
-                    parts(content, |part| {
-                        if let Some(part) = part
-                            && part.kind() == "tool_result"
-                        {
-                            has_result = true;
-                            if first {
-                                answers = part
-                                    .tool_use_id
-                                    .and_then(varchar)
-                                    .and_then(|call| self.calls.get(call.as_ref()).copied());
-                            }
-                        }
-                        first = false;
-                    });
-                }
-                let meta = is_true(line.meta);
-                (
-                    (content.is_some() && !has_result && !meta && !compact).then_some(Role::User),
-                    Some(if meta {
-                        Kind::CustomMessage
-                    } else {
-                        Kind::User
-                    }),
-                    None,
-                )
-            }
-            Some("assistant") => (Some(Role::Assistant), Some(Kind::Assistant), mid),
-            _ => (None, None, None),
-        };
+        self.metadata.entry(&timestamp, line.cwd.take());
+        let Conversation {
+            unit,
+            role,
+            content,
+            compact,
+        } = self.conversation(&line);
         let id: Rc<str> = Rc::from(id.as_ref());
-        let is_reply = mid.is_some();
-        let existing = mid
-            .as_ref()
-            .and_then(|Text(mid)| self.replies.get(mid.as_ref()).copied())
-            .or_else(|| answers.and_then(|reply| self.results.get(&reply).copied()));
+        let is_reply = matches!(unit, Unit::Reply(_));
+        let existing = match &unit {
+            Unit::Single => None,
+            Unit::Reply(Text(mid)) => self.replies.get(mid.as_ref()).copied(),
+            Unit::Results { reply } => self.results.get(reply).copied(),
+        };
         let index = if let Some(index) = existing {
             index
         } else {
-            let parent = answers.or_else(|| {
-                line.parent_id
+            let parent = match unit {
+                Unit::Results { reply } => Some(reply),
+                _ => line
+                    .parent_id
                     .or(line.logical_parent_id)
-                    .and_then(|Text(parent)| self.line_heads.get(parent.as_ref()).copied())
-            });
+                    .and_then(|Text(parent)| self.line_heads.get(parent.as_ref()).copied()),
+            };
             let parent_id = parent.map(|index| self.heads[index].id.as_ref());
             visit(Row::Entry(Entry {
                 id: &id,
@@ -243,15 +317,19 @@ impl Reader {
                 timestamp: timestamp.into_owned(),
                 ordinal: 0,
             });
-            if let Some(Text(mid)) = mid {
-                self.replies.insert(mid.into_owned(), index);
-            } else if let Some(reply) = answers {
-                self.results.insert(reply, index);
+            match unit {
+                Unit::Reply(Text(mid)) => {
+                    self.replies.insert(mid.into_owned(), index);
+                }
+                Unit::Results { reply } => {
+                    self.results.insert(reply, index);
+                }
+                Unit::Single => {}
             }
             index
         };
         self.line_heads.insert(id, index);
-        if let (Some(kind), Some(content)) = (kind, content) {
+        if let Some((kind, content)) = content {
             let head = &mut self.heads[index];
             let mut emit = |kind, text: &str| {
                 if !text.is_empty()
@@ -272,25 +350,92 @@ impl Reader {
                     emit(kind, &text);
                 }
             } else {
-                parts(content, |part| {
-                    if let Some(part) = part {
-                        if is_reply
-                            && part.kind() == "tool_use"
-                            && let Some(call) = part.id.and_then(varchar)
-                        {
-                            self.calls.insert(call.into_owned(), index);
-                        }
-                        if !compact {
-                            part.blocks(kind, &mut emit);
-                        }
+                parts(content, |_, part| {
+                    // A result can answer a call even when the call has no visible block.
+                    if is_reply
+                        && part.kind() == "tool_use"
+                        && let Some(call) = part.id.and_then(varchar)
+                    {
+                        self.calls.insert(call.into_owned(), index);
+                    }
+                    if !compact {
+                        part.blocks(kind, &mut emit);
                     }
                 });
             }
         }
     }
 
+    fn conversation<'a>(&self, line: &Line<'a>) -> Conversation<'a> {
+        match line.kind.as_ref().map(|text| text.0.as_ref()) {
+            Some("user") => {
+                let message: Message<'_> = line.message.and_then(object).unwrap_or_default();
+                let Some(content) = message.content else {
+                    return Conversation::default();
+                };
+                let mut unit = Unit::Single;
+                let mut has_result = false;
+                parts(content, |index, part| {
+                    if part.kind() == "tool_result" {
+                        has_result = true;
+                        if index == 0
+                            && let Some(reply) = part
+                                .tool_use_id
+                                .and_then(varchar)
+                                .and_then(|call| self.calls.get(call.as_ref()).copied())
+                        {
+                            unit = Unit::Results { reply };
+                        }
+                    }
+                });
+                let meta = is_true(line.meta);
+                let compact = is_true(line.compact);
+                Conversation {
+                    unit,
+                    role: (!meta && !compact && !has_result).then_some(Role::User),
+                    content: Some((
+                        if meta {
+                            Kind::CustomMessage
+                        } else {
+                            Kind::User
+                        },
+                        content,
+                    )),
+                    compact,
+                }
+            }
+            Some("assistant") => {
+                let message: Message<'_> = line.message.and_then(object).unwrap_or_default();
+                Conversation {
+                    unit: message.id.map_or(Unit::Single, Unit::Reply),
+                    role: Some(Role::Assistant),
+                    content: message.content.map(|content| (Kind::Assistant, content)),
+                    compact: is_true(line.compact),
+                }
+            }
+            Some("attachment") => {
+                let content = line
+                    .attachment
+                    .and_then(object::<Attachment<'_>>)
+                    .and_then(Attachment::queued);
+                Conversation {
+                    role: content
+                        .is_some_and(|(kind, _)| kind == Kind::User)
+                        .then_some(Role::User),
+                    content,
+                    ..Conversation::default()
+                }
+            }
+            _ => Conversation::default(),
+        }
+    }
+
     pub(super) fn session(self) -> Option<SessionRow> {
-        None
+        Some(SessionRow {
+            started: self.metadata.started?,
+            cwd: self.metadata.earliest_cwd?.1,
+            name: self.metadata.custom_title.or(self.metadata.ai_title),
+        })
     }
 }
 
