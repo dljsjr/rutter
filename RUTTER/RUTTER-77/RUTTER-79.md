@@ -1,14 +1,23 @@
 ---
 title: "Let each harness own its default source and active caller"
-status: NOT STARTED
+status: IN PROGRESS
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: USER
 created_at: 2026-11-18T16:27:08.132Z
-updated_at: 2026-11-18T16:27:08.132Z
+updated_at: 2026-11-18T16:39:21.215Z
 ---
 
 # Let each harness own its default source and active caller
 
 Spec: .sandpiper/docs/quality-plan.md (RUTTER-79 row).
+
+---
+
+# Activity Log
+
+## 2026-11-18T16:39:21.216Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
