@@ -1,6 +1,10 @@
 use assert_cmd::Command;
 use serde_json::Value;
 
+mod common;
+
+use common::scrubbed_command;
+
 struct Fixture {
     harness: &'static str,
     root: &'static str,
@@ -43,7 +47,7 @@ const ALL_KINDS: &str = "user, assistant, thinking, tool_call, tool_result, cust
 
 impl Fixture {
     fn command(&self) -> Command {
-        let mut command = clean_command();
+        let mut command = scrubbed_command();
         command.args(["--harness", self.harness, "--root", self.root]);
         command
     }
@@ -73,23 +77,6 @@ impl Fixture {
         all.extend_from_slice(args);
         serde_json::from_str(&self.run(&all)).unwrap()
     }
-}
-
-fn clean_command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "PI_SESSION_FILE",
-        "SANDPIPER_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-    ] {
-        command.env_remove(variable);
-    }
-    command
 }
 
 #[test]
@@ -126,7 +113,7 @@ fn active_nested_pi_caller_leaves_out_itself_and_its_parent_but_not_its_sibling(
                 false,
             ),
         ] {
-            let output = clean_command()
+            let output = scrubbed_command()
                 .env("PI_SESSION_ID", "does-not-match-the-file-id")
                 .env("PI_SESSION_FILE", workers.join("./caller.jsonl"))
                 .args(["--harness", "pi", "--format", "json", "--session-dir"])
@@ -183,7 +170,7 @@ fn commands_read_nested_directories_only_when_the_selection_needs_them() {
         std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o000)).unwrap();
         let reason = std::fs::read_dir(&nested).unwrap_err();
         let command = || {
-            let mut command = clean_command();
+            let mut command = scrubbed_command();
             command
                 .args(["--harness", fixture.harness, "--session-dir"])
                 .arg(directory.path());

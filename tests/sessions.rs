@@ -1,5 +1,9 @@
 use assert_cmd::Command;
 
+mod common;
+
+use common::scrubbed_command;
+
 #[test]
 fn json_listing_prints_the_exact_versioned_document_for_the_newest_session() {
     command()
@@ -426,11 +430,7 @@ const ROW_A: &str = "1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-800
 const ROW_B: &str = "1. 2026-01-02T09:00:13.000Z  session bbbbbbbb-0000-4000-8000-000000000002  last entry b13\n    started 2026-01-02T09:00:00.000Z  cwd /Users/me/proj/b  user 3  assistant 5\n    Shared ORCHARD meadow.\n\n";
 
 fn command() -> Command {
-    let mut command = crate::clean_command();
-    command
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE");
-    command
+    crate::scrubbed_command()
 }
 
 fn sessions(options: &[&str]) -> String {
@@ -655,21 +655,4 @@ fn limit_keeps_the_newest_row_and_reports_the_total_before_the_cut() {
         sessions(&["--limit", "1"]),
         format!("{ROW_A}Showing 1 of 2 sessions with entries.\nScope: 2 sessions; harness pi.\n")
     );
-}
-
-fn clean_command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "PI_SESSION_FILE",
-        "SANDPIPER_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-    ] {
-        command.env_remove(variable);
-    }
-    command
 }

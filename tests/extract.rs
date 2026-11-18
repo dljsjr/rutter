@@ -315,53 +315,6 @@ fn harbor_and_beacon_have_the_documented_kind_counts() {
 }
 
 #[test]
-fn fixture_blocks_match_the_documented_table() {
-    use Kind::{
-        Assistant as A, CustomMessage as C, Thinking as T, ToolCall as K, ToolResult as R,
-        User as U,
-    };
-    let a = "aaaaaaaa-0000-4000-8000-000000000001";
-    let b = "bbbbbbbb-0000-4000-8000-000000000002";
-    let expected = [
-        (a, "a1", "2026-01-01T09:00:01.000Z", U, "Amber garden plans grow."),
-        (a, "a1", "2026-01-01T09:00:01.000Z", U, "Shared lantern river."),
-        (a, "a2", "2026-01-01T09:00:02.000Z", U, "Shared garden bridge."),
-        (a, "a3", "2026-01-01T09:00:03.000Z", A, "Bright garden lantern."),
-        (a, "a4", "2026-01-01T09:00:04.000Z", A, "Silver river stones."),
-        (a, "a4", "2026-01-01T09:00:04.000Z", A, "Golden garden leaves."),
-        (a, "a5", "2026-01-01T09:00:05.000Z", A, "Shared orchard ＦＵＬＬＷＩＤＴＨ."),
-        (a, "a5", "2026-01-01T09:00:05.000Z", T, "markerthinking"),
-        (a, "a5", "2026-01-01T09:00:05.000Z", K, r#"read {"path":"markertoolcall"}"#),
-        (a, "a6", "2026-01-01T09:00:06.000Z", R, "markertoolresult"),
-        (a, "a9", "2026-01-01T09:00:09.000Z", C, "markercustommessage"),
-        (a, "a13", "2026-01-02T09:00:03.000Z", U, "Twin harbor signal."),
-        (a, "a14", "2026-01-02T09:01:04.000Z", U, "Echo valley signal."),
-        (a, "a15", "2026-01-02T09:01:05.000Z", U, "Echo valley signal."),
-        (b, "b1", "2026-01-02T09:00:01.000Z", U, "Shared ORCHARD meadow."),
-        (b, "b2", "2026-01-02T09:00:02.000Z", A, "Quiet meadow river."),
-        (b, "b3", "2026-01-02T09:00:03.000Z", U, "Twin harbor signal."),
-        (b, "b5", "2026-01-02T09:00:05.000Z", A, "A quiet path follows the coast above the water. Every morning the keeper walks past the wooden gate and checks the weather. Seabirds circle the rocks while the tide covers the sand. The village wakes slowly as boats leave the sheltered harbor. At the lighthouse a brass bell hangs beside the door, and a narrow stair winds upward through the old stone tower. From the top, the keeper can see green fields beyond the cliffs and distant sails on the horizon. By evening the lamps in the village reflect on the calm water, and the path is empty again."),
-        (b, "b6", "2026-01-02T09:00:06.000Z", U, "Visit the ÉCOLE today."),
-        (b, "b4", "2026-01-02T09:00:04.000Z", K, r#"read {"path":"notes.txt"}"#),
-        (b, "b7", "2026-01-02T09:00:07.000Z", R, "harbor beacon result."),
-        (b, "b8", "2026-01-02T09:00:08.000Z", R, "String beacon result."),
-        (b, "b9", "2026-01-02T09:00:09.000Z", R, "Image result text."),
-        (b, "b10", "2026-01-02T09:00:10.000Z", C, "harbor custom note."),
-        (b, "b11", "2026-01-02T09:00:11.000Z", C, "List custom note."),
-        (b, "b12", "2026-01-02T09:00:12.000Z", T, "Consider harbor routes."),
-        (b, "b13", "2026-01-02T09:00:13.000Z", K, r#"read {"path":"harbor beacon"}"#),
-        (b, "b13", "2026-01-02T09:00:13.000Z", K, "empty {}"),
-        (b, "b13", "2026-01-02T09:00:13.000Z", K, "missing"),
-    ].into_iter().map(|(session, entry, timestamp, kind, text)| TextBlock {
-        session_id: session.into(), entry_id: entry.into(), timestamp: timestamp.into(), kind, text: text.into()
-    }).collect();
-    assert_eq!(
-        sorted(text_blocks(Path::new("fixtures/sessions")).unwrap()),
-        sorted(expected)
-    );
-}
-
-#[test]
 fn extracted_blocks_equal_every_row_in_fixture_readme() {
     let expected = include_str!("../fixtures/README.md")
         .lines()

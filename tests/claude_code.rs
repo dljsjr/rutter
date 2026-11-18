@@ -1,16 +1,16 @@
 use assert_cmd::Command;
 
+mod common;
+
+use common::scrubbed_command;
+
 const ROOT: &str = "fixtures/claude-code/projects";
 const SESSION_A: &str = "11111111-0000-4000-8000-000000000001";
 const SESSION_B: &str = "22222222-0000-4000-8000-000000000002";
 
 fn command() -> Command {
-    let mut command = crate::clean_command();
-    command
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .args(["--harness", "claude-code", "--root", ROOT]);
+    let mut command = crate::scrubbed_command();
+    command.args(["--harness", "claude-code", "--root", ROOT]);
     command
 }
 
@@ -170,12 +170,8 @@ fn project_b_selects_the_other_folder() {
 }
 
 fn bare() -> Command {
-    let mut command = crate::clean_command();
-    command
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .args(["--harness", "claude-code"]);
+    let mut command = crate::scrubbed_command();
+    command.args(["--harness", "claude-code"]);
     command
 }
 
@@ -504,20 +500,16 @@ fn a_sessions_row_gives_the_ids_that_open_the_end_of_the_session() {
 
 #[test]
 fn the_pi_harness_finds_nothing_in_claude_code_files() {
-    let mut command = crate::clean_command();
-    command
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .args([
-            "--harness",
-            "pi",
-            "--root",
-            ROOT,
-            "search",
-            "--keyword",
-            "harbor",
-        ]);
+    let mut command = crate::scrubbed_command();
+    command.args([
+        "--harness",
+        "pi",
+        "--root",
+        ROOT,
+        "search",
+        "--keyword",
+        "harbor",
+    ]);
     assert_eq!(
         stdout(command),
         "No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 2 sessions; harness pi.\n"
@@ -526,41 +518,20 @@ fn the_pi_harness_finds_nothing_in_claude_code_files() {
 
 #[test]
 fn the_pi_harness_still_finds_three_harbor_matches_in_the_pi_fixtures() {
-    let mut command = crate::clean_command();
-    command
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "harbor",
-        ]);
+    let mut command = crate::scrubbed_command();
+    command.args([
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--keyword",
+        "harbor",
+    ]);
     let output = stdout(command);
     assert_eq!(hits(&output).len(), 3, "{output}");
     assert!(
         output.ends_with("Scope: 2 sessions; harness pi.\n"),
         "{output}"
     );
-}
-
-fn clean_command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "PI_SESSION_FILE",
-        "SANDPIPER_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-    ] {
-        command.env_remove(variable);
-    }
-    command
 }
 
 fn linked_session_file() -> tempfile::NamedTempFile {
@@ -663,7 +634,7 @@ fn pi_ignores_the_active_session_file() {
         file.path().to_path_buf(),
         file.path().with_extension("missing"),
     ] {
-        clean_command()
+        scrubbed_command()
             .env("PI_SESSION_FILE", path)
             .args([
                 "--harness",

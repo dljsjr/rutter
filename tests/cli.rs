@@ -1,6 +1,9 @@
-use assert_cmd::Command;
 use predicates::prelude::*;
 use rutter::harness::Harness;
+
+mod common;
+
+use common::scrubbed_command;
 
 #[test]
 fn format_defaults_to_text() {
@@ -51,7 +54,7 @@ fn explicit_text_matches_default_output_for_every_command() {
         ],
     ] {
         let run = |explicit| {
-            let mut command = clean_command();
+            let mut command = scrubbed_command();
             command.args(["--root", "fixtures/sessions"]).args(&args);
             if explicit {
                 command.args(["--format", "text"]);
@@ -69,7 +72,7 @@ fn explicit_text_matches_default_output_for_every_command() {
 
 #[test]
 fn invalid_format_is_a_usage_error_without_stdout() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "sessions", "--format", "xml"])
         .assert()
         .code(2)
@@ -83,11 +86,8 @@ fn invalid_format_is_a_usage_error_without_stdout() {
 #[test]
 fn pi_binary_uses_home_for_the_default_root() {
     let home = tempfile::tempdir().unwrap();
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
         .arg("sessions")
         .assert()
         .code(1)
@@ -107,7 +107,7 @@ fn pi_binary_uses_sandpiper_root_only_for_the_sandpiper_caller() {
         ("pi", ".pi"),
         ("claude-code_test", ".pi"),
     ] {
-        clean_command()
+        scrubbed_command()
             .env("HOME", home.path())
             .env("AI_AGENT", agent)
             .args(["--harness", "pi", "sessions"])
@@ -125,7 +125,7 @@ fn pi_binary_uses_sandpiper_root_only_for_the_sandpiper_caller() {
 fn pi_binary_uses_the_agent_directory_before_the_caller_default() {
     let home = tempfile::tempdir().unwrap();
     let agent = home.path().join("custom-agent");
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .env("AI_AGENT", "sandpiper")
         .env("PI_CODING_AGENT_DIR", &agent)
@@ -152,12 +152,8 @@ fn explicit_pi_matches_the_default_harness_for_every_command() {
         ],
     ] {
         let run = |explicit| {
-            let mut command = crate::clean_command();
-            command
-                .env_remove("PI_SESSION_ID")
-                .env_remove("PI_SESSION_FILE")
-                .env_remove("CLAUDE_CODE_SESSION_ID")
-                .args(["--root", "fixtures/sessions"]);
+            let mut command = crate::scrubbed_command();
+            command.args(["--root", "fixtures/sessions"]);
             if explicit {
                 command.args(["--harness", "pi"]);
             }
@@ -320,7 +316,7 @@ fn empty_pi_agent_directory_falls_back_to_the_caller_default() {
             source.location,
             rutter::scope::Location::Root(expected.clone())
         );
-        clean_command()
+        scrubbed_command()
             .env("HOME", home.path())
             .env("AI_AGENT", agent)
             .env("PI_CODING_AGENT_DIR", "")
@@ -354,7 +350,7 @@ fn pi_session_directory_takes_precedence_and_reads_files_directly() {
         source.location,
         rutter::scope::Location::SessionDir(sessions.clone())
     );
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .env("AI_AGENT", "sandpiper")
         .env("PI_CODING_AGENT_DIR", home.path().join("unrelated"))
@@ -401,7 +397,7 @@ fn empty_pi_session_directory_falls_back_through_the_remaining_defaults() {
             source.location,
             rutter::scope::Location::Root(expected.clone())
         );
-        let mut command = clean_command();
+        let mut command = scrubbed_command();
         command
             .env("HOME", home.path())
             .env("AI_AGENT", agent)
@@ -447,7 +443,7 @@ fn pi_source_variables_expand_a_lone_tilde_and_a_tilde_slash_to_home() {
             } else {
                 "PI_CODING_AGENT_DIR"
             };
-            clean_command()
+            scrubbed_command()
                 .env("HOME", home.path())
                 .env(variable, value)
                 .args(["--harness", "pi", "sessions"])
@@ -469,7 +465,7 @@ fn project_with_the_pi_session_directory_variable_is_a_usage_error() {
         vec!["sessions", "--project", "/work"],
         vec!["search", "--keyword", "garden", "--project", "/work"],
     ] {
-        clean_command().env("HOME", home.path())
+        scrubbed_command().env("HOME", home.path())
             .env("PI_CODING_AGENT_SESSION_DIR", home.path().join("flat"))
             .args(["--harness", "pi"]).args(args).assert().code(2).stdout("")
             .stderr("--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n");
@@ -503,7 +499,7 @@ fn pi_source_variables_do_not_expand_another_users_tilde() {
         } else {
             "PI_CODING_AGENT_DIR"
         };
-        clean_command()
+        scrubbed_command()
             .current_dir(home.path())
             .env("HOME", home.path())
             .env(variable, "~other/store")
@@ -545,7 +541,7 @@ fn explicit_pi_sources_override_both_source_variables() {
         } else {
             "--root"
         };
-        clean_command()
+        scrubbed_command()
             .env("HOME", home.path())
             .env("AI_AGENT", "sandpiper")
             .env("PI_CODING_AGENT_DIR", &agent)
@@ -558,7 +554,7 @@ fn explicit_pi_sources_override_both_source_variables() {
             .stdout("")
             .stderr(format!("no session files under {}\n", explicit.display()));
     }
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .env("PI_CODING_AGENT_DIR", &agent)
         .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
@@ -577,7 +573,7 @@ fn explicit_pi_sources_override_both_source_variables() {
         .stdout(predicate::str::ends_with(
             "Scope: 1 session; harness pi; project /Users/me/proj-a.\n",
         ));
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
         .args(["--harness", "pi", "--session-dir"])
@@ -611,7 +607,7 @@ fn claude_code_default_source_ignores_pi_source_variables_and_the_sandpiper_call
         source.location,
         rutter::scope::Location::Root(home.path().join(".claude/projects"))
     );
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .env("AI_AGENT", "sandpiper")
         .env("PI_CODING_AGENT_DIR", &agent)
@@ -629,7 +625,7 @@ fn claude_code_default_source_ignores_pi_source_variables_and_the_sandpiper_call
 #[test]
 fn help_does_not_print_a_default_path_for_root() {
     let home = tempfile::tempdir().unwrap();
-    clean_command()
+    scrubbed_command()
         .env("HOME", home.path())
         .arg("--help")
         .assert()
@@ -639,7 +635,7 @@ fn help_does_not_print_a_default_path_for_root() {
 
 #[test]
 fn unknown_harness_is_a_usage_error() {
-    clean_command()
+    scrubbed_command()
         .args(["--harness", "unknown", "sessions"])
         .assert()
         .code(2)
@@ -674,7 +670,7 @@ fn harness_option_parses_both_values_globally() {
 
 #[test]
 fn show_prints_context_without_search_output() {
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -729,7 +725,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
 fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
     for blank in ["", " \t\n", "\u{2003}"] {
         for (session, entry) in [(blank, "a5"), ("session", blank)] {
-            clean_command()
+            scrubbed_command()
                 .args([
                     "--root",
                     "fixtures/sessions",
@@ -754,7 +750,7 @@ fn show_requires_both_session_and_anchor_ids() {
         vec!["show", "--around", "a5"],
         vec!["show", "session", "--around"],
     ] {
-        clean_command()
+        scrubbed_command()
             .args(["--root", "fixtures/sessions"])
             .args(args)
             .assert()
@@ -799,7 +795,7 @@ fn show_rejects_negative_invalid_and_overflowing_counts_as_usage_errors() {
     let overflow = format!("{}0", usize::MAX);
     for option in ["--before", "--after"] {
         for value in ["-1", "not-a-number", overflow.as_str()] {
-            clean_command()
+            scrubbed_command()
                 .args([
                     "--root",
                     "fixtures/sessions",
@@ -851,7 +847,7 @@ fn show_accepts_root_before_and_after_subcommand() {
 
 #[test]
 fn show_help_lists_required_ids_and_window_options() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "show", "--help"])
         .assert()
         .success()
@@ -890,7 +886,7 @@ fn sessions_accepts_a_custom_limit() {
 
 #[test]
 fn sessions_rejects_zero_limit_as_a_usage_error() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "sessions", "--limit", "0"])
         .assert()
         .code(2)
@@ -945,7 +941,7 @@ fn search_and_sessions_parse_nested_and_default_to_top_level_only() {
 
 #[test]
 fn nested_search_ends_its_scope_line_with_the_nested_clause() {
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -962,7 +958,7 @@ fn nested_search_ends_its_scope_line_with_the_nested_clause() {
 #[test]
 fn search_and_sessions_help_describes_nested_session_files() {
     for command in ["search", "sessions"] {
-        clean_command()
+        scrubbed_command()
             .args([command, "--help"])
             .assert()
             .success()
@@ -1006,7 +1002,7 @@ fn search_and_sessions_preserve_until_for_time_parsing() {
 
 #[test]
 fn sessions_project_and_session_are_conflicting_usage_options() {
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -1040,7 +1036,7 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
             "fixtures/sessions/--Users-me-proj-b--",
         ],
     ] {
-        clean_command()
+        scrubbed_command()
             .args(args)
             .assert()
             .code(2)
@@ -1051,7 +1047,7 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
 
 #[test]
 fn sessions_help_names_the_limit_and_all_scope_options() {
-    clean_command()
+    scrubbed_command()
         .args(["sessions", "--help"])
         .assert()
         .success()
@@ -1069,7 +1065,7 @@ fn sessions_help_names_the_limit_and_all_scope_options() {
 
 #[test]
 fn sessions_invalid_since_is_a_usage_error_with_the_accepted_forms() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "sessions", "--since", "7d"])
         .assert()
         .code(2)
@@ -1085,7 +1081,7 @@ fn sessions_rejects_blank_session_and_empty_project_values() {
         ("--session", "\u{2003}"),
         ("--project", ""),
     ] {
-        clean_command()
+        scrubbed_command()
             .args(["--root", "fixtures/sessions", "sessions", option, value])
             .assert()
             .code(2)
@@ -1096,7 +1092,7 @@ fn sessions_rejects_blank_session_and_empty_project_values() {
 
 #[test]
 fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "sessions", "--until", "7d"])
         .assert()
         .code(2)
@@ -1106,7 +1102,7 @@ fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
 
 #[test]
 fn help_lists_search() {
-    clean_command()
+    scrubbed_command()
         .arg("--help")
         .assert()
         .success()
@@ -1115,7 +1111,7 @@ fn help_lists_search() {
 
 #[test]
 fn search_requires_keyword() {
-    clean_command()
+    scrubbed_command()
         .args(["--root", "fixtures/sessions", "search"])
         .assert()
         .code(2);
@@ -1124,7 +1120,7 @@ fn search_requires_keyword() {
 #[test]
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
-        clean_command()
+        scrubbed_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -1158,7 +1154,7 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
 
 #[test]
 fn search_rejects_zero_limit() {
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -1191,7 +1187,7 @@ fn search_accepts_root_before_and_after_subcommand() {
             "fixtures/sessions",
         ],
     ] {
-        clean_command().args(args).assert().success();
+        scrubbed_command().args(args).assert().success();
     }
 }
 
@@ -1323,7 +1319,7 @@ fn invalid_kind_selections_exit_with_usage_error() {
         vec!["--exclude", "all"],
         vec!["--kinds", "user", "--exclude", "user"],
     ] {
-        clean_command()
+        scrubbed_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -1441,7 +1437,7 @@ fn scope_resolves_projects_and_preserves_session_ids() {
 
 #[test]
 fn project_and_session_options_conflict() {
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -1467,7 +1463,7 @@ fn search_rejects_blank_session_and_empty_project_values() {
         ("--session", "\u{2003}"),
         ("--project", ""),
     ] {
-        clean_command()
+        scrubbed_command()
             .args([
                 "--root",
                 "fixtures/sessions",
@@ -1488,7 +1484,7 @@ fn search_rejects_blank_session_and_empty_project_values() {
 fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
     for option in ["--since", "--until"] {
         for value in ["", "7d", "2026-01-01T09:00:00", "2026-02-30"] {
-            clean_command()
+            scrubbed_command()
                 .env("TZ", "America/Chicago")
                 .args([
                     "--root",
@@ -1511,7 +1507,7 @@ fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
 
 #[test]
 fn search_help_names_scope_options_and_their_values() {
-    clean_command()
+    scrubbed_command()
         .args(["search", "--help"])
         .assert()
         .success()
@@ -1532,12 +1528,7 @@ mod session_dir {
     const SESSION_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
     fn rutter() -> Command {
-        let mut command = crate::clean_command();
-        command
-            .env_remove("PI_SESSION_ID")
-            .env_remove("PI_SESSION_FILE")
-            .env_remove("CLAUDE_CODE_SESSION_ID");
-        command
+        crate::scrubbed_command()
     }
 
     #[test]
@@ -1706,7 +1697,6 @@ mod session_dir {
         let run = |extra: &[&str]| {
             rutter()
                 .env("PI_SESSION_ID", SESSION_B)
-                .env_remove("CLAUDE_CODE_SESSION_ID")
                 .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
                 .args(extra)
                 .assert()
@@ -1794,10 +1784,7 @@ mod session_dir {
 
 #[test]
 fn root_option_names_the_session_root_and_dir_is_not_an_option() {
-    clean_command()
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -1810,7 +1797,7 @@ fn root_option_names_the_session_root_and_dir_is_not_an_option() {
         .stdout(predicate::str::ends_with(
             "Scope: 2 sessions; harness pi.\n",
         ));
-    clean_command()
+    scrubbed_command()
         .args([
             "--dir",
             "fixtures/sessions",
@@ -1825,20 +1812,7 @@ fn root_option_names_the_session_root_and_dir_is_not_an_option() {
 
 #[test]
 fn a_closed_standard_output_exits_successfully_without_a_message() {
-    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "PI_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "SANDPIPER_SESSION_FILE",
-    ] {
-        command.env_remove(variable);
-    }
-    let mut child = command
+    let mut child = common::scrubbed_std_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -1865,7 +1839,7 @@ fn project_expands_a_lone_tilde_to_home_for_each_harness() {
         ("pi", "fixtures/sessions"),
         ("claude-code", "fixtures/claude-code/projects"),
     ] {
-        clean_command()
+        scrubbed_command()
             .env("HOME", "/Users/me/proj-a")
             .args([
                 "--harness",
@@ -1890,7 +1864,7 @@ fn project_expands_a_leading_tilde_slash_before_resolving_parent_components() {
         ("pi", "fixtures/sessions"),
         ("claude-code", "fixtures/claude-code/projects"),
     ] {
-        clean_command()
+        scrubbed_command()
             .env("HOME", "/Users/me")
             .args([
                 "--harness",
@@ -1911,23 +1885,6 @@ fn project_expands_a_leading_tilde_slash_before_resolving_parent_components() {
     }
 }
 
-fn clean_command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "PI_SESSION_FILE",
-        "SANDPIPER_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-    ] {
-        command.env_remove(variable);
-    }
-    command
-}
-
 #[test]
 fn binary_defaults_to_the_callers_harness() {
     for (agent, harness, root) in [
@@ -1941,7 +1898,7 @@ fn binary_defaults_to_the_callers_harness() {
         (Some("unknown"), "pi", "fixtures/sessions"),
         (None, "pi", "fixtures/sessions"),
     ] {
-        let mut command = clean_command();
+        let mut command = scrubbed_command();
         if let Some(agent) = agent {
             command.env("AI_AGENT", agent);
         }
@@ -1961,7 +1918,7 @@ fn explicit_harness_wins_over_the_caller() {
         ("claude-code_test", "pi", "fixtures/sessions"),
         ("sandpiper", "claude-code", "fixtures/claude-code/projects"),
     ] {
-        clean_command()
+        scrubbed_command()
             .env("AI_AGENT", agent)
             .args(["--harness", harness, "--root", root, "sessions"])
             .assert()
@@ -1990,10 +1947,7 @@ fn scope_filters_empty_ids_from_a_set_and_can_include_them_all() {
 
 #[test]
 fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
-    clean_command()
-        .env_remove("PI_SESSION_ID")
-        .env_remove("PI_SESSION_FILE")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -2006,7 +1960,7 @@ fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
         .assert()
         .success()
         .stdout(predicate::str::contains("2 matches in tool_result.\n"));
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -2019,7 +1973,7 @@ fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
         .assert()
         .code(2)
         .stderr("invalid --kinds kind 'nonsense'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message, all\n");
-    clean_command()
+    scrubbed_command()
         .args([
             "--root",
             "fixtures/sessions",
@@ -2036,7 +1990,7 @@ fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
 
 #[test]
 fn search_help_lists_the_kind_names_and_says_kinds_replaces_the_default() {
-    clean_command()
+    scrubbed_command()
         .args(["search", "--help"])
         .assert()
         .success()

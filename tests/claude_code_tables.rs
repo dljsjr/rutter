@@ -119,19 +119,7 @@ fn blocks_of_one_entry_are_ordered_by_ordinal_in_content_order() {
 }
 
 #[test]
-fn tool_result_with_string_content_gives_a_tool_result_block() {
-    assert_eq!(
-        texts("tool_result", "a07"),
-        [
-            "Harbor map result.",
-            "Garden grep result.",
-            "Second garden line."
-        ]
-    );
-}
-
-#[test]
-fn tool_result_with_list_content_gives_one_block_per_text_in_order() {
+fn tool_results_of_string_and_list_content_give_one_block_per_text_in_order() {
     assert_eq!(
         texts("tool_result", "a07"),
         [

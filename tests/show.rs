@@ -5,6 +5,10 @@ use rutter::scope::{Location, Source};
 use rutter::show::show;
 use serde_json::json;
 
+mod common;
+
+use common::scrubbed_command;
+
 #[test]
 fn json_show_prints_the_exact_versioned_fixture_window() {
     command(Path::new("fixtures/sessions"))
@@ -278,7 +282,7 @@ fn session(entries: &[serde_json::Value]) -> tempfile::TempDir {
 }
 
 fn command(root: &Path) -> Command {
-    let mut command = crate::clean_command();
+    let mut command = crate::scrubbed_command();
     command.arg("--root").arg(root);
     command
 }
@@ -509,21 +513,4 @@ fn failing_duckdb_keeps_its_diagnostic_on_stderr_and_exits_one() {
         .stderr(predicate::str::contains(
             "duckdb failed: show-duckdb-failure",
         ));
-}
-
-fn clean_command() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
-    for variable in [
-        "AI_AGENT",
-        "PI_CODING_AGENT_DIR",
-        "PI_CODING_AGENT_SESSION_DIR",
-        "PI_SESSION_ID",
-        "SANDPIPER_SESSION_ID",
-        "PI_SESSION_FILE",
-        "SANDPIPER_SESSION_FILE",
-        "CLAUDE_CODE_SESSION_ID",
-    ] {
-        command.env_remove(variable);
-    }
-    command
 }

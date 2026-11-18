@@ -1,0 +1,29 @@
+use assert_cmd::Command;
+
+const CALLER_VARIABLES: [&str; 8] = [
+    "AI_AGENT",
+    "PI_SESSION_ID",
+    "PI_SESSION_FILE",
+    "PI_CODING_AGENT_DIR",
+    "PI_CODING_AGENT_SESSION_DIR",
+    "CLAUDE_CODE_SESSION_ID",
+    "SANDPIPER_SESSION_ID",
+    "SANDPIPER_SESSION_FILE",
+];
+
+/// The `rutter` binary with the caller's harness, session store and active
+/// session removed from its environment. A test opts in to one of them with
+/// `.env(name, value)`.
+pub fn scrubbed_command() -> Command {
+    Command::from_std(scrubbed_std_command())
+}
+
+/// The same command as a `std::process::Command`, for tests that spawn it and
+/// handle its pipes themselves.
+pub fn scrubbed_std_command() -> std::process::Command {
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin!("rutter"));
+    for variable in CALLER_VARIABLES {
+        command.env_remove(variable);
+    }
+    command
+}

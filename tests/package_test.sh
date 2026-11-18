@@ -27,10 +27,13 @@ package() {
 	: >"$pkg/Cargo.lock"
 }
 
-# A binary in the package that prints its arguments.
+# A binary in the package that prints its arguments, one per line.
 built() {
 	mkdir -p "$pkg/target/release"
-	printf '#!/bin/sh\nprintf "rutter %%s\\n" "$*"\n' >"$pkg/target/release/rutter"
+	cat >"$pkg/target/release/rutter" <<-'EOF'
+		#!/bin/sh
+		for arg in "$@"; do printf 'arg:%s\n' "$arg"; done
+	EOF
 	chmod +x "$pkg/target/release/rutter"
 }
 
@@ -54,8 +57,23 @@ test_wrapper_runs_the_built_binary_with_its_arguments() {
 	tools wrapper-runs
 	with_duckdb
 	assert_eq "wrapper runs the built binary with its arguments" \
-		"rutter search --keyword harbor" \
+		"arg:search
+arg:--keyword
+arg:harbor" \
 		"$(PATH="$tools" /bin/sh "$pkg/bin/rutter" search --keyword harbor 2>&1)"
+}
+
+test_wrapper_passes_each_argument_through_unchanged() {
+	package wrapper-arguments
+	built
+	tools wrapper-arguments
+	with_duckdb
+	assert_eq "wrapper passes each argument through unchanged" \
+		"arg:search
+arg:two words
+arg:
+arg:--keyword" \
+		"$(PATH="$tools" /bin/sh "$pkg/bin/rutter" search "two words" "" --keyword 2>&1)"
 }
 
 test_wrapper_without_a_binary_says_it_is_not_built() {
@@ -146,7 +164,36 @@ test_setup_with_a_failed_build_exits_2_with_a_message() {
 		"$status $output"
 }
 
+# Loads extensions/rutter.ts twice with recording stand-ins for pi, then reports
+# how often PATH holds bin/ and which events the first load registered.
+test_extension_adds_bin_to_the_path_once_and_registers_session_start() {
+	if ! command -v bun >/dev/null 2>&1; then
+		printf 'skip extension adds bin to the path once and registers session_start: bun is not on PATH\n'
+		return
+	fi
+	bun=$(command -v bun)
+	root=$(cd "$repo" && pwd -P)
+	cat >"$work/extension-smoke.ts" <<-EOF
+		import extension from "$root/extensions/rutter.ts";
+		import { delimiter } from "node:path";
+		const first: string[] = [];
+		extension({ on: (event: string) => first.push(event) } as never);
+		extension({ on: () => {} } as never);
+		const entries = (process.env.PATH ?? "").split(delimiter);
+		console.log("bin count " + entries.filter((entry) => entry === "$root/bin").length);
+		console.log("bin last " + (entries[entries.length - 1] === "$root/bin"));
+		console.log("events " + first.join(","));
+	EOF
+	assert_eq "extension adds bin to the path once and registers session_start" \
+		"bin count 1
+bin last true
+events session_start" \
+		"$(PATH=/usr/bin:/bin "$bun" "$work/extension-smoke.ts" 2>&1)"
+}
+
 test_wrapper_runs_the_built_binary_with_its_arguments
+test_extension_adds_bin_to_the_path_once_and_registers_session_start
+test_wrapper_passes_each_argument_through_unchanged
 test_wrapper_without_duckdb_names_the_missing_command
 test_wrapper_without_a_binary_says_it_is_not_built
 test_setup_builds_a_missing_binary
