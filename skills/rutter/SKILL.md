@@ -1,6 +1,6 @@
 ---
 name: rutter
-description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday" or "find the session where", refers to a conversation that is not in the current context, or when the project's notes, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading project notes or a task board.
+description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, or when the project's notes, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading project notes or a task board.
 ---
 
 # rutter
@@ -16,6 +16,7 @@ For decisions and status, use the project's notes, tasks and docs first. When th
 | "Do you remember…", "what did we decide about X", "find where" | [Recall a discussion](#recall-a-discussion)               |
 | "Where did we leave off", "what did we do yesterday"           | [Find where a session ended](#find-where-a-session-ended) |
 | An error code, a task key, an id or a path, but not its words  | [Find a pattern](#find-a-pattern)                         |
+| "What have I been working on", "how often did X happen"        | [Summarize a period](#summarize-a-period)                 |
 
 ## Recall a discussion
 
@@ -36,7 +37,7 @@ For decisions and status, use the project's notes, tasks and docs first. When th
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Keep `show` as plain text: for this command, text is smaller than TOON or JSON.
+   Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Keep `show` as plain text when you read it yourself: for this command, text is smaller than TOON or JSON. Use `--format json` when a script reads it.
 
 ## Find a pattern
 
@@ -52,7 +53,7 @@ Use a regular expression when you know the form of the text but not its words.
 
 2. The pattern matches the text as written and ignores case unless it starts with `(?-i)`. It must not match empty text: write `x+`, not `x*`. `\n` matches a line break, `.` does not unless the pattern starts with `(?s)`, and `^` and `$` match at the ends of the whole block unless it starts with `(?m)`. Hits come newest first, and `score` is null.
 3. Open a hit with `show`, as in step 5 of [Recall a discussion](#recall-a-discussion). `--before 0 --after 0` prints only the hit's entry, with its full text.
-4. When the question needs every match, such as a count or a list of errors, raise `--limit` above `total` and use `--format json` to process the hits.
+4. When the question needs every match, such as a count or a list of errors, follow [Summarize a period](#summarize-a-period).
 
 ## Find where a session ended
 
@@ -62,19 +63,34 @@ Use a regular expression when you know the form of the text but not its words.
    rutter --format toon sessions --project . --limit 5
    ```
 
-   Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`.
+   Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop.
 
 2. Open the end of the chosen session:
 
    ```sh
-   end=$(mktemp) && rutter show SESSION_ID --around LAST_ENTRY_ID --before 30 --after 0 > "$end" && echo "$end"
+   end=$(mktemp) && rutter show SESSION_ID --around LAST_ENTRY_ID --before 60 --after 0 > "$end" && echo "$end"
    ```
 
-   The last entries of a session are often tool calls and results, so a short window can miss the last thing the user said: if the window holds no `user` block, widen it. The last `assistant` block is often a closing report: read from its line to the end of the file.
+   The last entries of a session are often tool calls and results, so a short window can miss the last thing the user said: if the window holds no `user` block, widen it. The last `assistant` block is often a closing report: read from its line to the end of the file. A last entry with no conversation text, such as one after a question to the user, can mean that the session waits for an answer.
 
-3. Before you report work as still in progress, check the repository, the tasks or the project's notes. When the notes' last entry is later than `last_activity`, they already cover the end of the session. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so.
+3. Before you report work as still in progress, check the repository, the tasks or the project's notes. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so. To see which of its sub-agents are still running, list them with `sessions --session SESSION_ID --nested`.
 
 For "what did we do yesterday", add `--since DAY --until DAY` with that day's date. The counts and the last entry then describe that day only.
+
+## Summarize a period
+
+Use this for activity over days, across projects, or for a count of events.
+
+1. List the sessions of the period, with sub-agents when they matter. Compare `total` with the number of rows, and raise `--limit` until they agree:
+
+   ```sh
+   rutter --format json sessions --since DAY --until DAY --nested --limit 500 > sessions.json
+   ```
+
+   Leave out `--project` for all projects. Say which range you used for words such as "last week".
+
+2. Tell the user's sessions from automated ones. A nested id, with a `/`, is a sub-agent. A session with one or two user messages in a temporary directory is usually a test run. In Claude Code's store, a session named after a pi session, such as `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`, is a copy of pi work: label it as such, and count it once, from the pi store.
+3. Read what you need with scripts on `--format json` output. Search hits carry only a snippet: read a hit's full text with `show --around ENTRY_ID --before 0 --after 0`. To read a whole session, show its last entry with a large `--before`, such as `--before 100000`.
 
 ## Read a large window
 
@@ -97,7 +113,7 @@ grep -n -A1 -E '^    (user|assistant)$' "$end"
 | `--since TIME`     | Entries at or after that time                                                                                                                                                                                                                                                                                                                 |
 | `--until TIME`     | Entries before that time                                                                                                                                                                                                                                                                                                                      |
 | `--include-active` | Also search the session you are running in, which is left out by default. `active_excluded` in `scope` says whether it was among the files read. Your own rutter commands and their output are in that session, so they can match. In a sub-agent, your own transcript and your parent's session are left out, and sibling sub-agents stay in |
-| `--nested`         | Also read sub-agent transcripts and other session files nested under each selected session. A nested session's id is its parent's id, `/`, and a path                                                                                                                                                                                         |
+| `--nested`         | Also read sub-agent transcripts and other session files nested under each selected session. They follow their parent's project, even when a sub-agent ran in another directory. A nested session's id is its parent's id, `/`, and a path                                                                                                     |
 
 Output times are UTC. TIME is a local day, `YYYY-MM-DD`, or a timestamp with `Z` or an offset. There is no relative form such as `7d`: compute the day with `date`, for example `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux. A day in `--until` includes that day, so the same day in both options covers exactly that day.
 
@@ -107,7 +123,7 @@ Output times are UTC. TIME is a local day, `YYYY-MM-DD`, or a timestamp with `Z`
 - `--harness claude-code` reads Claude Code's history in `~/.claude/projects`. Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. Inside Claude Code it therefore reads Claude Code's store. Pass `--harness pi` there to read pi sessions.
 - `--harness pi` reads the first of: the session directory in `PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, `~/.sandpiper/agent/sessions` when `AI_AGENT` is `sandpiper`, and `~/.pi/agent/sessions`. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
 - `--root DIR` names another root with one folder for each working directory.
-- A pi session that runs through a Claude Code provider can leave a copy in Claude Code's store, named after the pi session. Count such a session once, from the pi store.
+- A pi session that runs through a Claude Code provider can leave a copy in Claude Code's store: see step 2 of [Summarize a period](#summarize-a-period).
 
 The global options `--format`, `--harness`, `--root` and `--session-dir` can come before or after the command.
 
