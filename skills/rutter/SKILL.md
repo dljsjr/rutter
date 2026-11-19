@@ -91,7 +91,7 @@ Use this for activity over days, across projects, or for a count of events.
 
 2. Tell the user's sessions from automated ones. A nested id, with a `/`, is a sub-agent. A session with one or two user messages in a temporary directory is usually a test run. In Claude Code's store, a session named after a pi session, such as `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`, is a copy of pi work: label it as such, and count it once, from the pi store.
 3. Read what you need with scripts on `--format json` output. Search hits carry only a snippet: read a hit's full text with `show --around ENTRY_ID --before 0 --after 0`. To read a whole session, show its last entry with a large `--before`, such as `--before 100000`. `show --format json` gives `entries`, each with `id`, `timestamp` and `blocks` of `kind` and `text`, so `jq '.entries[] | select(.blocks[].kind == "user")'` keeps the user's turns.
-4. Before you count, read each hit: a hit is a block, and a block that only quotes the text, such as a note, a skill or an earlier search, matches too. Hits carry no `cwd`: take a session's project from `sessions`, and a sub-agent's from its parent, the part of its id before `/`.
+4. Before you count, read each hit: a hit is a block, and a block that only quotes the text, such as a note, a skill or an earlier search, matches too. Hits carry no `cwd`. To place a hit, use its session's `cwd` from `sessions`, or its parent's for a sub-agent, the part of its id before `/`. A `cwd` is where a session ran, which is not always the project: an agent can work on several projects from its own workspace.
 
 ## Read a large window
 
