@@ -1,13 +1,13 @@
 ---
 name: rutter
-description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday" or "find the session where", refers to a conversation that is not in the current context, or when the journal, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading the journal or task board.
+description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday" or "find the session where", refers to a conversation that is not in the current context, or when the project's notes, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading project notes or a task board.
 ---
 
 # rutter
 
 rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints, and do not work around it.
 
-For decisions and status, use the journal, tasks and docs first. When they answer the question, answer from them and stop. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They never record tool output, so for errors, commands and their results go straight to rutter.
+For decisions and status, use the project's notes, tasks and docs first. When they answer the question, answer from them and stop. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They rarely record tool output, so for errors, commands and their results go straight to rutter.
 
 ## Pick the workflow
 
@@ -72,7 +72,7 @@ Use a regular expression when you know the form of the text but not its words.
 
    The last entries of a session are often tool calls and results, so a short window can miss the last thing the user said: if the window holds no `user` block, widen it. The last `assistant` block is often a closing report: read from its line to the end of the file.
 
-3. Before you report work as still in progress, check the repository, the tasks or the journal. When the journal's last entry is later than `last_activity`, the journal already covers the end of the session. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so.
+3. Before you report work as still in progress, check the repository, the tasks or the project's notes. When the notes' last entry is later than `last_activity`, they already cover the end of the session. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so.
 
 For "what did we do yesterday", add `--since DAY --until DAY` with that day's date. The counts and the last entry then describe that day only.
 
@@ -107,7 +107,7 @@ Output times are UTC. TIME is a local day, `YYYY-MM-DD`, or a timestamp with `Z`
 - `--harness claude-code` reads Claude Code's history in `~/.claude/projects`. Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. Inside Claude Code it therefore reads Claude Code's store. Pass `--harness pi` there to read pi sessions.
 - `--harness pi` reads the first of: the session directory in `PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, `~/.sandpiper/agent/sessions` when `AI_AGENT` is `sandpiper`, and `~/.pi/agent/sessions`. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
 - `--root DIR` names another root with one folder for each working directory.
-- A pi session that runs through a Claude Code provider can leave a copy in Claude Code's store, named after the pi session, such as `sandpiper:<ID>`. Count such a session once, from the pi store.
+- A pi session that runs through a Claude Code provider can leave a copy in Claude Code's store, named after the pi session. Count such a session once, from the pi store.
 
 The global options `--format`, `--harness`, `--root` and `--session-dir` can come before or after the command.
 
