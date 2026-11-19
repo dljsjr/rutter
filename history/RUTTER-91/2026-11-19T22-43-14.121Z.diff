@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-91.md
++++ b/RUTTER-91.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Revise the skill for session inspection, not only recall"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-19T22:27:38.454Z
+-updated_at: 2026-11-19T22:27:38.517Z
++updated_at: 2026-11-19T22:43:14.121Z
+ ---
+ 
+ # Revise the skill for session inspection, not only recall
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-19T22:27:38.517Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-19T22:43:14.121Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
