@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-89.md
++++ b/RUTTER-89.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 12: read the conversation"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-19T16:21:57.610Z
+-updated_at: 2026-11-19T18:18:07.455Z
++updated_at: 2026-11-19T20:49:58.337Z
+ ---
+ 
+ # Sprint 12: read the conversation
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-19T18:18:07.455Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-19T20:49:58.337Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
