@@ -1,12 +1,13 @@
 ---
 title: "Regex queries in search"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: "r88"
 reporter: AGENT
 created_at: 2026-11-19T04:09:48.878Z
-updated_at: 2026-11-19T04:41:47.296Z
+updated_at: 2026-11-19T13:50:08.006Z
 ---
 
 # Regex queries in search
@@ -25,3 +26,8 @@ Sprint 11 task (alone): Query enum, --regex option, regex scan and order, Hit.sc
 ## 2026-11-19T04:41:47.298Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-19T13:50:08.006Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: DONE
