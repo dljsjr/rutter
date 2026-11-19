@@ -22,6 +22,7 @@ Global options can come before or after the command.
 | `--harness <HARNESS>`         | The program that wrote the sessions: `pi` or `claude-code`. Default: the harness of the caller, from `AI_AGENT`, otherwise `pi` |
 | `--root <ROOT>`               | A root with one folder of sessions for each working directory. Default: the store of the harness                                |
 | `--session-dir <SESSION_DIR>` | A directory that holds session files directly. You cannot use it with `--root` or `--project`                                   |
+| `--version`, `-V`             | Print the version of rutter and exit                                                                                            |
 
 [Session stores](harnesses.md) describes the harnesses, their default stores and the two types of source. The store of a harness is the directory where it keeps its session files.
 
@@ -85,19 +86,21 @@ Scope: 2 sessions; harness pi.
 ## show
 
 ```text
-rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>]
+rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>] [--kinds <KINDS>] [--exclude <KINDS>]
 ```
 
-| Option                | Effect                                                      |
-| --------------------- | ----------------------------------------------------------- |
-| `<SESSION_ID>`        | The complete session id, from a search hit or a session row |
-| `--around <ENTRY_ID>` | Required. The entry to center the window on                 |
-| `--before <N>`        | Conversation entries to print before the anchor. Default 5  |
-| `--after <N>`         | Conversation entries to print after the anchor. Default 5   |
+| Option                | Effect                                                                        |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `<SESSION_ID>`        | The complete session id, from a search hit or a session row                   |
+| `--around <ENTRY_ID>` | Required. The entry to center the window on                                   |
+| `--before <N>`        | Entries with a selected kind to print before the anchor. Default 5            |
+| `--after <N>`         | Entries with a selected kind to print after the anchor. Default 5             |
+| `--kinds <KINDS>`     | The kinds to print, in place of the default of all six. `all` selects all six |
+| `--exclude <KINDS>`   | Kinds to remove from the selection                                            |
 
 The window is the part of the session that `show` prints. The anchor is the entry that you give to `--around`. The two counts accept zero. `show` takes a top-level or a nested session id.
 
-The window follows the links from each entry to its parent. It skips metadata entries, and it does not count them in `--before` and `--after`. `show` prints the full text of the six content kinds, without truncation. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
+The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, and it does not count them in `--before` and `--after`. Thus `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not all six kinds, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of the six content kinds, without truncation. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
 
 A fork is an entry that has more than one child entry. At a fork, `show` stops. It does not choose a branch, but prints the continuations:
 
@@ -184,7 +187,7 @@ A document holds the same facts as the text. Each document contains all the keys
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                           |
 | `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope` |
-| `show`     | `schema_version`, `session_id`, `anchor_id`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                                  |
+| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                         |
 
 `total` counts the hits or sessions before `--limit`. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
 

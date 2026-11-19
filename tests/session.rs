@@ -18,6 +18,7 @@ fn context(
         anchor_id,
         before,
         after,
+        &Kind::ALL,
     )
 }
 
@@ -418,6 +419,54 @@ fn following_entries_follow_child_links_and_never_include_siblings_or_roots() {
 }
 
 #[test]
+fn window_counts_only_entries_that_have_a_selected_block() {
+    let root = session(concat!(
+        r#"{"type":"message","id":"older","timestamp":"t1","message":{"role":"user","content":"too far"}}"#,
+        "\n",
+        r#"{"type":"message","id":"before","parentId":"older","timestamp":"t2","message":{"role":"user","content":"before"}}"#,
+        "\n",
+        r#"{"type":"message","id":"call","parentId":"before","timestamp":"t3","message":{"role":"assistant","content":[{"type":"toolCall","name":"read"}]}}"#,
+        "\n",
+        r#"{"type":"message","id":"anchor","parentId":"call","timestamp":"t4","message":{"role":"assistant","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"message","id":"result","parentId":"anchor","timestamp":"t5","message":{"role":"toolResult","content":"skip this"}}"#,
+        "\n",
+        r#"{"type":"message","id":"after","parentId":"result","timestamp":"t6","message":{"role":"assistant","content":[{"type":"text","text":"first"},{"type":"thinking","thinking":"skip this"},{"type":"text","text":"second"}]}}"#,
+        "\n",
+        r#"{"type":"message","id":"later","parentId":"after","timestamp":"t7","message":{"role":"user","content":"too far"}}"#,
+    ));
+    let source = Source {
+        harness: rutter::harness::Harness::Pi,
+        location: Location::Root(root.path().to_path_buf()),
+    };
+    let window = rutter::session::context(
+        &source,
+        "session",
+        "anchor",
+        1,
+        1,
+        &[Kind::User, Kind::Assistant],
+    )
+    .unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        ["before", "anchor", "after"]
+    );
+    assert_eq!(
+        window.entries[2]
+            .blocks
+            .iter()
+            .map(|block| (block.kind, block.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(Kind::Assistant, "first"), (Kind::Assistant, "second")]
+    );
+}
+
+#[test]
 fn ancestors_skip_metadata_and_empty_entries_without_spending_count() {
     let root = session(concat!(
         r#"{"type":"message","id":"old","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"old"}}"#,
@@ -587,6 +636,7 @@ fn zero_window_returns_the_complete_string_anchor() {
         ContextWindow {
             session_id: "session".into(),
             anchor_id: "anchor".into(),
+            kinds: Kind::ALL.to_vec(),
             entries: vec![ContextEntry {
                 id: "anchor".into(),
                 timestamp: "time".into(),
@@ -613,13 +663,13 @@ fn session_directory_finds_files_directly_inside_and_names_the_directory_when_ab
         location: Location::SessionDir(dir.path().to_path_buf()),
     };
     assert_eq!(
-        rutter::session::context(&source, "session", "a", 0, 0)
+        rutter::session::context(&source, "session", "a", 0, 0, &Kind::ALL)
             .unwrap()
             .entries[0]
             .id,
         "a"
     );
-    let error = rutter::session::context(&source, "other", "a", 0, 0)
+    let error = rutter::session::context(&source, "other", "a", 0, 0, &Kind::ALL)
         .unwrap_err()
         .to_string();
     assert_eq!(

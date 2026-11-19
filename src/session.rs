@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::block::Kind;
 use crate::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
 use crate::harness::{FileRead, Row};
 use crate::scope::{self, SessionFile, Source};
@@ -40,6 +41,7 @@ pub fn context(
     anchor_id: &str,
     before: usize,
     after: usize,
+    kinds: &[Kind],
 ) -> anyhow::Result<ContextWindow> {
     let file = selected_file(source, session_id)?;
     let mut entries = HashMap::new();
@@ -54,7 +56,7 @@ pub fn context(
                 },
             );
         }
-        Row::Block(block) => {
+        Row::Block(block) if kinds.contains(&block.kind) => {
             blocks
                 .entry(block.entry_id.to_owned())
                 .or_default()
@@ -63,6 +65,7 @@ pub fn context(
                     text: block.text.to_owned(),
                 });
         }
+        Row::Block(_) => {}
     })?;
     if read == FileRead::Missing {
         return Err(session_not_found(source, session_id));
@@ -124,6 +127,7 @@ pub fn context(
     Ok(ContextWindow {
         session_id: session_id.into(),
         anchor_id: anchor_id.into(),
+        kinds: kinds.to_vec(),
         entries: window,
         fork,
     })

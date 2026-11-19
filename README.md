@@ -131,7 +131,7 @@ rutter search --keyword 'contrast ratio' --project . --nested
 
 # Show the five latest sessions of this project, then read the end of one session
 rutter sessions --project . --limit 5
-rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0
+rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0 --kinds user,assistant
 
 # Read the session files of Claude Code, not the session files of pi
 rutter --harness claude-code sessions --limit 5

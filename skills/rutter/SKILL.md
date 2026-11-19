@@ -5,7 +5,7 @@ description: Searches and reads past coding-agent sessions (pi and Claude Code t
 
 # rutter
 
-rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints, and do not work around it.
+rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints and the version that `rutter --version` prints, and do not work around it.
 
 For decisions, use the project's notes, tasks and docs first. When they answer the question, answer from them and stop. For where work stopped, step 1 of [Find where a session ended](#find-where-a-session-ended) compares the notes with the sessions. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They rarely record tool output, so for errors, commands and their results go straight to rutter.
 
@@ -37,7 +37,7 @@ For decisions, use the project's notes, tasks and docs first. When they answer t
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Keep `show` as plain text when you read it yourself: for this command, text is smaller than TOON or JSON. Use `--format json` when a script reads it.
+   Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Add `--kinds user,assistant` when only the discussion matters, so tool output does not fill the window. Keep `show` as plain text when you read it yourself: for this command, text is smaller than TOON or JSON. Use `--format json` when a script reads it.
 
 ## Find a pattern
 
@@ -65,13 +65,13 @@ Use a regular expression when you know the form of the text but not its words.
 
    Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`. If the list is empty, repeat it with the other `--harness`: the project may live in the other store. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop. Output times are UTC: convert before you compare them with local times in the notes.
 
-2. Open the end of the chosen session:
+2. Open the end of the chosen session as conversation only:
 
    ```sh
-   end=$(mktemp) && rutter show SESSION_ID --around LAST_ENTRY_ID --before 60 --after 0 > "$end" && echo "$end"
+   rutter show SESSION_ID --around LAST_ENTRY_ID --before 10 --after 0 --kinds user,assistant
    ```
 
-   The last entries of a session are often tool calls and results, so a short window can miss the last thing the user said: if the window holds no `user` block, widen it. The closing report is usually one of the last `assistant` blocks, but short acknowledgements can follow it: read the last few `assistant` blocks through to the end of the file. A last entry with no conversation text, such as one after a question to the user, can mean that the session waits for an answer.
+   `--kinds user,assistant` leaves out tool calls, tool results and thinking, and counts only the turns of the conversation, so ten entries reach the last things the user said. If they do not, raise `--before`. The closing report is usually one of the last `assistant` blocks, but short acknowledgements can follow it. A last entry with no conversation text, such as one after a question to the user, can mean that the session waits for an answer. To see what the agent ran at the end, open the same window without `--kinds`, as in [Read a large window](#read-a-large-window).
 
 3. Before you report work as still in progress, check the repository, the tasks or the project's notes. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so. To see which of its sub-agents are still running, list them with `sessions --session SESSION_ID --nested`.
 
@@ -90,18 +90,18 @@ Use this for activity over days, across projects, or for a count of events.
    Leave out `--project` for all projects. Say which range you used for words such as "last week". Days are local, but output times are UTC, so evening work shows on the next UTC date. Repeat the listing with the other `--harness` when the user may also work there, because one command reads one store. In a sub-agent, add `--include-active`, or your parent's session is missing; it also brings back your own session, which you then leave out.
 
 2. Tell the user's sessions from automated ones. A nested id, with a `/`, is a sub-agent. A session with one or two user messages in a temporary directory is usually a test run. In Claude Code's store, a session named after a pi session, such as `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`, is a copy of pi work: label it as such, and count it once, from the pi store.
-3. Read what you need with scripts on `--format json` output. Search hits carry only a snippet: read a hit's full text with `show --around ENTRY_ID --before 0 --after 0`. To read a whole session, show its last entry with a large `--before`, such as `--before 100000`. `show --format json` gives `entries`, each with `id`, `timestamp` and `blocks` of `kind` and `text`, so `jq '.entries[] | select(.blocks[].kind == "user")'` keeps the user's turns.
+3. Read what you need with scripts on `--format json` output. Search hits carry only a snippet: read a hit's full text with `show --around ENTRY_ID --before 0 --after 0`. To read a whole session, show its last entry with a large `--before`, such as `--before 100000`, and add `--kinds user,assistant` for the conversation only. `show --format json` gives `kinds` and `entries`, each entry with `id`, `timestamp` and `blocks` of `kind` and `text`.
 4. Before you count, read each hit: a hit is a block, and a block that only quotes the text, such as a note, a skill or an earlier search, matches too. Hits carry no `cwd`. To place a hit, use its session's `cwd` from `sessions`, or its parent's for a sub-agent, the part of its id before `/`. A `cwd` is where a session ran, which is not always the project: an agent can work on several projects from its own workspace.
 
 ## Read a large window
 
-`show` prints complete text, and `--before` and `--after` count every entry with text, tool calls and results included. Thinking and tool output can make a window long. Save a long window to a file, then find the conversation in it: each block starts with a line that holds only its kind, indented by four spaces.
+`show` prints complete text. Without `--kinds`, `--before` and `--after` count every entry with text, tool calls and results included, and thinking and tool output can make a window long. Save a long window to a file, then find the conversation in it: each block starts with a line that holds only its kind, indented by four spaces.
 
 ```sh
-grep -n -A1 -E '^    (user|assistant)$' "$end"
+end=$(mktemp) && rutter show SESSION_ID --around ENTRY_ID --before 60 --after 0 > "$end" && grep -n -A1 -E '^    (user|assistant)$' "$end"
 ```
 
-`show` has no option to leave kinds out.
+`--kinds` and `--exclude` take the kind names of `search`. `--exclude thinking` keeps the tool calls and results but leaves out thinking.
 
 ## Narrow the scope
 

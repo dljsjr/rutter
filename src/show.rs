@@ -1,4 +1,4 @@
-use crate::{format, scope::Source, session, show_output};
+use crate::{block::Kind, format, scope::Source, session, show_output};
 
 pub fn show(
     source: &Source,
@@ -6,8 +6,9 @@ pub fn show(
     anchor_id: &str,
     before: usize,
     after: usize,
+    kinds: &[Kind],
     format: format::Format,
 ) -> anyhow::Result<String> {
-    let window = session::context(source, session_id, anchor_id, before, after)?;
+    let window = session::context(source, session_id, anchor_id, before, after, kinds)?;
     format::render(format, &window, show_output::render)
 }

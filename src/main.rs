@@ -76,7 +76,20 @@ fn run(cli: Cli) -> Result<String, Error> {
             around,
             before,
             after,
-        } => rutter::show::show(&source, &session_id, &around, before, after, cli.format)?,
+            kinds,
+            exclude,
+        } => {
+            let shown = rutter::cli::shown_kinds(&kinds, &exclude).map_err(Error::Usage)?;
+            rutter::show::show(
+                &source,
+                &session_id,
+                &around,
+                before,
+                after,
+                &shown,
+                cli.format,
+            )?
+        }
     })
 }
 

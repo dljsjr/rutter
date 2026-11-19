@@ -24,6 +24,7 @@ pub struct Fork {
 pub struct ContextWindow {
     pub session_id: String,
     pub anchor_id: String,
+    pub kinds: Vec<Kind>,
     pub entries: Vec<ContextEntry>,
     pub fork: Option<Fork>,
 }

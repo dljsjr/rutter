@@ -8,6 +8,8 @@ use crate::query::{Query, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
 
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
+const EXCLUDE_HELP: &str =
+    "Kinds to remove from the selection, as in --kinds all --exclude thinking";
 
 #[derive(Parser)]
 #[command(
@@ -90,15 +92,23 @@ pub enum Command {
         #[arg(
             long,
             default_value_t = 5,
-            help = "Conversation entries to print before the anchor"
+            help = "Entries with a selected kind to print before the anchor"
         )]
         before: usize,
         #[arg(
             long,
             default_value_t = 5,
-            help = "Conversation entries to print after the anchor"
+            help = "Entries with a selected kind to print after the anchor"
         )]
         after: usize,
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = format!("Kinds to print, replacing the default of all kinds: {}, or all", kind_names(&Kind::ALL, ", "))
+        )]
+        kinds: Vec<String>,
+        #[arg(long, value_delimiter = ',', value_name = "KINDS", help = EXCLUDE_HELP)]
+        exclude: Vec<String>,
     },
     #[command(
         about = "Find blocks by keyword or regular expression",
@@ -129,7 +139,7 @@ pub enum Command {
             long,
             value_delimiter = ',',
             value_name = "KINDS",
-            help = "Kinds to remove from the selection, as in --kinds all --exclude thinking"
+            help = EXCLUDE_HELP
         )]
         exclude: Vec<String>,
         #[arg(long, default_value_t = 20, value_parser = parse_limit, help = "Most hits to print")]
@@ -215,6 +225,18 @@ fn kinds_help() -> String {
 }
 
 pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
+    selected_kinds(kinds, exclude, &DEFAULT_KINDS)
+}
+
+pub fn shown_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
+    selected_kinds(kinds, exclude, &Kind::ALL)
+}
+
+fn selected_kinds(
+    kinds: &[String],
+    exclude: &[String],
+    default: &[Kind],
+) -> Result<Vec<Kind>, String> {
     let parse = |name: &str, option: &str| -> Result<Kind, String> {
         name.parse().map_err(|_| {
             let names = kind_names(&Kind::ALL, ", ");
@@ -223,7 +245,7 @@ pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>,
         })
     };
     let mut selected = if kinds.is_empty() {
-        DEFAULT_KINDS.to_vec()
+        default.to_vec()
     } else {
         Vec::new()
     };

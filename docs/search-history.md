@@ -43,10 +43,10 @@ Use this procedure when you want to continue work from the point where a session
 2. Open the end of the session that you chose:
 
    ```sh
-   rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 30 --after 0
+   rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0 --kinds user,assistant
    ```
 
-   The last entries of a session are often tool calls and results. Thus a short window can miss the last message from the user.
+   The last entries of a session are often tool calls and results. `--kinds user,assistant` leaves them out and counts only the turns of the conversation, so ten entries reach back to the last messages from the user.
 
 The transcript shows the state of the work at its last entry. Before you treat work as still in progress, look at the repository.
 

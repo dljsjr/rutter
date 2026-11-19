@@ -374,6 +374,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
         around,
         before,
         after,
+        ..
     } = cli.command
     else {
         panic!("expected show command");
@@ -508,7 +509,7 @@ fn show_accepts_root_before_and_after_subcommand() {
 }
 
 #[test]
-fn show_help_lists_required_ids_and_window_options() {
+fn show_help_lists_required_ids_window_options_and_kind_selection() {
     scrubbed_command()
         .args(["--root", "fixtures/sessions", "show", "--help"])
         .assert()
@@ -517,8 +518,55 @@ fn show_help_lists_required_ids_and_window_options() {
             predicate::str::contains("<SESSION_ID>")
                 .and(predicate::str::contains("--around <AROUND>"))
                 .and(predicate::str::contains("--before <BEFORE>"))
-                .and(predicate::str::contains("--after <AFTER>")),
+                .and(predicate::str::contains("--after <AFTER>"))
+                .and(predicate::str::contains("--kinds <KINDS>"))
+                .and(predicate::str::contains("--exclude <KINDS>"))
+                .and(predicate::str::contains(
+                    "Entries with a selected kind to print before the anchor",
+                ))
+                .and(predicate::str::contains(
+                    "Entries with a selected kind to print after the anchor",
+                ))
+                .and(predicate::str::contains(
+                    "user, assistant, thinking, tool_call, tool_result, custom_message, or all",
+                ))
+                .and(predicate::str::contains(
+                    "replacing the default of all kinds",
+                )),
         );
+}
+
+#[test]
+fn show_and_search_report_the_same_kind_usage_errors() {
+    let valid = "user, assistant, thinking, tool_call, tool_result, custom_message";
+    for (options, message) in [
+        (
+            vec!["--kinds", "all,nonsense"],
+            format!("invalid --kinds kind 'nonsense'; valid names: {valid}, all\n"),
+        ),
+        (
+            vec!["--exclude", "all"],
+            format!("invalid --exclude kind 'all'; valid names: {valid}\n"),
+        ),
+        (
+            vec!["--kinds", "user", "--exclude", "user"],
+            "selection must include at least one kind\n".into(),
+        ),
+    ] {
+        for args in [
+            ["show", "missing", "--around", "missing"].as_slice(),
+            ["search", "--keyword", "garden"].as_slice(),
+        ] {
+            scrubbed_command()
+                .args(["--root", "fixtures/sessions", "--format", "json"])
+                .args(args)
+                .args(&options)
+                .assert()
+                .code(2)
+                .stdout("")
+                .stderr(message.clone());
+        }
+    }
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use crate::block::Kind;
 use crate::context::ContextWindow;
 use std::fmt::Write;
 
@@ -6,6 +7,15 @@ pub fn render(window: &ContextWindow) -> String {
         "Session {} around entry {}\n",
         window.session_id, window.anchor_id
     );
+    if window.kinds != Kind::ALL {
+        let kinds = window
+            .kinds
+            .iter()
+            .map(Kind::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(output, "Kinds: {kinds}.");
+    }
     for entry in &window.entries {
         let marker = if entry.id == window.anchor_id {
             '>'

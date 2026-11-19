@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use assert_cmd::Command;
+use rutter::block::Kind;
 use rutter::scope::{Location, Source};
 use rutter::show::show;
 use serde_json::json;
@@ -32,6 +33,14 @@ fn json_show_prints_the_exact_versioned_fixture_window() {
             "  \"schema_version\": 1,\n",
             "  \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000001\",\n",
             "  \"anchor_id\": \"a15\",\n",
+            "  \"kinds\": [\n",
+            "    \"user\",\n",
+            "    \"assistant\",\n",
+            "    \"thinking\",\n",
+            "    \"tool_call\",\n",
+            "    \"tool_result\",\n",
+            "    \"custom_message\"\n",
+            "  ],\n",
             "  \"entries\": [\n",
             "    {\n",
             "      \"id\": \"a14\",\n",
@@ -81,6 +90,7 @@ fn toon_show_prints_the_exact_versioned_fixture_window() {
             "schema_version: 1\n",
             "session_id: aaaaaaaa-0000-4000-8000-000000000001\n",
             "anchor_id: a15\n",
+            "kinds[6]: user,assistant,thinking,tool_call,tool_result,custom_message\n",
             "entries[2]:\n",
             "  - id: a14\n",
             "    timestamp: \"2026-01-02T09:01:04.000Z\"\n",
@@ -158,6 +168,57 @@ fn toon_show_decodes_to_the_same_json_for_both_harnesses_with_ordered_blocks() {
 }
 
 #[test]
+fn structured_show_reports_the_canonical_selection_in_both_formats() {
+    for format in ["json", "toon"] {
+        for options in [
+            vec![
+                "--kinds",
+                "assistant,tool_call",
+                "--kinds",
+                "user,user",
+                "--exclude",
+                "tool_call",
+            ],
+            vec![
+                "--kinds",
+                "all",
+                "--exclude",
+                "thinking,tool_call",
+                "--exclude",
+                "tool_result,custom_message",
+            ],
+        ] {
+            let output = command(Path::new("fixtures/sessions"))
+                .args([
+                    "--format",
+                    format,
+                    "show",
+                    "aaaaaaaa-0000-4000-8000-000000000001",
+                    "--around",
+                    "a5",
+                    "--before",
+                    "0",
+                    "--after",
+                    "0",
+                ])
+                .args(options)
+                .assert()
+                .success()
+                .stderr("")
+                .get_output()
+                .stdout
+                .clone();
+            let document: serde_json::Value = if format == "json" {
+                serde_json::from_slice(&output).unwrap()
+            } else {
+                toon_format::decode_default(std::str::from_utf8(&output).unwrap()).unwrap()
+            };
+            assert_eq!(document["kinds"], json!(["user", "assistant"]), "{format}");
+        }
+    }
+}
+
+#[test]
 fn json_show_keeps_an_empty_anchor_and_reports_sorted_fork_children() {
     let root = session(&[
         json!({"type":"label", "id":"fork", "timestamp":"2026-01-01T09:00:00.000Z"}),
@@ -182,6 +243,7 @@ fn json_show_keeps_an_empty_anchor_and_reports_sorted_fork_children() {
             "schema_version":1,
             "session_id":"session",
             "anchor_id":"fork",
+            "kinds":Kind::ALL,
             "entries":[{"id":"fork", "timestamp":"2026-01-01T09:00:00.000Z", "blocks":[]}],
             "fork":{"entry_id":"fork", "children":["a", "z"]}
         })
@@ -242,6 +304,109 @@ fn json_show_errors_stay_plain_text_on_stderr_without_stdout() {
 }
 
 #[test]
+fn show_kinds_keeps_only_requested_blocks_from_a_mixed_anchor() {
+    command(Path::new("fixtures/sessions"))
+        .args([
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "--around",
+            "a5",
+            "--before",
+            "0",
+            "--after",
+            "0",
+            "--kinds",
+            "tool_call",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(predicates::str::ends_with(concat!(
+            "> 2026-01-01T09:00:05.000Z  entry a5\n",
+            "    tool_call\n",
+            "    read {\"path\":\"markertoolcall\"}\n\n",
+        )));
+}
+
+#[test]
+fn show_exclude_without_kinds_preserves_other_claude_code_blocks() {
+    command(Path::new("fixtures/claude-code/projects"))
+        .args([
+            "--harness",
+            "claude-code",
+            "show",
+            "11111111-0000-4000-8000-000000000001",
+            "--around",
+            "a09",
+            "--before",
+            "0",
+            "--after",
+            "0",
+            "--exclude",
+            "assistant",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(predicates::str::ends_with(concat!(
+            "> 2026-01-01T09:00:09.000Z  entry a09\n",
+            "    thinking\n",
+            "    Quiet harbor thought.\n",
+            "    tool_call\n",
+            "    Bash {\"command\":\"ls\"}\n\n",
+        )));
+}
+
+#[test]
+fn explicitly_selecting_all_kinds_preserves_default_text() {
+    let run = |options: &[&str]| {
+        command(Path::new("fixtures/sessions"))
+            .args([
+                "show",
+                "aaaaaaaa-0000-4000-8000-000000000001",
+                "--around",
+                "a5",
+            ])
+            .args(options)
+            .assert()
+            .success()
+            .stderr("")
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let default = run(&[]);
+    assert_eq!(run(&["--kinds", "all"]), default);
+    assert_eq!(
+        run(&[
+            "--kinds",
+            "custom_message,tool_result,tool_call,thinking,assistant,user",
+        ]),
+        default
+    );
+}
+
+#[test]
+fn excluding_the_only_kind_in_a_nested_anchor_keeps_the_placeholder() {
+    command(Path::new("fixtures/sessions"))
+        .args([
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f",
+            "--around",
+            "c1",
+            "--exclude",
+            "user",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(predicates::str::ends_with(concat!(
+            "> 2026-01-03T09:00:01.000Z  entry c1\n",
+            "    [No conversation text.]\n\n",
+        )));
+}
+
+#[test]
 fn public_show_returns_the_complete_anchor_without_search_output() {
     assert_eq!(
         show(
@@ -253,6 +418,7 @@ fn public_show_returns_the_complete_anchor_without_search_output() {
             "a5",
             0,
             0,
+            &Kind::ALL,
             rutter::format::Format::Text,
         )
         .unwrap(),
@@ -432,6 +598,23 @@ fn forward_window_reports_sorted_immediate_fork_ids_only_if_more_context_is_need
 }
 
 #[test]
+fn forward_traversal_reports_a_fork_even_if_only_one_child_has_a_selected_kind() {
+    let root = session(&[
+        json!({"type":"message","id":"anchor","timestamp":"t1","message":{"role":"user","content":"anchor"}}),
+        json!({"type":"message","id":"fork","parentId":"anchor","timestamp":"t2","message":{"role":"toolResult","content":"unselected fork"}}),
+        json!({"type":"message","id":"z","parentId":"fork","timestamp":"t3","message":{"role":"user","content":"never follow this branch"}}),
+        json!({"type":"message","id":"a","parentId":"fork","timestamp":"t4","message":{"role":"toolResult","content":"unselected child"}}),
+    ]);
+    let output = show_text(
+        root.path(),
+        "anchor",
+        &["--before", "0", "--after", "1", "--kinds", "user"],
+    );
+    assert_eq!(entry_ids(&output), ["anchor"]);
+    assert!(output.ends_with("Stopped at fork fork. Continuations: a, z.\n"));
+}
+
+#[test]
 fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
     let root = session(&[
         json!({"type":"message","id":"anchor","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"anchor"}}),
@@ -446,6 +629,7 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
             anchor_id,
             0,
             0,
+            &Kind::ALL,
             rutter::format::Format::Text,
         )
         .unwrap_err()
