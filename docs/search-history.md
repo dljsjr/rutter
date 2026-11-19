@@ -125,6 +125,12 @@ The active session is the session that rutter runs in. By default, rutter leaves
 rutter search --keyword 'compaction threshold' --include-active
 ```
 
+`--session` with the id of the active session also reads it. pi gives that id in `PI_SESSION_ID`, and Claude Code gives it in `CLAUDE_CODE_SESSION_ID`:
+
+```sh
+rutter search --regex='notification' --kinds custom_message --session "$PI_SESSION_ID"
+```
+
 The rutter commands that you run in a session, and their output, are part of that session. With `--include-active`, a search can match its own command.
 
 ## Use the results in a script

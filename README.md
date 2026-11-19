@@ -12,7 +12,7 @@ rutter has three commands:
 | `show`     | Shows all the messages around one entry of a session                  |
 | `sessions` | Shows the sessions, newest first, with the last entry of each session |
 
-The repository is also a pi package and a Claude Code plugin. Each one gives an agent the `rutter` command and a [skill](skills/rutter/SKILL.md). The skill tells the agent how to use rutter for prompts such as "what did we decide about X?" and "where did we leave off?".
+The repository is also a pi package and a Claude Code plugin. Each one gives an agent the `rutter` command and a [skill](skills/rutter/SKILL.md). The skill tells the agent how to use rutter for prompts such as "what did we decide about X?" and "where did we leave off?", and how to find evidence in a session, such as the time that a message arrived.
 
 ## What rutter does
 
@@ -23,6 +23,7 @@ You can use rutter to:
 - Find a previous discussion with a keyword search, then read all the messages around the best hit.
 - Continue previous work. Show the latest sessions of a project, then read the end of one session.
 - Find the output of a tool. Search the tool calls and the tool results, and not only the messages.
+- Examine what happened in a session, also in the session that is active now. For example, find each message that an extension added, and read the messages around it.
 - Search the session files of sub-agents. A sub-agent writes its session file below the session that started it.
 - Give data to scripts and agents. Each command can print JSON, or TOON, a compact format for language models.
 
@@ -161,13 +162,14 @@ In one measurement, TOON documents of hits and sessions were 26% to 34% smaller 
 
 ## Use rutter from an agent
 
-The pi package and the Claude Code plugin put `rutter` on the `PATH` of the agent, and they add a skill. The skill tells the agent when to search previous sessions. It also tells the agent how to select keywords, how to make a search wider, and how to read the messages around a hit.
+The pi package and the Claude Code plugin put `rutter` on the `PATH` of the agent, and they add a skill. The skill tells the agent when to search previous sessions, and when to examine a session for evidence. It also tells the agent how to select keywords, how to make a search wider, and how to read the messages around a hit.
 
 Give your agent prompts such as:
 
 - "Do you remember what we decided about the cache?"
 - "Where did we leave off on this project?"
 - "What did we do yesterday?"
+- "When did the extension send each notification in this session?"
 
 The agent gives you the data from the sessions that it finds. It tells you when the data comes from a previous session.
 

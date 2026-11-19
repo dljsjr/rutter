@@ -1,13 +1,16 @@
 ---
 name: rutter
-description: Searches and reads past coding-agent sessions (pi and Claude Code transcripts) with the rutter CLI, to recall earlier discussions, decisions, corrections and unfinished work. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what did we do yesterday", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, or when the project's notes, tasks and docs lack the detail or rationale you need. Not for the current conversation, for writing memories, or for reading project notes or a task board.
+description: Searches and reads coding-agent session transcripts (pi and Claude Code JSONL files) with the rutter CLI, to recall earlier discussions, decisions and unfinished work, and to inspect what happened in a session, the current one included, such as the commands that ran, their output and errors, and the messages that a harness or an extension injected. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, when the project's notes lack the rationale you need, when the evidence for a question or a bug is in a session transcript, or before you write a script that parses session JSONL. Not for writing memories, or for reading project notes or a task board.
 ---
 
 # rutter
 
 rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints and the version that `rutter --version` prints, and do not work around it.
 
-For decisions, use the project's notes, tasks and docs first, such as a journal, a task board or what its `AGENTS.md` points to. When they answer the question, answer from them and stop. For where work stopped, step 1 of [Find where a session ended](#find-where-a-session-ended) compares the notes with the sessions. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They rarely record tool output, so for errors, commands and their results go straight to rutter.
+rutter has two uses:
+
+- **Recall**: what was said, decided or left unfinished. Use the project's notes, tasks and docs first, such as a journal, a task board or what its `AGENTS.md` points to. When they answer the question and agree, answer from them and stop. For where work stopped, step 1 of [Find where a session ended](#find-where-a-session-ended) compares the notes with the sessions. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. Do not search for what is already in your context.
+- **Inspection**: what happened in a session, such as the commands that ran and their results, errors, or when an injected message arrived. Notes rarely record these, so go straight to rutter, also for the session you are running in.
 
 ## Pick the workflow
 
@@ -16,6 +19,7 @@ For decisions, use the project's notes, tasks and docs first, such as a journal,
 | "Do you remember…", "what did we decide about X", "find where"                     | [Recall a discussion](#recall-a-discussion)               |
 | "Where did we leave off", "what did we do yesterday" in a project                  | [Find where a session ended](#find-where-a-session-ended) |
 | An error code, a task key, an id or a path, but not its words                      | [Find a pattern](#find-a-pattern)                         |
+| What happened in a session, this one or another: injected messages, what ran, when | [Inspect a session](#inspect-a-session)                   |
 | "What have I been working on", yesterday across projects, "how often did X happen" | [Summarize a period](#summarize-a-period)                 |
 
 ## Recall a discussion
@@ -54,6 +58,35 @@ Use a regular expression when you know the form of the text but not its words.
 2. The pattern matches the text as written and ignores case unless it starts with `(?-i)`. It must not match empty text: write `x+`, not `x*`. `\n` matches a line break, `.` does not unless the pattern starts with `(?s)`, and `^` and `$` match at the ends of the whole block unless it starts with `(?m)`. Hits come newest first, and `score` is null.
 3. Open a hit with `show`, as in step 5 of [Recall a discussion](#recall-a-discussion). `--before 0 --after 0` prints only the hit's entry, with its full text.
 4. When the question needs every match, such as a count or a list of errors, follow [Summarize a period](#summarize-a-period).
+
+## Inspect a session
+
+Use this when the evidence for a question or a bug is in a transcript.
+
+1. Name the session with `--session`, which reads it even when you are running in it. For your own session, use `--session "$PI_SESSION_ID"` in pi or `--session "$CLAUDE_CODE_SESSION_ID"` in Claude Code. A pi sub-agent's session is nested, and its id is the path of `$PI_SESSION_FILE` from the parent's id, without `.jsonl`, as in `PARENT_ID/subagents/NAME-HASH`. Otherwise find the id with `sessions` or a search.
+2. Find the entries with a regex on a fixed part of their text, such as a tag or a field name that each one contains:
+
+   ```sh
+   rutter --format toon search --regex='PATTERN' --kinds custom_message --session SESSION_ID --limit 500
+   ```
+
+   In pi, a message that an extension or the harness adds to the conversation, such as a notification, is a `custom_message`. Commands are `tool_call`, and their output is `tool_result`. Raise `--limit` until `total` equals the number of hits. Hits come newest first: for a timeline, read them in reverse.
+
+3. Read each hit with the entries around it:
+
+   ```sh
+   rutter show SESSION_ID --around ENTRY_ID --before 2 --after 1 --kinds user,assistant,custom_message
+   ```
+
+   The neighbors show what the message arrived with, such as the user message before it, and what the agent did next. Add `tool_call` to `--kinds` to see the commands around it.
+
+4. rutter shows only the text of its six kinds. It does not show:
+
+   - entries that are not messages, such as model changes, compactions and the state that extensions store;
+   - fields other than text, such as a reply's stop reason, token usage and model, or the custom type and details of a `custom_message`;
+   - an entry with no text, such as a reply that was aborted before it wrote anything. A `show` window skips it without a mark.
+
+   When the question needs these, read the session file with a script, and use the entry ids that rutter found to pick out the lines. In pi, each line has `type`, `id`, `parentId` and `timestamp`. A `message` line holds `message`, with `role` and `content`, and for a reply also `stopReason`, `model`, `usage`, and `errorMessage` when it failed. A `custom_message` line holds `customType`, `content` and sometimes `details`, and a `custom` line holds `customType` and `data`. An entry id is the `id` of its line. In Claude Code, it is the `uuid` of the entry's first line. Your own pi session file is `$PI_SESSION_FILE`. Find another file with `find STORE -name '*SESSION_ID.jsonl'`, with a store from [Other session stores](#other-session-stores).
 
 ## Find where a session ended
 
@@ -134,9 +167,10 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 - Sub-agent transcripts are searched only with `--nested`.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
 - One command reads one harness.
+- rutter shows text only. Step 4 of [Inspect a session](#inspect-a-session) lists what it leaves out.
 
 ## Answer from what you found
 
-- Say that the information came from a previous session, and give its date when that matters.
+- Say which session the information came from, and give its date when that matters.
 - Say what you searched, such as this project only or all sessions, when it affects confidence.
 - Summarize decisions, user corrections, open questions and next actions. Quote only short passages, and paste raw transcript only when the user asks for it.
