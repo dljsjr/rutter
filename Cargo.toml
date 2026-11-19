@@ -13,6 +13,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 anyhow = "1.0.104"
 rayon = "1.12.0"
+regex = "1"
+regex-syntax = "0.8"
 memchr = "2.8.3"
 icu_normalizer = "2.4.0"
 jiff = "0.2"
@@ -22,3 +24,9 @@ toon-format = { version = "0.7.0", default-features = false }
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 tempfile = "3.27.0"
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3

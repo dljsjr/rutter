@@ -37,7 +37,7 @@ fn one_hit_renders_exactly() {
         "e1",
         "2026-01-01",
         Kind::Assistant,
-        1.875,
+        Some(1.875),
         "hello".into(),
     )];
     assert_eq!(
@@ -47,6 +47,28 @@ fn one_hit_renders_exactly() {
 
 1 match in user, assistant.
 "
+    );
+}
+
+#[test]
+fn an_unscored_hit_omits_its_text_score_but_serializes_null() {
+    use rutter::block::Kind;
+    use rutter::output::{Hit, render};
+    let hit = Hit::new(
+        "s1",
+        "e1",
+        "2026-01-01",
+        Kind::Assistant,
+        None,
+        "hello".into(),
+    );
+    assert_eq!(
+        serde_json::to_string(&hit).unwrap(),
+        "{\"session_id\":\"s1\",\"entry_id\":\"e1\",\"timestamp\":\"2026-01-01\",\"kind\":\"assistant\",\"score\":null,\"snippet\":\"hello\"}"
+    );
+    assert_eq!(
+        render(&[hit], 1, &[Kind::Assistant], &[]),
+        "1. 2026-01-01  assistant  session s1  entry e1\n    hello\n\n1 match in assistant.\n"
     );
 }
 
@@ -139,8 +161,8 @@ fn multiple_hits_have_ranks_and_plural_summary() {
     use rutter::block::Kind;
     use rutter::output::{Hit, render};
     let hits = [
-        Hit::new("s", "e", "t", Kind::User, 2.0, "a".into()),
-        Hit::new("s", "e", "t", Kind::User, 0.5, "b".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(2.0), "a".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(0.5), "b".into()),
     ];
     assert_eq!(
         render(&hits, 2, &[Kind::User, Kind::Assistant], &[]),
@@ -167,7 +189,7 @@ fn summary_names_searched_kinds_in_every_form() {
         block::Kind,
         output::{Hit, render},
     };
-    let hits = [Hit::new("s", "e", "t", Kind::User, 1.0, "x".into())];
+    let hits = [Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into())];
     let searched = [Kind::User, Kind::Thinking];
     assert_eq!(
         render(&[], 0, &searched, &[]),
@@ -187,8 +209,8 @@ fn summary_names_searched_kinds_in_every_form() {
 "
     ));
     let hits = [
-        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
-        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
     ];
     assert!(render(&hits, 2, &searched, &[]).ends_with(
         "2 matches in user, thinking.
@@ -284,7 +306,7 @@ fn not_searched_follows_single_match_summary() {
         block::Kind,
         output::{Hit, NotSearched, render},
     };
-    let hit = Hit::new("s", "e", "t", Kind::User, 1.0, "x".into());
+    let hit = Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into());
     assert_eq!(
         render(
             &[hit],
@@ -311,8 +333,8 @@ fn not_searched_follows_plural_match_summary() {
         output::{Hit, NotSearched, render},
     };
     let hits = [
-        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
-        Hit::new("s", "e", "t", Kind::User, 1.0, "x".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
+        Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
     ];
     assert_eq!(
         render(
@@ -342,7 +364,7 @@ fn not_searched_follows_limited_match_summary() {
         block::Kind,
         output::{Hit, NotSearched, render},
     };
-    let hit = Hit::new("s", "e", "t", Kind::User, 1.0, "x".into());
+    let hit = Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into());
     assert_eq!(
         render(
             &[hit],
@@ -749,7 +771,7 @@ fn hit_serializes_its_coordinates_in_order_with_the_score_as_the_text_shows_it()
             "e1",
             "2026-01-01",
             Kind::ToolResult,
-            1.875,
+            Some(1.875),
             "hello".into()
         ))
         .unwrap(),

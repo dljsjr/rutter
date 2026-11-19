@@ -56,15 +56,19 @@ fn run(cli: Cli) -> Result<String, Error> {
         }
         Command::Search {
             keyword,
+            regex,
             limit,
             kinds,
             exclude,
             scope,
         } => {
+            let query = keyword
+                .or(regex)
+                .ok_or_else(|| Error::Usage("search requires --keyword or --regex".into()))?;
             let searched = rutter::cli::searched_kinds(&kinds, &exclude).map_err(Error::Usage)?;
             let (scope, range) = scope_options(harness, scope, &env)?;
             rutter::search::search(
-                &source, &keyword, &searched, limit, &scope, &range, cli.format,
+                &source, &query, &searched, limit, &scope, &range, cli.format,
             )?
         }
         Command::Show {

@@ -43,7 +43,7 @@ pub struct Hit {
     entry_id: String,
     timestamp: String,
     kind: Kind,
-    score: f64,
+    score: Option<f64>,
     snippet: String,
 }
 
@@ -53,7 +53,7 @@ impl Hit {
         entry_id: &str,
         timestamp: &str,
         kind: Kind,
-        score: f64,
+        score: Option<f64>,
         snippet: String,
     ) -> Self {
         Self {
@@ -61,7 +61,7 @@ impl Hit {
             entry_id: entry_id.to_owned(),
             timestamp: timestamp.to_owned(),
             kind,
-            score: format!("{score:.2}").parse().unwrap_or(score),
+            score: score.map(|score| format!("{score:.2}").parse().unwrap_or(score)),
             snippet,
         }
     }
@@ -81,17 +81,19 @@ pub fn render(
 ) -> String {
     let mut output = String::new();
     for (index, hit) in hits.iter().enumerate() {
-        let _ = writeln!(
+        let _ = write!(
             output,
-            "{}. {}  {}  session {}  entry {}  score {:.2}\n    {}\n",
+            "{}. {}  {}  session {}  entry {}",
             index + 1,
             hit.timestamp,
             hit.kind,
             hit.session_id,
             hit.entry_id,
-            hit.score,
-            hit.snippet
         );
+        if let Some(score) = hit.score {
+            let _ = write!(output, "  score {score:.2}");
+        }
+        let _ = writeln!(output, "\n    {}\n", hit.snippet);
     }
     let kinds = searched
         .iter()

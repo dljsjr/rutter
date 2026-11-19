@@ -5,6 +5,7 @@ pub mod format;
 pub mod harness;
 pub mod normalize;
 pub mod output;
+pub mod query;
 pub mod rank;
 pub mod scope;
 pub mod search;

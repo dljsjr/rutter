@@ -1,10 +1,12 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
 use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::block::Kind;
-use crate::harness::{Harness, Row};
+use crate::harness::{Block, Harness, Row};
+use crate::query::{self, Query};
 use crate::scope::SessionFile;
 use crate::time::TimeRange;
 use crate::{format, normalize, output, rank, scope};
@@ -35,87 +37,158 @@ struct Candidate {
     timestamp: String,
     kind: Kind,
     ordinal: u32,
-    counts: rank::BlockCounts,
 }
 
-struct Scan {
-    stats: rank::Stats,
-    not_searched: [usize; Kind::ALL.len()],
-    candidates: Vec<Candidate>,
+type KindCounts = [usize; Kind::ALL.len()];
+type Match = (Option<f64>, Candidate);
+
+struct Scan<S, C> {
+    stats: S,
+    not_searched: KindCounts,
+    candidates: Vec<(Candidate, C)>,
 }
 
-impl Scan {
-    fn new(terms: &rank::Terms) -> Self {
-        Self {
-            stats: rank::Stats::new(terms),
-            not_searched: [0; Kind::ALL.len()],
-            candidates: Vec::new(),
-        }
+impl<S, C> Scan<S, C> {
+    fn keep(&mut self, file_index: usize, block: &Block<'_>, counts: C) {
+        self.candidates.push((
+            Candidate {
+                file_index,
+                entry_id: block.entry_id.to_owned(),
+                timestamp: block.timestamp.to_owned(),
+                kind: block.kind,
+                ordinal: block.ordinal,
+            },
+            counts,
+        ));
     }
-
-    fn merge(&mut self, mut other: Self) {
-        self.stats.merge(other.stats);
-        for (count, other) in self.not_searched.iter_mut().zip(other.not_searched) {
-            *count += other;
-        }
-        self.candidates.append(&mut other.candidates);
-    }
 }
 
-fn scan(
+fn scan<S: Send, C: Send>(
     harness: Harness,
     files: &[SessionFile],
-    terms: &rank::Terms,
-    matcher: &rank::Matcher<'_>,
     searched: &[Kind],
     range: &TimeRange,
-) -> anyhow::Result<Scan> {
+    new_stats: impl Fn() -> S + Sync,
+    merge_stats: impl Fn(&mut S, S) + Sync,
+    visit: impl Fn(&mut Scan<S, C>, usize, &Block<'_>, bool) + Sync,
+) -> anyhow::Result<Scan<S, C>> {
+    let empty = || Scan {
+        stats: new_stats(),
+        not_searched: [0; Kind::ALL.len()],
+        candidates: Vec::new(),
+    };
     files
         .par_iter()
         .enumerate()
-        .try_fold(
-            || Scan::new(terms),
-            |mut scan, (file_index, file)| {
-                harness.read(&file.path, |row| {
-                    let Row::Block(block) = row else { return };
-                    if !range.contains(block.timestamp) {
-                        return;
-                    }
-                    let normalized = normalize::normalize(block.text);
-                    if searched.contains(&block.kind) {
-                        let counts = matcher.count_block(&normalized);
-                        scan.stats.add(&counts);
-                        if counts.holds_every_term() {
-                            scan.candidates.push(Candidate {
-                                file_index,
-                                entry_id: block.entry_id.to_owned(),
-                                timestamp: block.timestamp.to_owned(),
-                                kind: block.kind,
-                                ordinal: block.ordinal,
-                                counts,
-                            });
+        .try_fold(empty, |mut scan, (file_index, file)| {
+            harness.read(&file.path, |row| {
+                let Row::Block(block) = row else { return };
+                if !range.contains(block.timestamp) {
+                    return;
+                }
+                visit(
+                    &mut scan,
+                    file_index,
+                    &block,
+                    searched.contains(&block.kind),
+                );
+            })?;
+            Ok(scan)
+        })
+        .try_reduce(empty, |mut scan, mut other| {
+            merge_stats(&mut scan.stats, other.stats);
+            for (count, other) in scan.not_searched.iter_mut().zip(other.not_searched) {
+                *count += other;
+            }
+            scan.candidates.append(&mut other.candidates);
+            Ok(scan)
+        })
+}
+
+enum Matcher<'a> {
+    Keyword(&'a rank::Terms, rank::Matcher<'a>),
+    Regex(&'a regex::Regex),
+}
+
+impl Matcher<'_> {
+    fn scan(
+        &self,
+        harness: Harness,
+        files: &[SessionFile],
+        searched: &[Kind],
+        range: &TimeRange,
+    ) -> anyhow::Result<(Vec<Match>, KindCounts)> {
+        match self {
+            Self::Keyword(terms, matcher) => {
+                let scan = scan(
+                    harness,
+                    files,
+                    searched,
+                    range,
+                    || rank::Stats::new(terms),
+                    rank::Stats::merge,
+                    |scan, file_index, block, searched| {
+                        let normalized = normalize::normalize(block.text);
+                        if searched {
+                            let counts = matcher.count_block(&normalized);
+                            scan.stats.add(&counts);
+                            if counts.holds_every_term() {
+                                scan.keep(file_index, block, counts);
+                            }
+                        } else if matcher.holds_every_term(&normalized) {
+                            scan.not_searched[block.kind as usize] += 1;
                         }
-                    } else if matcher.holds_every_term(&normalized) {
-                        scan.not_searched[block.kind as usize] += 1;
-                    }
-                })?;
-                Ok(scan)
-            },
-        )
-        .try_reduce(
-            || Scan::new(terms),
-            |mut scan, other| {
-                scan.merge(other);
-                Ok(scan)
-            },
-        )
+                    },
+                )?;
+                let scorer = scan.stats.scorer();
+                let matches = scan
+                    .candidates
+                    .into_iter()
+                    .filter_map(|(block, counts)| Some((Some(scorer.score(&counts)?), block)))
+                    .collect();
+                Ok((matches, scan.not_searched))
+            }
+            Self::Regex(regex) => {
+                let scan = scan(
+                    harness,
+                    files,
+                    searched,
+                    range,
+                    || (),
+                    |(), ()| (),
+                    |scan, file_index, block, searched| {
+                        if regex.find(block.text).is_some() {
+                            if searched {
+                                scan.keep(file_index, block, ());
+                            } else {
+                                scan.not_searched[block.kind as usize] += 1;
+                            }
+                        }
+                    },
+                )?;
+                let matches = scan
+                    .candidates
+                    .into_iter()
+                    .map(|(block, ())| (None, block))
+                    .collect();
+                Ok((matches, scan.not_searched))
+            }
+        }
+    }
+
+    fn first_match(&self, text: &str) -> Option<usize> {
+        match self {
+            Self::Keyword(_, matcher) => rank::first_match(matcher, text),
+            Self::Regex(regex) => query::first_match(regex, text),
+        }
+    }
 }
 
 fn read_hits(
     harness: Harness,
     files: &[SessionFile],
-    matcher: &rank::Matcher<'_>,
-    matches: &[(f64, Candidate)],
+    matcher: &Matcher<'_>,
+    matches: &[Match],
 ) -> anyhow::Result<Vec<output::Hit>> {
     let mut by_file = BTreeMap::<_, HashMap<_, _>>::new();
     for (index, (score, candidate)) in matches.iter().enumerate() {
@@ -134,8 +207,7 @@ fn read_hits(
                     && let Some(&(index, score, candidate)) =
                         wanted.get(&(block.entry_id, block.ordinal))
                 {
-                    let snippet =
-                        output::snippet(block.text, rank::first_match(matcher, block.text));
+                    let snippet = output::snippet(block.text, matcher.first_match(block.text));
                     let hit = output::Hit::new(
                         &file.session_id,
                         &candidate.entry_id,
@@ -162,7 +234,7 @@ fn read_hits(
 
 pub fn search(
     source: &scope::Source,
-    terms: &rank::Terms,
+    query: &Query,
     searched: &[Kind],
     limit: usize,
     scope: &scope::Scope,
@@ -176,25 +248,23 @@ pub fn search(
     };
     let selection = scope::select(files, scope)?;
     let files = &selection.files;
-    let matcher = rank::Matcher::new(terms);
-    let scan = scan(source.harness, files, terms, &matcher, searched, range)?;
-    let scorer = scan.stats.scorer();
+    let matcher = match query {
+        Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),
+        Query::Regex(regex) => Matcher::Regex(regex),
+    };
+    let (mut matches, counts) = matcher.scan(source.harness, files, searched, range)?;
     let not_searched = Kind::ALL
         .into_iter()
         .filter(|kind| !searched.contains(kind))
         .map(|kind| output::NotSearched {
             kind,
-            count: scan.not_searched[kind as usize],
+            count: counts[kind as usize],
         })
         .collect();
-    let mut matches: Vec<_> = scan
-        .candidates
-        .into_iter()
-        .filter_map(|block| Some((scorer.score(&block.counts)?, block)))
-        .collect();
     matches.sort_unstable_by(|(score_a, a), (score_b, b)| {
-        score_b
-            .total_cmp(score_a)
+        score_a
+            .zip(*score_b)
+            .map_or(Ordering::Equal, |(a, b)| b.total_cmp(&a))
             .then_with(|| b.timestamp.cmp(&a.timestamp))
             .then_with(|| {
                 files[a.file_index]

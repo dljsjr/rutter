@@ -95,7 +95,7 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 
 ## Limits
 
-- Keywords only: no regex and no phrase search.
+- No phrase search. For a pattern, such as an error code or a task key, use `--regex='PATTERN'` in place of `--keyword`. A regex matches the text as written, ignores case unless it starts with `(?-i)`, and must not match empty text. Regex hits come newest first, with `score` null.
 - Sub-agent transcripts are searched only with `--nested`.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
 - One command reads one harness.

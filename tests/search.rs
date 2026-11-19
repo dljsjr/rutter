@@ -969,7 +969,7 @@ fn search_filters_blocks_before_ranking() {
         harness: rutter::harness::Harness::Pi,
         location: rutter::scope::Location::Root("fixtures/sessions".into()),
     };
-    let terms = rutter::rank::terms("garden").unwrap();
+    let query = rutter::query::Query::Keyword(rutter::rank::terms("garden").unwrap());
     let scope = rutter::scope::Scope {
         nested: false,
         target: rutter::scope::Target::All,
@@ -978,7 +978,7 @@ fn search_filters_blocks_before_ranking() {
     };
     let output = rutter::search::search(
         &root,
-        &terms,
+        &query,
         &[Kind::User],
         20,
         &scope,

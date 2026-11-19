@@ -6,7 +6,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 
 | Command    | Purpose                                                                      |
 | ---------- | ---------------------------------------------------------------------------- |
-| `search`   | Rank the blocks of text that contain every keyword term                      |
+| `search`   | Find the blocks of text that contain every keyword term or match a regex     |
 | `show`     | Print the complete conversation around one entry of a session                |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
 
@@ -28,25 +28,30 @@ Global options can come before or after the command.
 ## search
 
 ```text
-rutter search --keyword <WORDS> [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
+rutter search (--keyword <WORDS> | --regex <PATTERN>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
 ```
 
 | Option              | Effect                                                                               |
 | ------------------- | ------------------------------------------------------------------------------------ |
-| `--keyword <WORDS>` | Required. Whitespace-separated terms that must all occur in one block                |
+| `--keyword <WORDS>` | Whitespace-separated terms that must all occur in one block                          |
+| `--regex <PATTERN>` | A regular expression that the text of a block must match                             |
 | `--kinds <KINDS>`   | The kinds to search, in place of the default `user,assistant`. `all` selects all six |
 | `--exclude <KINDS>` | Kinds to remove from the selection                                                   |
 | `--limit <N>`       | The maximum number of hits to print. Default 20. Must be positive                    |
 
-`search` also takes the [scope options](#scope-options).
+Give `--keyword` or `--regex`, but not both. `search` also takes the [scope options](#scope-options).
 
 `--kinds` and `--exclude` take comma-separated lists. You can give each of the two options more than one time.
 
 ### Matching and ranking
 
-A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. Thus a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches or regular expression searches.
+A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. Thus a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches.
 
-BM25, a standard ranking method for text search, ranks the hits. It weighs how often the terms occur against the length of the block.
+BM25, a standard ranking method for text search, ranks keyword hits. It weighs how often the terms occur against the length of the block.
+
+With `--regex`, a block matches when the pattern matches its text. The pattern ignores case. To make it match case, start it with `(?-i)`. rutter does not normalize the text for a regex, so the pattern sees the text as the session file holds it. The syntax is that of the Rust `regex` crate. A pattern that can match empty text, such as `x*` or `^`, is an error. Use `x+` instead of `x*`. A regex search takes time in proportion to the size of the text, whatever the pattern.
+
+Regex hits are not ranked. They come newest first, and they have no score.
 
 ### Content kinds
 
@@ -65,7 +70,7 @@ rutter does not search stored extension state, system prompts, compaction summar
 
 ### Text output
 
-Each hit gives its rank, timestamp, kind, session id, entry id and score, and a snippet on the next line. After the hits come three lines:
+Each hit gives its rank, timestamp, kind, session id, entry id and score, and a snippet on the next line. A regex hit has no score. After the hits come three lines:
 
 ```text
 3 matches in user, assistant.
@@ -219,7 +224,7 @@ For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-pr
 
 ## Limits
 
-- Search takes keywords only: no regular expressions and no phrase search.
+- Search has no phrase search.
 - Times must be absolute. There is no relative form such as `7d`.
 - One command reads one harness.
 - If someone changed the parent links in a session file by hand, rutter does not repair them.

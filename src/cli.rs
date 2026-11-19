@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use clap::{Args, Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 
 use crate::block::Kind;
 use crate::harness::{ActiveCaller, Environment, Harness};
+use crate::query::{Query, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
 
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
@@ -96,14 +97,25 @@ pub enum Command {
         )]
         after: usize,
     },
-    #[command(about = "Rank the blocks that contain every keyword term")]
+    #[command(
+        about = "Find blocks by keyword or regular expression",
+        group(ArgGroup::new("query").required(true).args(["keyword", "regex"]))
+    )]
     Search {
         #[arg(
             long,
+            value_name = "WORDS",
             value_parser = parse_keyword,
             help = "Words that must all occur in one block, as case-insensitive substrings"
         )]
-        keyword: crate::rank::Terms,
+        keyword: Option<Query>,
+        #[arg(
+            long,
+            value_name = "PATTERN",
+            value_parser = parse_regex,
+            help = "Match the original block text, ignoring case unless the pattern uses (?-i)"
+        )]
+        regex: Option<Query>,
         #[arg(
             long,
             value_delimiter = ',',
@@ -179,8 +191,8 @@ fn parse_limit(value: &str) -> Result<usize, &'static str> {
     }
 }
 
-fn parse_keyword(value: &str) -> Result<crate::rank::Terms, &'static str> {
-    crate::rank::terms(value)
+fn parse_keyword(value: &str) -> Result<Query, &'static str> {
+    crate::rank::terms(value).map(Query::Keyword)
 }
 
 fn kind_names(kinds: &[Kind], separator: &str) -> String {

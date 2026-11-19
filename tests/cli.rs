@@ -760,11 +760,84 @@ fn help_lists_search() {
 }
 
 #[test]
-fn search_requires_keyword() {
+fn search_accepts_a_regex_without_a_keyword() {
+    scrubbed_command()
+        .args([
+            "--root",
+            "fixtures/sessions",
+            "search",
+            "--regex",
+            "harb[ou]r",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(predicate::str::contains("3 matches in user, assistant."));
+}
+
+#[test]
+fn search_rejects_keyword_and_regex_together_in_either_order() {
+    for options in [
+        ["--keyword", "harbor", "--regex", "harb[ou]r"],
+        ["--regex", "harb[ou]r", "--keyword", "harbor"],
+    ] {
+        scrubbed_command()
+            .args(["--root", "fixtures/sessions", "search"])
+            .args(options)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains("cannot be used with"));
+    }
+}
+
+#[test]
+fn search_reports_regex_syntax_and_size_errors_as_usage_errors() {
+    for (pattern, expected) in [
+        ("(", "error: unclosed group"),
+        (
+            r"(?:\w{1000}){1000}",
+            "Compiled regex exceeds size limit of",
+        ),
+    ] {
+        let error = regex::RegexBuilder::new(pattern)
+            .case_insensitive(true)
+            .build()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+        scrubbed_command()
+            .args(["--root", "fixtures/sessions", "search", "--regex", pattern])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains(error));
+    }
+}
+
+#[test]
+fn search_reads_a_leading_dash_in_the_regex_after_equals() {
+    scrubbed_command()
+        .args(["--root", "fixtures/sessions", "search", "--regex=-x"])
+        .assert()
+        .success()
+        .stderr("")
+        .stdout(predicate::str::starts_with(
+            "No matches in user, assistant.\n",
+        ));
+}
+
+#[test]
+fn search_requires_one_query_option() {
     scrubbed_command()
         .args(["--root", "fixtures/sessions", "search"])
         .assert()
-        .code(2);
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains(concat!(
+            "the following required arguments were not provided:\n",
+            "  <--keyword <WORDS>|--regex <PATTERN>>\n"
+        )));
 }
 
 #[test]
@@ -796,7 +869,11 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
         " ＦＯＯ\tÉCOLE foo école ",
     ])
     .unwrap();
-    let rutter::cli::Command::Search { keyword, .. } = cli.command else {
+    let rutter::cli::Command::Search {
+        keyword: Some(rutter::query::Query::Keyword(keyword)),
+        ..
+    } = cli.command
+    else {
         panic!("expected search command");
     };
     assert_eq!(keyword.as_slice(), ["foo", "école"]);
@@ -1128,6 +1205,20 @@ fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
                 )));
         }
     }
+}
+
+#[test]
+fn search_help_names_both_query_options() {
+    scrubbed_command()
+        .args(["search", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Usage: rutter search [OPTIONS] <--keyword <WORDS>|--regex <PATTERN>>",
+        ))
+        .stdout(predicate::str::contains(
+            "Match the original block text, ignoring case unless the pattern uses (?-i)",
+        ));
 }
 
 #[test]

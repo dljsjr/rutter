@@ -72,6 +72,17 @@ rutter search --keyword 'connection refused' --kinds all --exclude thinking
 
 To add a kind to the default, list the default kinds too, as in the second command.
 
+## Find a pattern
+
+To find text that has a known form but not known words, such as an error code or a task key, use `--regex` in place of `--keyword`:
+
+```sh
+rutter search --regex='error\[E\d{4}\]' --kinds tool_result
+rutter search --regex='RUTTER-\d+' --project . --limit 5
+```
+
+The pattern ignores case. The newest match comes first, and the hits have no score. Keep the `=` in `--regex=`, as for `--keyword=`. A pattern that can match empty text, such as `x*`, is an error. Use `x+` instead.
+
 ## Search sub-agent transcripts
 
 A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:

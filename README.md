@@ -8,7 +8,7 @@ rutter has three commands:
 
 | Command    | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
-| `search`   | Finds the blocks of text that contain each keyword, best match first  |
+| `search`   | Finds the blocks of text that contain each keyword or match a pattern |
 | `show`     | Shows all the messages around one entry of a session                  |
 | `sessions` | Shows the sessions, newest first, with the last entry of each session |
 
@@ -30,6 +30,7 @@ You can use rutter to:
 
 - Keyword search with BM25 ranking in six kinds of text: user, assistant, thinking, tool calls, tool results and extension messages.
 - Unicode normalization, so that `Harbor`, `ＨＡＲＢＯＲ` and `harbor` are the same keyword.
+- Regular expression search with `--regex`, with the newest match first.
 - A count of the matches in the kinds of text that a search does not include. Thus an empty result does not hide a discussion in tool output.
 - Scope by project, by session and by time. `--since` and `--until` accept a local day or a timestamp.
 - No search of the active session. rutter does not search the session that operates it, so that an agent does not find its own prompt.
@@ -180,7 +181,7 @@ In one measurement, a search of a full store of 584 sessions (700 MB) took appro
 
 At this time, rutter has these limits:
 
-- It does keyword searches only. It does not do regex searches or phrase searches.
+- It does not do phrase searches.
 - One command reads the session files of one harness: pi or Claude Code.
 - `show` prints the full text, tool output included. Thus a large window can be long.
 - It does not read Codex sessions.
