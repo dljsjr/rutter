@@ -15,6 +15,7 @@ Use the journal, tasks and docs first. When they answer the question, answer fro
 | -------------------------------------------------------------- | --------------------------------------------------------- |
 | "Do you remember…", "what did we decide about X", "find where" | [Recall a discussion](#recall-a-discussion)               |
 | "Where did we leave off", "what did we do yesterday"           | [Find where a session ended](#find-where-a-session-ended) |
+| An error code, a task key, an id or a path, but not its words  | [Find a pattern](#find-a-pattern)                         |
 
 ## Recall a discussion
 
@@ -36,6 +37,19 @@ Use the journal, tasks and docs first. When they answer the question, answer fro
    ```
 
    Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Keep `show` as plain text: for this command, text is smaller than TOON or JSON.
+
+## Find a pattern
+
+Use a regular expression when you know the form of the text but not its words.
+
+1. Search with `--regex` in place of `--keyword`. Keep the `=`, as for `--keyword=`:
+
+   ```sh
+   rutter --format toon search --regex='error\[E\d{4}\]' --kinds tool_result --project .
+   ```
+
+2. The pattern matches the text as written and ignores case unless it starts with `(?-i)`. It must not match empty text: write `x+`, not `x*`. Hits come newest first, and `score` is null.
+3. Open a hit with `show`, as in step 5 of [Recall a discussion](#recall-a-discussion).
 
 ## Find where a session ended
 
@@ -95,7 +109,7 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 
 ## Limits
 
-- No phrase search. For a pattern, such as an error code or a task key, use `--regex='PATTERN'` in place of `--keyword`. A regex matches the text as written, ignores case unless it starts with `(?-i)`, and must not match empty text. Regex hits come newest first, with `score` null.
+- No phrase search.
 - Sub-agent transcripts are searched only with `--nested`.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
 - One command reads one harness.
