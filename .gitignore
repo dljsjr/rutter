@@ -1,2 +1,4 @@
 index.toon
+.tmp/
+.trail.lock
 .DS_Store
