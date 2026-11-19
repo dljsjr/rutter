@@ -1,12 +1,13 @@
 ---
 title: "Identify the active session by file, read PI_ variables, and harden listing"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-13T18:59:34.989Z
-updated_at: 2026-11-13T19:18:42.104Z
+updated_at: 2026-11-19T03:14:42.159Z
 ---
 
 # Identify the active session by file, read PI_ variables, and harden listing
@@ -25,3 +26,8 @@ Review addition (RUTTER-66 F1, F6, F7, F12, F13). Active caller by canonical PI_
 ## 2026-11-13T19:18:42.108Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-19T03:14:42.159Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: DONE

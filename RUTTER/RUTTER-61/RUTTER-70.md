@@ -1,12 +1,13 @@
 ---
 title: "Separate the install and develop paths for the package"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-17T16:42:54.839Z
-updated_at: 2026-11-17T16:45:38.823Z
+updated_at: 2026-11-19T03:14:42.297Z
 ---
 
 # Separate the install and develop paths for the package
@@ -25,3 +26,8 @@ User decision 2026-11-17: support two modes. Install: from a git remote (pi git:
 ## 2026-11-17T16:45:38.827Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-19T03:14:42.297Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: DONE

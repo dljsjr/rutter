@@ -1,12 +1,13 @@
 ---
 title: "Drop vanished files and non-session files from queries"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-13T18:59:35.046Z
-updated_at: 2026-11-13T19:39:27.438Z
+updated_at: 2026-11-19T03:14:42.203Z
 ---
 
 # Drop vanished files and non-session files from queries
@@ -25,3 +26,8 @@ Review addition (RUTTER-66 F2, F4). Retry without files DuckDB cannot open becau
 ## 2026-11-13T19:39:27.438Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-19T03:14:42.203Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: DONE

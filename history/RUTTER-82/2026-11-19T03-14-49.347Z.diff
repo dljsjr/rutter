@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-82.md
++++ b/RUTTER-82.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 10: a Rust reader in place of DuckDB"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-18T20:21:13.312Z
+-updated_at: 2026-11-18T20:21:23.056Z
++updated_at: 2026-11-19T03:14:49.346Z
+ ---
+ 
+ # Sprint 10: a Rust reader in place of DuckDB
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-18T20:21:23.057Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-19T03:14:49.347Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

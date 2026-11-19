@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-68.md
++++ b/RUTTER-68.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Drop vanished files and non-session files from queries"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-13T18:59:35.046Z
+-updated_at: 2026-11-13T19:39:27.438Z
++updated_at: 2026-11-19T03:14:42.203Z
+ ---
+ 
+ # Drop vanished files and non-session files from queries
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-13T19:39:27.438Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-19T03:14:42.203Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: DONE

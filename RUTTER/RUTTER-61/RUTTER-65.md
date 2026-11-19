@@ -1,12 +1,13 @@
 ---
 title: "End-to-end tests for nested sessions"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-13T04:24:02.207Z
-updated_at: 2026-11-13T04:53:43.191Z
+updated_at: 2026-11-19T03:14:42.111Z
 ---
 
 # End-to-end tests for nested sessions
@@ -25,3 +26,8 @@ Last. tests/nested.rs: search, sessions and show with --nested on both fixture s
 ## 2026-11-13T04:53:43.191Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-19T03:14:42.112Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: DONE
