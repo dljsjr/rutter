@@ -10,7 +10,10 @@ use crate::scope::{Location, Project, Scope, Source, Target};
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
 
 #[derive(Parser)]
-#[command(about = "Search and read the session history of coding agents")]
+#[command(
+    version,
+    about = "Search and read the session history of coding agents"
+)]
 pub struct Cli {
     #[arg(
         long,

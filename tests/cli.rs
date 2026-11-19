@@ -7,6 +7,18 @@ mod common;
 use common::scrubbed_command;
 
 #[test]
+fn version_flags_print_the_package_version() {
+    for flag in ["--version", "-V"] {
+        scrubbed_command()
+            .arg(flag)
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(concat!("rutter ", env!("CARGO_PKG_VERSION"), "\n"));
+    }
+}
+
+#[test]
 fn format_defaults_to_text() {
     use clap::Parser;
     let cli = rutter::cli::Cli::try_parse_from(["rutter", "sessions"]).unwrap();
