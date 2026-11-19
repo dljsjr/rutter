@@ -7,7 +7,7 @@ description: Searches and reads past coding-agent sessions (pi and Claude Code t
 
 rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints and the version that `rutter --version` prints, and do not work around it.
 
-For decisions, use the project's notes, tasks and docs first. When they answer the question, answer from them and stop. For where work stopped, step 1 of [Find where a session ended](#find-where-a-session-ended) compares the notes with the sessions. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They rarely record tool output, so for errors, commands and their results go straight to rutter.
+For decisions, use the project's notes, tasks and docs first, such as a journal, a task board or what its `AGENTS.md` points to. When they answer the question, answer from them and stop. For where work stopped, step 1 of [Find where a session ended](#find-where-a-session-ended) compares the notes with the sessions. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. They rarely record tool output, so for errors, commands and their results go straight to rutter.
 
 ## Pick the workflow
 
@@ -63,7 +63,7 @@ Use a regular expression when you know the form of the text but not its words.
    rutter --format toon sessions --project . --limit 5
    ```
 
-   Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`. If the list is empty, repeat it with the other `--harness`: the project may live in the other store. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop. Output times are UTC: convert before you compare them with local times in the notes.
+   Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`. If the list is empty, repeat it with the other `--harness`: the project may live in the other store. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop. When they are older, read the end of the session too, and keep the notes for the wider picture. Output times are UTC: convert before you compare them with local times in the notes.
 
 2. Open the end of the chosen session as conversation only:
 
@@ -71,15 +71,15 @@ Use a regular expression when you know the form of the text but not its words.
    rutter show SESSION_ID --around LAST_ENTRY_ID --before 10 --after 0 --kinds user,assistant
    ```
 
-   `--kinds user,assistant` leaves out tool calls, tool results and thinking, and counts only the turns of the conversation, so ten entries reach the last things the user said. If they do not, raise `--before`. The closing report is usually one of the last `assistant` blocks, but short acknowledgements can follow it. A last entry with no conversation text, such as one after a question to the user, can mean that the session waits for an answer. To see what the agent ran at the end, open the same window without `--kinds`, as in [Read a large window](#read-a-large-window).
+   `--kinds user,assistant` leaves out tool calls, tool results and thinking, and counts only the turns of the conversation, so ten entries reach the last things the user said. If they do not, raise `--before`. Ten turns cover the last thread of a long session: for the rest, use the notes or a larger `--before`. The closing report is usually one of the last `assistant` blocks, but short acknowledgements can follow it. A last entry with no conversation text, such as one after a question to the user, can mean that the session waits for an answer. To see what the agent ran at the end, open the same window without `--kinds`, as in [Read a large window](#read-a-large-window).
 
-3. Before you report work as still in progress, check the repository, the tasks or the project's notes. The transcript shows what was true at its last entry. When `last_activity` is only minutes old, the session may still be running in another agent: say so. To see which of its sub-agents are still running, list them with `sessions --session SESSION_ID --nested`.
+3. Before you report work as still in progress, check the repository, the tasks or the project's notes. The transcript shows what was true at its last entry. When the repository has commits newer than every session, another session may have worked on the project from another directory: search without `--project`, for example for the project's name. When `last_activity` is only minutes old, the session may still be running in another agent: say so. To see which of its sub-agents are still running, list them with `sessions --session SESSION_ID --nested`.
 
 For "what did we do yesterday", add `--since DAY --until DAY` with that day's date. The counts and the last entry then describe that day only.
 
 ## Summarize a period
 
-Use this for activity over days, across projects, or for a count of events.
+Use this for activity over days, in one project with `--project` or across projects, or for a count of events.
 
 1. List the sessions of the period, with sub-agents when they matter. Compare `total` with the number of rows, and raise `--limit` until they agree:
 
