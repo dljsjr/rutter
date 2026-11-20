@@ -20,7 +20,7 @@ rutter has two uses:
 | "Where did we leave off", "what did we do yesterday" in a project                  | [Find where a session ended](#find-where-a-session-ended) |
 | An error code, a task key, an id or a path, but not its words                      | [Find a pattern](#find-a-pattern)                         |
 | What happened in a session, this one or another: injected messages, what ran, when | [Inspect a session](#inspect-a-session)                   |
-| "What failed", a failed command, "how often did this error happen"                 | [Find what failed](#find-what-failed)                     |
+| "What failed", a failed command or tool call                                       | [Find what failed](#find-what-failed)                     |
 | "What have I been working on", yesterday across projects, "how often did X happen" | [Summarize a period](#summarize-a-period)                 |
 
 ## Recall a discussion
@@ -58,21 +58,29 @@ Use a regular expression when you know the form of the text but not its words.
 
 2. The pattern matches the text as written and ignores case unless it starts with `(?-i)`. It must not match empty text: write `x+`, not `x*`. `\n` matches a line break, `.` does not unless the pattern starts with `(?s)`, and `^` and `$` match at the ends of the whole block unless it starts with `(?m)`. Hits come newest first, and `score` is null.
 3. Open a hit with `show`, as in step 5 of [Recall a discussion](#recall-a-discussion). `--before 0 --after 0` prints only the hit's entry, with its full text.
-4. For failed commands, follow [Find what failed](#find-what-failed). When the question needs every match of other text, such as a count, follow [Summarize a period](#summarize-a-period).
+4. For calls that failed, follow [Find what failed](#find-what-failed). When the question needs every match, such as how often an error happened, follow [Summarize a period](#summarize-a-period).
 
 ## Find what failed
 
-1. List the failed tool calls:
+1. List the calls that the harness marked as failed:
 
    ```sh
-   rutter --format toon tools --errors --project . --since DAY
+   rutter --format toon tools --errors --project . --since DAY --until DAY
    ```
 
-   Each call has `tool`, `arguments`, the `entry_id` of the call, the `result_entry_id`, and `output`, the start and end of the result. `by_tool` counts the calls for each tool. Raise `--limit` until `total` equals the number of calls. Add `--nested` when the work may have run in sub-agents.
+   The same day in both options covers that day. Each call has `tool`, the `entry_id` of the call, the `result_entry_id`, and two snippets: `arguments`, the start of the call's arguments, and `output`, the start and end of the result. `by_tool` counts the calls for each tool. Raise `--limit` until `total` equals the number of calls. Add `--nested` when the work may have run in sub-agents.
 
-2. A failure is what the harness marked. pi's `bash` tool marks every command with a non-zero exit status, so a `grep` that found nothing is a failure too. Read the output before you call a failure a problem.
-3. Narrow the list with `--tool` and a name pattern, where `*` and `?` are wildcards and case is ignored, and with `--keyword=` or `--regex=`, which match the call or its output. `tools --errors --regex='PATTERN'` counts how often an error happened.
-4. Read the full output with `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 0`, and what led to the call with `show SESSION_ID --around ENTRY_ID --before 3 --after 0 --kinds user,assistant,tool_call`.
+2. The marks are wrong in both directions. pi's `bash` tool marks every command with a non-zero exit status, so a `grep` that found nothing and a test meant to fail are failures. And a real failure can be unmarked: a command piped into `tail` or `head`, or followed by `;` and another command, reports the status of the last command, and a tool can report an error inside a successful result, such as the exit code of a background process or a sub-agent that stopped after it started. Read each output before you call a failure a problem, and say that unmarked failures are not in the list.
+3. To count an error message, do not use `--errors`, which misses the unmarked ones. Search the output for the message, then read each hit, as step 4 of [Summarize a period](#summarize-a-period) says:
+
+   ```sh
+   rutter --format json search --regex='PATTERN' --kinds tool_result --since DAY --nested --limit 1000
+   ```
+
+   `--limit 1` gives `total` without the hits. `tools --regex` matches the call or its output, so it also finds commands that only contain the words. A `tool_call` block's text is the tool name, a space and the arguments as JSON, so `search --kinds tool_call --regex='^bash \{"command":"[^"]*\bjj '` matches commands only.
+
+4. Narrow `tools` with `--tool` and a name pattern, where `*` and `?` are wildcards and case is ignored.
+5. Read the full call with `show SESSION_ID --around ENTRY_ID --before 0 --after 0`. Parallel calls share one entry: pick the `tool_call` block whose text starts with the call's `arguments`. Read the full output and what the agent did next, such as a retry or a fix, with `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 3 --kinds assistant,tool_call,tool_result`, and what led to the call with `--before 3 --after 0 --kinds user,assistant,tool_call`. To read many calls, loop over them in a script with `show --format json`.
 
 Without `--errors`, `tools` lists every call with its `outcome`: `ok`, `error`, or `none` when the call has no result with text, because the run stopped or the result was an image.
 
@@ -103,7 +111,7 @@ Use this when the evidence for a question or a bug is in a transcript.
    - fields other than text, such as a reply's stop reason, token usage and model, or the custom type and details of a `custom_message`;
    - an entry with no text, such as a reply that was aborted before it wrote anything. A `show` window skips it without a mark.
 
-   When the question needs these, read the session file with a script, and use the entry ids that rutter found to pick out the lines. In pi, each line has `type`, `id`, `parentId` and `timestamp`. A `message` line holds `message`, with `role` and `content`, and for a reply also `stopReason`, `model`, `usage`, and `errorMessage` when it failed. A `custom_message` line holds `customType`, `content` and sometimes `details`, and a `custom` line holds `customType` and `data`. An entry id is the `id` of its line. In Claude Code, it is the `uuid` of the entry's first line. Your own pi session file is `$PI_SESSION_FILE`. Find another file with `find STORE -name '*SESSION_ID.jsonl'`, with a store from [Other session stores](#other-session-stores).
+   When the question needs these, read the session file with a script, and use the entry ids that rutter found to pick out the lines. In pi, each line has `type`, `id`, `parentId` and `timestamp`. A `message` line holds `message`, with `role` and `content`, for a reply also `stopReason`, `model`, `usage`, and `errorMessage` when it failed, and for a `toolResult` also `toolCallId`, `toolName` and `isError`. A `custom_message` line holds `customType`, `content` and sometimes `details`, and a `custom` line holds `customType` and `data`. An entry id is the `id` of its line. In Claude Code, it is the `uuid` of the entry's first line. Your own pi session file is `$PI_SESSION_FILE`. Find another file with `find STORE -name '*SESSION_ID.jsonl'`, with a store from [Other session stores](#other-session-stores).
 
 ## Find where a session ended
 
@@ -183,7 +191,7 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 - No phrase search.
 - Sub-agent transcripts are searched only with `--nested`.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
-- One command reads one harness.
+- One command reads one harness. rutter reads pi and Claude Code sessions only.
 - rutter shows text only. Step 4 of [Inspect a session](#inspect-a-session) lists what it leaves out.
 
 ## Answer from what you found
