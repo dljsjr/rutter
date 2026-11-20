@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-93.md
++++ b/RUTTER-93.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Mark tool calls and results in both readers, with tool fixtures"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: "r93"
+ reporter: AGENT
+ created_at: 2026-11-20T00:25:37.229Z
+-updated_at: 2026-11-20T01:31:31.229Z
++updated_at: 2026-11-20T02:08:43.943Z
+ ---
+ 
+ # Mark tool calls and results in both readers, with tool fixtures
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-20T01:31:31.229Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-20T02:08:43.943Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: UNRESOLVED → DONE

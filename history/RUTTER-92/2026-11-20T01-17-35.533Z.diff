@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-92.md
++++ b/RUTTER-92.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Sprint 13: tool calls and their failures"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+-assignee: UNASSIGNED
++assignee: "r93"
+ reporter: USER
+ created_at: 2026-11-20T00:25:37.161Z
+-updated_at: 2026-11-20T00:25:37.161Z
++updated_at: 2026-11-20T01:17:35.533Z
+ ---
+ 
+ # Sprint 13: tool calls and their failures
+ 
+ Sprint document: .sandpiper/docs/sprints/sprint-13.md. rutter tools lists tool calls with their outcome (ok, error, none); --errors keeps failed ones; --tool glob; --keyword/--regex filter; scope options. Covers the tool-failure half of MVP criterion 3.
++
++---
++
++# Activity Log
++
++## 2026-11-20T01:17:35.533Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → r93

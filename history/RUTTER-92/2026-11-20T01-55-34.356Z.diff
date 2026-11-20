@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-92.md
++++ b/RUTTER-92.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 13: tool calls and their failures"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-20T00:25:37.161Z
+-updated_at: 2026-11-20T01:18:00.478Z
++updated_at: 2026-11-20T01:55:34.356Z
+ ---
+ 
+ # Sprint 13: tool calls and their failures
+ 
+@@ -24,4 +24,8 @@
+ 
+ ## 2026-11-20T01:18:00.478Z
+ 
+ - **assignee**: r93 → AGENT
++
++## 2026-11-20T01:55:34.356Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

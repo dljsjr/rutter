@@ -1,0 +1,32 @@
+===================================================================
+--- a/RUTTER-94.md
++++ b/RUTTER-94.md
+@@ -1,16 +1,25 @@
+ ---
+ title: "Add the tools command"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: "r94"
+ reporter: AGENT
+ created_at: 2026-11-20T00:25:37.297Z
+-updated_at: 2026-11-20T00:25:37.297Z
++updated_at: 2026-11-20T01:31:31.297Z
+ depends_on:
+   - RUTTER-93
+ ---
+ 
+ # Add the tools command
+ 
+ src/tools.rs, src/tools_output.rs, cli and main wiring: scan and join by call id, filters (--errors, --tool, --keyword/--regex, scope), order, by_tool counts, snippet second read, text/JSON/TOON. See sprint-13.md Behavior.
++
++---
++
++# Activity Log
++
++## 2026-11-20T01:31:31.297Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → r94
