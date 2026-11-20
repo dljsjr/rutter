@@ -36,7 +36,7 @@ fn text_quotes_an_empty_tool_name_but_documents_keep_it_empty() {
     assert_eq!(
         render("text"),
         concat!(
-            "1. 2026-01-03T09:00:02.000Z  \"\"  error  session sample  entry call\n",
+            "1. 2026-01-03T09:00:02.000Z  \"\"  error  session sample  entry call  call tool1\n",
             "    {}\n",
             "    result result: Tool not found\n\n",
             "1 call.\nBy tool: \"\" 1.\nScope: 1 session; harness pi.\n",
@@ -140,7 +140,7 @@ fn text_prints_all_count_forms_and_only_lists_tools_when_calls_match() {
                 output,
                 format!(
                     concat!(
-                        "1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06\n",
+                        "1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06  call toolu_pi_pending\n",
                         "    {{\"path\":\"tide-table.txt\"}}\n",
                         "    no result\n\n",
                         "{}",
@@ -171,6 +171,7 @@ fn json_lists_every_key_in_order_and_keeps_null_for_a_missing_result() {
             "    {\n",
             "      \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000093\",\n",
             "      \"entry_id\": \"p06\",\n",
+            "      \"call_id\": \"toolu_pi_pending\",\n",
             "      \"timestamp\": \"2026-01-03T09:00:06.000Z\",\n",
             "      \"tool\": \"read\",\n",
             "      \"outcome\": \"none\",\n",
@@ -214,8 +215,8 @@ fn toon_lists_every_key_in_order_with_the_same_facts_as_json() {
         run("pi", "toon", &["--limit", "1"]),
         concat!(
             "schema_version: 2\n",
-            "calls[1]{session_id,entry_id,timestamp,tool,outcome,result_entry_id,arguments,result}:\n",
-            "  aaaaaaaa-0000-4000-8000-000000000093,p06,\"2026-01-03T09:00:06.000Z\",read,none,null,\"{\\\"path\\\":\\\"tide-table.txt\\\"}\",null\n",
+            "calls[1]{session_id,entry_id,call_id,timestamp,tool,outcome,result_entry_id,arguments,result}:\n",
+            "  aaaaaaaa-0000-4000-8000-000000000093,p06,toolu_pi_pending,\"2026-01-03T09:00:06.000Z\",read,none,null,\"{\\\"path\\\":\\\"tide-table.txt\\\"}\",null\n",
             "total: 3\n",
             "by_tool[2]{tool,count}:\n",
             "  read,2\n",
@@ -258,7 +259,7 @@ fn full_pi_preserves_the_complete_result_and_its_blank_lines_in_text_and_documen
         render("text"),
         format!(
             concat!(
-                "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02\n",
+                "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash\n",
                 "    {}\n",
                 "    result p04:\n",
                 "    {}\n\n\n",
@@ -291,7 +292,7 @@ fn full_claude_code_joins_all_result_blocks_even_when_only_the_second_matches() 
     assert_eq!(
         render("text"),
         concat!(
-            "1. 2026-01-04T09:00:02.000Z  Read  ok  session 11111111-0000-4000-8000-000000000093  entry c02\n",
+            "1. 2026-01-04T09:00:02.000Z  Read  ok  session 11111111-0000-4000-8000-000000000093  entry c02  call toolu_cc_read\n",
             "    {\"file_path\":\"station.txt\"}\n",
             "    result c03:\n",
             "    Station log: the platform is open.\n\n",
@@ -317,11 +318,12 @@ fn full_claude_code_joins_all_result_blocks_even_when_only_the_second_matches() 
 
 #[test]
 fn full_obeys_limit_and_keeps_missing_results_null() {
-    for (harness, session, entry, timestamp, tool, total, counts, arguments) in [
+    for (harness, session, entry, call, timestamp, tool, total, counts, arguments) in [
         (
             "pi",
             "aaaaaaaa-0000-4000-8000-000000000093",
             "p06",
+            "toolu_pi_pending",
             "2026-01-03T09:00:06.000Z",
             "read",
             3,
@@ -332,6 +334,7 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
             "claude-code",
             "11111111-0000-4000-8000-000000000093",
             "c10",
+            "toolu_cc_pending",
             "2026-01-04T09:00:10.000Z",
             "Read",
             5,
@@ -344,7 +347,7 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
         assert_eq!(
             render("text"),
             format!(
-                "1. {timestamp}  {tool}  none  session {session}  entry {entry}\n    {arguments}\n    no result\n\nShowing 1 of {total} calls.\nBy tool: {counts}.\nScope: 1 session; harness {harness}.\n"
+                "1. {timestamp}  {tool}  none  session {session}  entry {entry}  call {call}\n    {arguments}\n    no result\n\nShowing 1 of {total} calls.\nBy tool: {counts}.\nScope: 1 session; harness {harness}.\n"
             ),
         );
         let json: Value = serde_json::from_str(&render("json")).unwrap();
@@ -354,7 +357,8 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
         assert_eq!(
             json["calls"],
             serde_json::json!([{
-                "session_id": session, "entry_id": entry, "timestamp": timestamp, "tool": tool,
+                "session_id": session, "entry_id": entry, "call_id": call,
+                "timestamp": timestamp, "tool": tool,
                 "outcome": "none", "result_entry_id": null, "arguments": arguments, "result": null,
             }])
         );
@@ -366,7 +370,7 @@ fn errors_renders_only_marked_failures_with_the_failed_call_count() {
     assert_eq!(
         run(tools("pi").arg("--errors")),
         concat!(
-            "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02\n",
+            "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash\n",
             "    {\"command\":\"grep -f bearings.txt chart.txt\"}\n",
             "    result p04: Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2\n\n",
             "1 failed call.\nBy tool: bash 1.\nScope: 1 session; harness pi.\n",

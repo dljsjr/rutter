@@ -245,6 +245,7 @@ fn read_file_calls(
                 CallRow {
                     session_id: file.session_id.clone(),
                     entry_id: call.at.entry_id.clone(),
+                    call_id: call.id.clone(),
                     timestamp: call.timestamp.clone(),
                     tool: call.tool.clone(),
                     outcome: call.outcome(),

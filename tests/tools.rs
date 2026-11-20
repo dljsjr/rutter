@@ -30,6 +30,7 @@ fn pi_joins_calls_to_their_own_results_and_ignores_orphans() {
         .map(|call| {
             json!([
                 call["entry_id"],
+                call["call_id"],
                 call["tool"],
                 call["outcome"],
                 call["result_entry_id"]
@@ -39,9 +40,9 @@ fn pi_joins_calls_to_their_own_results_and_ignores_orphans() {
     assert_eq!(
         coordinates,
         [
-            json!(["p06", "read", "none", null]),
-            json!(["p02", "bash", "error", "p04"]),
-            json!(["p02", "read", "ok", "p03"]),
+            json!(["p06", "toolu_pi_pending", "read", "none", null]),
+            json!(["p02", "toolu_pi_bash", "bash", "error", "p04"]),
+            json!(["p02", "toolu_pi_read", "read", "ok", "p03"]),
         ]
     );
 }
@@ -57,6 +58,7 @@ fn claude_code_keeps_results_in_the_same_entry_separate_by_call_id() {
         .map(|call| {
             json!([
                 call["entry_id"],
+                call["call_id"],
                 call["tool"],
                 call["outcome"],
                 call["result_entry_id"],
@@ -67,11 +69,19 @@ fn claude_code_keeps_results_in_the_same_entry_separate_by_call_id() {
     assert_eq!(
         rows,
         [
-            json!(["c10", "Read", "none", null, null]),
-            json!(["c07", "Read", "none", null, null]),
-            json!(["c05", "Bash", "ok", "c06", "error log is empty"]),
+            json!(["c10", "toolu_cc_pending", "Read", "none", null, null]),
+            json!(["c07", "toolu_cc_image", "Read", "none", null, null]),
+            json!([
+                "c05",
+                "toolu_cc_false",
+                "Bash",
+                "ok",
+                "c06",
+                "error log is empty"
+            ]),
             json!([
                 "c02",
+                "toolu_cc_bash",
                 "Bash",
                 "error",
                 "c03",
@@ -79,6 +89,7 @@ fn claude_code_keeps_results_in_the_same_entry_separate_by_call_id() {
             ]),
             json!([
                 "c02",
+                "toolu_cc_read",
                 "Read",
                 "ok",
                 "c03",

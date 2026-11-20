@@ -16,6 +16,7 @@ pub(crate) enum Outcome {
 pub(crate) struct CallRow {
     pub session_id: String,
     pub entry_id: String,
+    pub call_id: String,
     pub timestamp: String,
     pub tool: String,
     pub outcome: Outcome,
@@ -81,13 +82,14 @@ pub(crate) fn render(report: &Report, errors: bool, full: bool) -> String {
     for (index, call) in report.calls.iter().enumerate() {
         let _ = writeln!(
             output,
-            "{}. {}  {}  {}  session {}  entry {}",
+            "{}. {}  {}  {}  session {}  entry {}  call {}",
             index + 1,
             call.timestamp,
             tool_label(&call.tool),
             call.outcome,
             call.session_id,
             call.entry_id,
+            call.call_id,
         );
         if full {
             write_indented(&mut output, &call.arguments);
