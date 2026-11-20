@@ -1,5 +1,5 @@
 use rutter::block::Kind;
-use rutter::harness::{Harness, Row};
+use rutter::harness::{Harness, Row, Tool};
 use rutter::scope::{Location, SessionFile, Source, discover};
 use rutter::time::{self, TimeRange};
 use std::path::Path;
@@ -352,6 +352,107 @@ fn readme_blocks(readme: &str) -> Vec<FixtureBlock> {
             }
         })
         .collect()
+}
+
+fn existing_fixture_tools(
+    harness: Harness,
+    root: &str,
+) -> Vec<(String, u32, String, Option<String>)> {
+    let files = discover(&Source {
+        harness,
+        location: Location::Root(root.into()),
+    })
+    .unwrap();
+    let mut actual = Vec::new();
+    for file in files {
+        harness
+            .read(&file.path, |row| {
+                if let Row::Block(block) = row {
+                    match (block.kind, block.tool) {
+                        (Kind::ToolCall, Some(Tool::Call { id, name })) => actual.push((
+                            block.entry_id.to_owned(),
+                            block.ordinal,
+                            id.to_owned(),
+                            Some(name.to_owned()),
+                        )),
+                        (
+                            Kind::ToolResult,
+                            Some(Tool::Result {
+                                call_id,
+                                error: false,
+                            }),
+                        ) => {
+                            actual.push((
+                                block.entry_id.to_owned(),
+                                block.ordinal,
+                                call_id.to_owned(),
+                                None,
+                            ));
+                        }
+                        (Kind::ToolCall | Kind::ToolResult, _) | (_, Some(_)) => {
+                            panic!("unexpected tool mark: {block:?}")
+                        }
+                        (_, None) => {}
+                    }
+                }
+            })
+            .unwrap();
+    }
+    actual.sort_unstable();
+    actual
+}
+
+#[test]
+fn pi_marks_the_existing_fixture_calls_and_successful_results() {
+    let expected = [
+        ("a5", 3, "call_1", Some("read")),
+        ("a6", 1, "call_1", None),
+        ("b13", 1, "call_d", Some("read")),
+        ("b13", 2, "call_e", Some("empty")),
+        ("b13", 3, "call_f", Some("missing")),
+        ("b4", 1, "call_empty", Some("read")),
+        ("b7", 1, "call_a", None),
+        ("b8", 1, "call_b", None),
+        ("b9", 1, "call_c", None),
+    ]
+    .map(|(entry, ordinal, id, name)| {
+        (
+            entry.to_owned(),
+            ordinal,
+            id.to_owned(),
+            name.map(str::to_owned),
+        )
+    });
+    assert_eq!(
+        existing_fixture_tools(Harness::Pi, "fixtures/sessions"),
+        expected
+    );
+}
+
+#[test]
+fn claude_code_marks_the_existing_fixture_calls_and_successful_results() {
+    let expected = [
+        ("a03", 2, "t1", Some("Read")),
+        ("a03", 3, "t2", Some("Grep")),
+        ("a07", 1, "t1", None),
+        ("a07", 2, "t2", None),
+        ("a07", 3, "t2", None),
+        ("a09", 3, "t3", Some("Bash")),
+        ("b04", 1, "t4", Some("Read")),
+        ("b05", 1, "t4", None),
+    ]
+    .map(|(entry, ordinal, id, name)| {
+        (
+            entry.to_owned(),
+            ordinal,
+            id.to_owned(),
+            name.map(str::to_owned),
+        )
+    });
+    assert_eq!(
+        existing_fixture_tools(Harness::ClaudeCode, "fixtures/claude-code/projects"),
+        expected
+    );
 }
 
 #[test]

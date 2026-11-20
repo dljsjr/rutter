@@ -7,16 +7,36 @@ use serde_json::value::RawValue;
 #[derive(Deserialize)]
 pub(super) struct Text<'a>(#[serde(borrow)] pub(super) Cow<'a, str>);
 
+pub(super) fn string(raw: &RawValue) -> Option<Cow<'_, str>> {
+    if !raw.get().starts_with('"') {
+        return None;
+    }
+    serde_json::from_str::<Text<'_>>(raw.get())
+        .ok()
+        .map(|text| text.0)
+}
+
 pub(super) fn varchar(raw: &RawValue) -> Option<Cow<'_, str>> {
     if raw.get().starts_with('"') {
-        serde_json::from_str::<Text<'_>>(raw.get())
-            .ok()
-            .map(|text| text.0)
+        string(raw)
     } else {
         let mut text = String::new();
         append_json(&mut text, raw)?;
         Some(Cow::Owned(text))
     }
+}
+
+pub(super) fn tool_call_text<'a>(
+    name: &'a str,
+    arguments: Option<&RawValue>,
+) -> Option<Cow<'a, str>> {
+    let Some(arguments) = arguments else {
+        return Some(Cow::Borrowed(name));
+    };
+    let mut text = name.to_owned();
+    text.push(' ');
+    append_json(&mut text, arguments)?;
+    Some(Cow::Owned(text))
 }
 
 // Keeps the text form of earlier rutter versions: escapes decoded so they can be

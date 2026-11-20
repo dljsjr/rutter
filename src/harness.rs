@@ -40,6 +40,13 @@ pub struct Block<'a> {
     pub ordinal: u32,
     pub kind: Kind,
     pub text: &'a str,
+    pub tool: Option<Tool<'a>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool<'a> {
+    Call { id: &'a str, name: &'a str },
+    Result { call_id: &'a str, error: bool },
 }
 
 #[derive(Debug, PartialEq, Eq)]

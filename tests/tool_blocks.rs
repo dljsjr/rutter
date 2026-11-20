@@ -1,0 +1,222 @@
+use std::collections::{HashMap, HashSet};
+
+use rutter::block::Kind;
+use rutter::harness::{FileRead, Harness, Row, Tool};
+use rutter::scope::{Location, Source, discover_nested};
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ToolBlock {
+    session: String,
+    entry: String,
+    timestamp: String,
+    ordinal: u32,
+    call_id: String,
+    tool: Option<String>,
+    error: Option<bool>,
+}
+
+fn assert_tool_fixture_table(harness: Harness) {
+    let files = discover_nested(&Source {
+        harness,
+        location: Location::Root(format!("fixtures/tools/{harness}").into()),
+    })
+    .unwrap();
+    let mut actual = Vec::new();
+    let mut empty_entries = HashSet::new();
+    for file in files {
+        let mut entries = Vec::new();
+        let mut with_blocks = HashSet::new();
+        let mut calls = HashMap::new();
+        let mut marks = Vec::new();
+        let result = harness
+            .read(&file.path, |row| match row {
+                Row::Entry(entry) => {
+                    entries.push((entry.id.to_owned(), entry.timestamp.to_owned()))
+                }
+                Row::Block(block) => {
+                    with_blocks.insert(block.entry_id.to_owned());
+                    let (call_id, tool, error) = match (block.kind, block.tool) {
+                        (Kind::ToolCall, Some(Tool::Call { id, name })) => {
+                            calls.insert(id.to_owned(), name.to_owned());
+                            (id, Some(name.to_owned()), None)
+                        }
+                        (Kind::ToolResult, Some(Tool::Result { call_id, error })) => {
+                            (call_id, None, Some(error))
+                        }
+                        (Kind::ToolCall | Kind::ToolResult, _) | (_, Some(_)) => {
+                            panic!("unexpected tool mark: {block:?}")
+                        }
+                        (_, None) => return,
+                    };
+                    marks.push(ToolBlock {
+                        session: file.session_id.clone(),
+                        entry: block.entry_id.to_owned(),
+                        timestamp: block.timestamp.to_owned(),
+                        ordinal: block.ordinal,
+                        call_id: call_id.to_owned(),
+                        tool,
+                        error,
+                    });
+                }
+            })
+            .unwrap();
+        assert!(matches!(result, FileRead::Read { session: Some(_) }));
+        for (entry, timestamp) in entries {
+            if !with_blocks.contains(&entry) {
+                empty_entries.insert((file.session_id.clone(), entry, timestamp));
+            }
+        }
+        actual.extend(marks.into_iter().map(|mut mark| {
+            if mark.error.is_some() {
+                mark.tool = calls.get(&mark.call_id).cloned();
+            }
+            mark
+        }));
+    }
+
+    let harness = harness.to_string();
+    let mut expected = Vec::new();
+    for line in include_str!("../fixtures/tools/README.md")
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+    {
+        let columns: Vec<_> = line
+            .trim_matches('|')
+            .split('|')
+            .map(|cell| cell.trim().trim_matches('`'))
+            .collect();
+        let [
+            store,
+            session,
+            entry,
+            timestamp,
+            ordinal,
+            call_id,
+            tool,
+            error,
+        ] = columns[..]
+        else {
+            panic!("invalid table row: {line}");
+        };
+        if store != harness {
+            continue;
+        }
+        if ordinal == "-" {
+            assert!(empty_entries.remove(&(session.into(), entry.into(), timestamp.into())));
+            continue;
+        }
+        expected.push(ToolBlock {
+            session: session.into(),
+            entry: entry.into(),
+            timestamp: timestamp.into(),
+            ordinal: ordinal.parse().unwrap(),
+            call_id: call_id.into(),
+            tool: (tool != "-").then(|| tool.into()),
+            error: (error != "-").then(|| error.parse().unwrap()),
+        });
+    }
+    assert!(
+        empty_entries.is_empty(),
+        "unexpected empty entries: {empty_entries:?}"
+    );
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn pi_tool_marks_match_the_fixture_table() {
+    assert_tool_fixture_table(Harness::Pi);
+}
+
+#[test]
+fn claude_code_tool_marks_match_the_fixture_table() {
+    assert_tool_fixture_table(Harness::ClaudeCode);
+}
+
+fn assert_marks(harness: Harness, lines: &str, expected: &[(Kind, &str, Option<Tool<'_>>)]) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), lines).unwrap();
+    let mut expected = expected.iter();
+    harness
+        .read(file.path(), |row| {
+            if let Row::Block(block) = row {
+                assert_eq!(Some(&(block.kind, block.text, block.tool)), expected.next());
+            }
+        })
+        .unwrap();
+    assert_eq!(expected.next(), None);
+}
+
+#[test]
+fn pi_error_flag_requires_a_json_boolean_true() {
+    for flag in [
+        "",
+        r#", "isError": null"#,
+        r#", "isError": "true""#,
+        r#", "isError": 1"#,
+    ] {
+        let line = format!(
+            r#"{{"type":"message","id":"r","timestamp":"t","message":{{"role":"toolResult","toolCallId":"call","content":"error message"{flag}}}}}"#
+        );
+        assert_marks(
+            Harness::Pi,
+            &line,
+            &[(
+                Kind::ToolResult,
+                "error message",
+                Some(Tool::Result {
+                    call_id: "call",
+                    error: false,
+                }),
+            )],
+        );
+    }
+}
+
+#[test]
+fn both_harnesses_decode_tool_strings_and_keep_unmarked_text_without_ids() {
+    for (harness, lines) in [
+        (
+            Harness::Pi,
+            [
+                r#"{"type":"message","id":"a","timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"c\u0061ll","name":"b\u0061sh"},{"type":"toolCall","name":"read"}]}}"#,
+                r#"{"type":"message","id":"r1","timestamp":"t","message":{"role":"toolResult","toolCallId":"c\u0061ll","content":"failed","isError":true}}"#,
+                r#"{"type":"message","id":"r2","timestamp":"t","message":{"role":"toolResult","content":"unknown","isError":true}}"#,
+            ],
+        ),
+        (
+            Harness::ClaudeCode,
+            [
+                r#"{"type":"assistant","uuid":"a","timestamp":"t","message":{"id":"m","content":[{"type":"tool_use","id":"c\u0061ll","name":"b\u0061sh"},{"type":"tool_use","name":"read"}]}}"#,
+                r#"{"type":"user","uuid":"r1","timestamp":"t","message":{"content":[{"type":"tool_result","tool_use_id":"c\u0061ll","content":"failed","is_error":true}]}}"#,
+                r#"{"type":"user","uuid":"r2","timestamp":"t","message":{"content":[{"type":"tool_result","content":"unknown","is_error":true}]}}"#,
+            ],
+        ),
+    ] {
+        assert_marks(
+            harness,
+            &lines.join("\n"),
+            &[
+                (
+                    Kind::ToolCall,
+                    "bash",
+                    Some(Tool::Call {
+                        id: "call",
+                        name: "bash",
+                    }),
+                ),
+                (Kind::ToolCall, "read", None),
+                (
+                    Kind::ToolResult,
+                    "failed",
+                    Some(Tool::Result {
+                        call_id: "call",
+                        error: true,
+                    }),
+                ),
+                (Kind::ToolResult, "unknown", None),
+            ],
+        );
+    }
+}

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::io::BufRead;
 use std::path::PathBuf;
 
@@ -8,9 +7,8 @@ use serde_json::value::RawValue;
 
 use crate::block::Kind;
 
-use super::{Block, Entry, Environment, Role, Row, SessionRow};
-
-use super::json::{Text, append_json, object, unicode_escapes_are_paired, varchar};
+use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired, varchar};
+use super::{Block, Entry, Environment, Role, Row, SessionRow, Tool};
 
 #[derive(Deserialize)]
 struct Line<'a> {
@@ -38,6 +36,10 @@ struct Message<'a> {
     role: Option<Text<'a>>,
     #[serde(borrow)]
     content: Option<&'a RawValue>,
+    #[serde(rename = "toolCallId", borrow)]
+    tool_call_id: Option<&'a RawValue>,
+    #[serde(rename = "isError", borrow)]
+    is_error: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -49,37 +51,44 @@ struct ContentBlock<'a> {
     #[serde(borrow)]
     thinking: Option<&'a RawValue>,
     #[serde(borrow)]
+    id: Option<&'a RawValue>,
+    #[serde(borrow)]
     name: Option<&'a RawValue>,
     #[serde(borrow)]
     arguments: Option<&'a RawValue>,
 }
 
 impl<'a> ContentBlock<'a> {
-    fn text(self, kind: Kind) -> Option<(Kind, Cow<'a, str>)> {
-        match self.kind.0.as_ref() {
-            "text" => Some((kind, varchar(self.text?)?)),
-            "thinking" if kind == Kind::Assistant => {
-                Some((Kind::Thinking, varchar(self.thinking?)?))
+    fn emit(self, kind: Kind, emit: &mut impl FnMut(Kind, &str, Option<Tool<'_>>)) {
+        let (kind, text) = match (kind, self.kind.0.as_ref()) {
+            (_, "text") => (kind, self.text.and_then(varchar)),
+            (Kind::Assistant, "thinking") => (Kind::Thinking, self.thinking.and_then(varchar)),
+            (Kind::Assistant, "toolCall") => {
+                if let Some(name) = self.name.and_then(varchar)
+                    && let Some(text) = tool_call_text(&name, self.arguments)
+                {
+                    let id = self.id.and_then(string);
+                    let tool = id.as_deref().map(|id| Tool::Call { id, name: &name });
+                    emit(Kind::ToolCall, &text, tool);
+                }
+                return;
             }
-            "toolCall" if kind == Kind::Assistant => {
-                let name = varchar(self.name?)?;
-                let Some(arguments) = self.arguments else {
-                    return Some((Kind::ToolCall, name));
-                };
-                let mut text = name.into_owned();
-                text.push(' ');
-                append_json(&mut text, arguments)?;
-                Some((Kind::ToolCall, Cow::Owned(text)))
-            }
-            _ => None,
+            _ => return,
+        };
+        if let Some(text) = text {
+            emit(kind, &text, None);
         }
     }
 }
 
-fn content_blocks(content: &RawValue, kind: Kind, mut emit: impl FnMut(Kind, &str)) {
+fn content_blocks(
+    content: &RawValue,
+    kind: Kind,
+    mut emit: impl FnMut(Kind, &str, Option<Tool<'_>>),
+) {
     struct Blocks<F>(Kind, F);
 
-    impl<'de, F: FnMut(Kind, &str)> Visitor<'de> for Blocks<F> {
+    impl<'de, F: FnMut(Kind, &str, Option<Tool<'_>>)> Visitor<'de> for Blocks<F> {
         type Value = ();
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -88,10 +97,8 @@ fn content_blocks(content: &RawValue, kind: Kind, mut emit: impl FnMut(Kind, &st
 
         fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
             while let Some(raw) = seq.next_element::<&RawValue>()? {
-                if let Some((kind, text)) =
-                    object::<ContentBlock<'_>>(raw).and_then(|block| block.text(self.0))
-                {
-                    (self.1)(kind, &text);
+                if let Some(block) = object::<ContentBlock<'_>>(raw) {
+                    block.emit(self.0, &mut self.1);
                 }
             }
             Ok(())
@@ -102,10 +109,8 @@ fn content_blocks(content: &RawValue, kind: Kind, mut emit: impl FnMut(Kind, &st
     if json.starts_with('[') {
         // RawValue has already checked the array syntax.
         let _ = serde_json::Deserializer::from_str(json).deserialize_seq(Blocks(kind, emit));
-    } else if json.starts_with('"')
-        && let Ok(Text(text)) = serde_json::from_str::<Text<'_>>(json)
-    {
-        emit(kind, &text);
+    } else if let Some(text) = string(content) {
+        emit(kind, &text, None);
     }
 }
 
@@ -139,24 +144,34 @@ impl Reader {
         let (Some(Text(id)), Some(Text(timestamp))) = (line.id, line.timestamp) else {
             return;
         };
-        let (role, blocks) = match line.kind.0.as_ref() {
+        let (role, blocks, result) = match line.kind.0.as_ref() {
             "message" => {
                 let message = line
                     .message
                     .and_then(object::<Message<'_>>)
                     .unwrap_or_default();
                 match message.role.as_ref().map(|text| text.0.as_ref()) {
-                    Some("user") => (Some(Role::User), Some((Kind::User, message.content))),
+                    Some("user") => (Some(Role::User), Some((Kind::User, message.content)), None),
                     Some("assistant") => (
                         Some(Role::Assistant),
                         Some((Kind::Assistant, message.content)),
+                        None,
                     ),
-                    Some("toolResult") => (None, Some((Kind::ToolResult, message.content))),
-                    _ => (None, None),
+                    Some("toolResult") => (
+                        None,
+                        Some((Kind::ToolResult, message.content)),
+                        message.tool_call_id.and_then(string).map(|call_id| {
+                            (
+                                call_id,
+                                message.is_error.is_some_and(|flag| flag.get() == "true"),
+                            )
+                        }),
+                    ),
+                    _ => (None, None, None),
                 }
             }
-            "custom_message" => (None, Some((Kind::CustomMessage, line.content))),
-            _ => (None, None),
+            "custom_message" => (None, Some((Kind::CustomMessage, line.content)), None),
+            _ => (None, None, None),
         };
         if line.kind.0 == "session_info"
             && let Some(Text(name)) = line.name
@@ -176,7 +191,11 @@ impl Reader {
         }));
         if let Some((kind, Some(content))) = blocks {
             let mut ordinal = 0u32;
-            content_blocks(content, kind, |kind, text| {
+            let result = result.as_ref().map(|(call_id, error)| Tool::Result {
+                call_id,
+                error: *error,
+            });
+            content_blocks(content, kind, |kind, text, tool| {
                 if !text.is_empty()
                     && let Some(next) = ordinal.checked_add(1)
                 {
@@ -187,6 +206,7 @@ impl Reader {
                         ordinal,
                         kind,
                         text,
+                        tool: tool.or(result),
                     }));
                 }
             });

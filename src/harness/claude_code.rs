@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -8,8 +7,8 @@ use serde_json::value::RawValue;
 
 use crate::block::Kind;
 
-use super::json::{Text, append_json, object, unicode_escapes_are_paired, varchar};
-use super::{Block, Entry, Role, Row, SessionRow};
+use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired, varchar};
+use super::{Block, Entry, Role, Row, SessionRow, Tool};
 
 #[derive(Deserialize)]
 struct Line<'a> {
@@ -94,6 +93,8 @@ struct Part<'a> {
     #[serde(borrow)]
     tool_use_id: Option<&'a RawValue>,
     #[serde(borrow)]
+    is_error: Option<&'a RawValue>,
+    #[serde(borrow)]
     content: Option<&'a RawValue>,
 }
 
@@ -102,49 +103,50 @@ impl<'a> Part<'a> {
         self.kind.as_ref().map_or("", |text| text.0.as_ref())
     }
 
-    fn blocks(self, kind: Kind, emit: &mut impl FnMut(Kind, &str)) {
+    fn blocks(self, kind: Kind, emit: &mut impl FnMut(Kind, &str, Option<Tool<'_>>)) {
         let (kind, text) = match (kind, self.kind()) {
             (_, "text") => (kind, self.text.and_then(varchar)),
             (Kind::Assistant, "thinking") => (Kind::Thinking, self.thinking.and_then(varchar)),
-            (Kind::Assistant, "tool_use") => (Kind::ToolCall, self.tool_call()),
+            (Kind::Assistant, "tool_use") => {
+                if let Some(name) = self.name.and_then(varchar)
+                    && let Some(text) = tool_call_text(&name, self.input)
+                {
+                    let id = self.id.and_then(string);
+                    let tool = id.as_deref().map(|id| Tool::Call { id, name: &name });
+                    emit(Kind::ToolCall, &text, tool);
+                }
+                return;
+            }
             (Kind::User | Kind::CustomMessage, "tool_result") => {
                 if let Some(content) = self.content {
-                    Self::tool_results(content, emit);
+                    let id = self.tool_use_id.and_then(string);
+                    let tool = id.as_deref().map(|call_id| Tool::Result {
+                        call_id,
+                        error: is_true(self.is_error),
+                    });
+                    Self::tool_results(content, |text| emit(Kind::ToolResult, text, tool));
                 }
                 return;
             }
             _ => return,
         };
         if let Some(text) = text {
-            emit(kind, &text);
+            emit(kind, &text, None);
         }
     }
 
-    fn tool_results(content: &'a RawValue, emit: &mut impl FnMut(Kind, &str)) {
-        if content.get().starts_with('"')
-            && let Some(text) = varchar(content)
-        {
-            emit(Kind::ToolResult, &text);
+    fn tool_results(content: &'a RawValue, mut emit: impl FnMut(&str)) {
+        if let Some(text) = string(content) {
+            emit(&text);
         } else {
             parts(content, |_, part| {
                 if part.kind() == "text"
                     && let Some(text) = part.text.and_then(varchar)
                 {
-                    emit(Kind::ToolResult, &text);
+                    emit(&text);
                 }
             });
         }
-    }
-
-    fn tool_call(&self) -> Option<Cow<'a, str>> {
-        let name = varchar(self.name?)?;
-        let Some(input) = self.input else {
-            return Some(name);
-        };
-        let mut text = name.into_owned();
-        text.push(' ');
-        append_json(&mut text, input)?;
-        Some(text.into())
     }
 }
 
@@ -333,7 +335,7 @@ impl Reader {
         self.line_heads.insert(id, index);
         if let Some((kind, content)) = content {
             let head = &mut self.heads[index];
-            let mut emit = |kind, text: &str| {
+            let mut emit = |kind, text: &str, tool: Option<Tool<'_>>| {
                 if !text.is_empty()
                     && let Some(ordinal) = head.ordinal.checked_add(1)
                 {
@@ -344,12 +346,13 @@ impl Reader {
                         ordinal,
                         kind,
                         text,
+                        tool,
                     }));
                 }
             };
             if content.get().starts_with('"') {
-                if !compact && let Some(text) = varchar(content) {
-                    emit(kind, &text);
+                if !compact && let Some(text) = string(content) {
+                    emit(kind, &text, None);
                 }
             } else {
                 parts(content, |_, part| {

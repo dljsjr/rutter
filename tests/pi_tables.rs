@@ -314,6 +314,7 @@ fn nested_file_gives_its_marker_block_under_the_nested_id() {
                         timestamp: "2026-01-03T09:00:01.000Z",
                         kind: Kind::User,
                         text: "markersubagent",
+                        tool: None,
                     }
                 );
             }
