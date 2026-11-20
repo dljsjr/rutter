@@ -135,6 +135,7 @@ pub struct ScopeLine {
     pub sessions: usize,
     pub harness: crate::harness::Harness,
     pub project: Option<String>,
+    pub exclude_projects: Vec<String>,
     pub session: Option<String>,
     pub since: Option<String>,
     pub until: Option<String>,
@@ -152,9 +153,14 @@ pub fn selection_scope(
         sessions: selection.files.len(),
         harness,
         project: match &scope.target {
-            Target::Project(project) => Some(project.path.to_string_lossy().into_owned()),
+            Target::Project(project) => Some(project.path().to_string_lossy().into_owned()),
             _ => None,
         },
+        exclude_projects: scope
+            .exclude_projects
+            .iter()
+            .map(|project| project.path().to_string_lossy().into_owned())
+            .collect(),
         session: match &scope.target {
             Target::Session(id) => Some(id.clone()),
             _ => None,
@@ -173,8 +179,13 @@ pub fn scope_line(scope: &ScopeLine) -> String {
         format!("Scope: {} sessions", scope.sessions)
     };
     let _ = write!(line, "; harness {}", scope.harness);
+    if let Some(project) = &scope.project {
+        let _ = write!(line, "; project {project}");
+    }
+    if !scope.exclude_projects.is_empty() {
+        let _ = write!(line, "; excluding {}", scope.exclude_projects.join(", "));
+    }
     let clauses = [
-        ("project", &scope.project),
         ("session", &scope.session),
         ("since", &scope.since),
         ("until", &scope.until),

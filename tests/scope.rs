@@ -32,9 +32,35 @@ fn projects_resolve_relative_paths_and_parent_components_for_each_harness() {
             harness,
             Path::new("./a/../b/./c"),
             Path::new("/Users/me"),
-        );
-        assert_eq!(project.path, Path::new("/Users/me/b/c"));
-        assert_eq!(project.dir_name, expected);
+            None,
+        )
+        .unwrap();
+        assert_eq!(project.path(), Path::new("/Users/me/b/c"));
+        assert!(project.matches(expected));
+    }
+}
+
+#[test]
+fn project_patterns_match_characters_and_treat_regex_metacharacters_as_literals() {
+    let project = rutter::scope::Project::resolve(
+        Harness::Pi,
+        Path::new("./scratch.[x]+/?"),
+        Path::new("/private"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(project.path(), Path::new("/private/scratch.[x]+/?"));
+    for dir in ["--private-scratch.[x]+-é--", "--private-scratch.[x]+-\n--"] {
+        assert!(project.matches(dir), "{dir:?}");
+    }
+    for dir in [
+        "--private-scratchAxx-é--",
+        "--private-scratch.[x]+---",
+        "--private-scratch.[x]+-éé--",
+        "prefix--private-scratch.[x]+-é--",
+        "--private-scratch.[x]+-é--suffix",
+    ] {
+        assert!(!project.matches(dir), "{dir:?}");
     }
 }
 
@@ -51,6 +77,7 @@ fn active_top_level_file_is_matched_by_canonical_path_and_takes_out_its_children
     .unwrap();
     let scope = Scope {
         target: Target::All,
+        exclude_projects: vec![],
         active: vec!["unrelated-header-id".into()],
         active_file: Some(root.path().join("project/./stamp_parent.jsonl")),
         nested: true,
@@ -77,6 +104,7 @@ fn active_nested_file_excludes_itself_and_its_parent_but_keeps_siblings() {
     for nested in [false, true] {
         let scope = Scope {
             target: Target::All,
+            exclude_projects: vec![],
             active: vec!["unrelated-header-id".into()],
             active_file: Some(
                 root.path()
@@ -119,6 +147,7 @@ fn active_file_follows_symlinks_and_a_missing_file_excludes_nothing() {
     for (path, excluded) in [(alias, true), (root.path().join("missing"), false)] {
         let scope = Scope {
             target: Target::All,
+            exclude_projects: vec![],
             active: vec![],
             active_file: Some(path),
             nested: false,
@@ -527,7 +556,9 @@ mod selection {
             rutter::harness::Harness::Pi,
             Path::new(path),
             Path::new("/Users/me"),
+            None,
         )
+        .unwrap()
     }
 
     fn nested_file(project_dir: &str, parent: &str, name: &str) -> SessionFile {
@@ -543,6 +574,7 @@ mod selection {
             active: vec![],
             active_file: None,
             nested: false,
+            exclude_projects: vec![],
         };
         let mut files = files();
         files.insert(1, nested_file("--a--", "s1", "worker"));
@@ -555,10 +587,8 @@ mod selection {
     fn project_selection_adds_only_its_nested_files_when_requested() {
         for nested in [false, true] {
             let scope = Scope {
-                target: Target::Project(Project {
-                    path: "/a".into(),
-                    dir_name: "--a--".into(),
-                }),
+                target: Target::Project(project("/a")),
+                exclude_projects: vec![],
                 active: vec![],
                 active_file: None,
                 nested,
@@ -583,15 +613,10 @@ mod selection {
 
     #[test]
     fn active_parents_and_their_nested_files_are_excluded_from_all_and_projects() {
-        for target in [
-            Target::All,
-            Target::Project(Project {
-                path: "/a".into(),
-                dir_name: "--a--".into(),
-            }),
-        ] {
+        for target in [Target::All, Target::Project(project("/a"))] {
             let scope = Scope {
                 target,
+                exclude_projects: vec![],
                 active: vec!["s1".into(), "s3".into(), "missing".into()],
                 active_file: None,
                 nested: true,
@@ -616,6 +641,7 @@ mod selection {
         for nested in [false, true] {
             let scope = Scope {
                 target: Target::Session("s1".into()),
+                exclude_projects: vec![],
                 active: vec!["s1".into()],
                 active_file: None,
                 nested,
@@ -643,6 +669,7 @@ mod selection {
         for nested in [false, true] {
             let scope = Scope {
                 target: Target::Session("s1/worker".into()),
+                exclude_projects: vec![],
                 active: vec!["s1".into(), "s1/worker".into()],
                 active_file: None,
                 nested,
@@ -665,6 +692,7 @@ mod selection {
             active: vec![],
             active_file: None,
             nested: true,
+            exclude_projects: vec![],
         };
         let files = vec![
             file("--a--", "s1"),
@@ -683,6 +711,7 @@ mod selection {
     #[test]
     fn all_target_keeps_every_file_in_order() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
             target: Target::All,
             active: vec![],
@@ -696,11 +725,9 @@ mod selection {
     #[test]
     fn project_target_keeps_files_of_that_folder_in_order() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
-            target: Target::Project(Project {
-                path: PathBuf::from("/a"),
-                dir_name: "--a--".into(),
-            }),
+            target: Target::Project(project("/a")),
             active: vec![],
             active_file: None,
         };
@@ -712,10 +739,8 @@ mod selection {
     fn project_without_files_selects_nothing_and_is_not_an_error() {
         let scope = Scope {
             nested: false,
-            target: Target::Project(Project {
-                path: PathBuf::from("/z"),
-                dir_name: "--z--".into(),
-            }),
+            target: Target::Project(project("/z")),
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         };
@@ -728,11 +753,9 @@ mod selection {
         let mut orphan = file("--a--", "s9");
         orphan.project_dir = None;
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
-            target: Target::Project(Project {
-                path: PathBuf::from("/a"),
-                dir_name: "--a--".into(),
-            }),
+            target: Target::Project(project("/a")),
             active: vec![],
             active_file: None,
         };
@@ -743,6 +766,7 @@ mod selection {
     #[test]
     fn session_target_keeps_files_with_that_id() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
             target: Target::Session("s2".into()),
             active: vec![],
@@ -757,6 +781,7 @@ mod selection {
         let scope = Scope {
             nested: false,
             target: Target::Session("nope".into()),
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         };
@@ -769,6 +794,7 @@ mod selection {
         let scope = Scope {
             nested: false,
             target: Target::All,
+            exclude_projects: vec![],
             active: vec!["s1".into(), "missing".into(), "s3".into()],
             active_file: None,
         };
@@ -780,6 +806,7 @@ mod selection {
     #[test]
     fn active_session_is_removed_under_all() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
             target: Target::All,
             active: vec!["s2".into()],
@@ -793,11 +820,9 @@ mod selection {
     #[test]
     fn active_session_is_removed_under_project() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
-            target: Target::Project(Project {
-                path: PathBuf::from("/a"),
-                dir_name: "--a--".into(),
-            }),
+            target: Target::Project(project("/a")),
             active: vec!["s3".into()],
             active_file: None,
         };
@@ -809,6 +834,7 @@ mod selection {
     #[test]
     fn active_session_is_kept_under_session_target() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
             target: Target::Session("s2".into()),
             active: vec!["s2".into()],
@@ -822,11 +848,9 @@ mod selection {
     #[test]
     fn active_id_matching_no_selected_file_is_not_reported_as_excluded() {
         let scope = Scope {
+            exclude_projects: vec![],
             nested: false,
-            target: Target::Project(Project {
-                path: PathBuf::from("/a"),
-                dir_name: "--a--".into(),
-            }),
+            target: Target::Project(project("/a")),
             active: vec!["s2".into()],
             active_file: None,
         };
@@ -838,42 +862,45 @@ mod selection {
     #[test]
     fn absolute_path_gives_pi_folder_name() {
         let resolved = project("/Users/me/proj-a");
-        assert_eq!(resolved.path, PathBuf::from("/Users/me/proj-a"));
-        assert_eq!(resolved.dir_name, "--Users-me-proj-a--");
+        assert_eq!(resolved.path(), Path::new("/Users/me/proj-a"));
+        assert!(resolved.matches("--Users-me-proj-a--"));
     }
 
     #[test]
     fn relative_path_is_joined_to_cwd() {
         let resolved = project("work/x");
-        assert_eq!(resolved.path, PathBuf::from("/Users/me/work/x"));
-        assert_eq!(resolved.dir_name, "--Users-me-work-x--");
+        assert_eq!(resolved.path(), Path::new("/Users/me/work/x"));
+        assert!(resolved.matches("--Users-me-work-x--"));
     }
 
     #[test]
     fn dot_and_dot_dot_are_resolved_by_text() {
         let resolved = project("./a/../b/./c");
-        assert_eq!(resolved.path, PathBuf::from("/Users/me/b/c"));
-        assert_eq!(resolved.dir_name, "--Users-me-b-c--");
-        assert_eq!(project(".").path, PathBuf::from("/Users/me"));
+        assert_eq!(resolved.path(), Path::new("/Users/me/b/c"));
+        assert!(resolved.matches("--Users-me-b-c--"));
+        assert_eq!(project(".").path(), Path::new("/Users/me"));
     }
 
     #[test]
     fn dot_dot_at_root_stays_at_root() {
         let resolved = project("/../../x");
-        assert_eq!(resolved.path, PathBuf::from("/x"));
-        assert_eq!(project("/..").path, PathBuf::from("/"));
-        assert_eq!(project("/..").dir_name, "----");
+        assert_eq!(resolved.path(), Path::new("/x"));
+        let root = project("/..");
+        assert_eq!(root.path(), Path::new("/"));
+        assert!(root.matches("----"));
     }
 
     #[test]
     fn trailing_slash_does_not_change_the_result() {
-        assert_eq!(project("/Users/me/proj/"), project("/Users/me/proj"));
+        let resolved = project("/Users/me/proj/");
+        assert_eq!(resolved.path(), project("/Users/me/proj").path());
+        assert!(resolved.matches("--Users-me-proj--"));
     }
 
     #[test]
     fn colon_and_backslash_become_dashes() {
         let resolved = project("/c:/a\\b");
-        assert_eq!(resolved.dir_name, "--c--a-b--");
+        assert!(resolved.matches("--c--a-b--"));
     }
 }
 

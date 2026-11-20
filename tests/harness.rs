@@ -149,6 +149,20 @@ fn pi_project_folder_wraps_the_absolute_path() {
 }
 
 #[test]
+fn project_folder_patterns_keep_wildcards_and_apply_each_harness_rule() {
+    let path = r"//A1.b_c dé\work:proj-*?/x";
+    assert_eq!(
+        Harness::Pi.project_dir_pattern(path),
+        "---A1.b_c dé-work-proj-*?-x--"
+    );
+    assert_eq!(
+        Harness::ClaudeCode.project_dir_pattern(path),
+        "--A1-b-c-d--work-proj-*?-x"
+    );
+    assert_eq!(Harness::ClaudeCode.project_dir("/p*?"), "-p--");
+}
+
+#[test]
 fn caller_detection_follows_ai_agent() {
     for (value, expected) in [
         (Some("pi"), Harness::Pi),

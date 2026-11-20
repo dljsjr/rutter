@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use regex::Regex;
@@ -61,14 +61,27 @@ impl Cli {
         } else {
             harness.default_location(env)
         };
-        if matches!(&self.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } | Command::Tools { scope, .. } if scope.project.is_some())
-            && matches!(location, Location::SessionDir(_))
-        {
-            return Err(if self.session_dir.is_some() {
-                "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
-            } else {
-                "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
-            });
+        let scope = match &self.command {
+            Command::Search { scope, .. }
+            | Command::Sessions { scope, .. }
+            | Command::Tools { scope, .. } => Some(scope),
+            Command::Show { .. } => None,
+        };
+        if let (Location::SessionDir(_), Some(scope)) = (&location, scope) {
+            if scope.project.is_some() {
+                return Err(if self.session_dir.is_some() {
+                    "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
+                } else {
+                    "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
+                });
+            }
+            if !scope.exclude_project.is_empty() {
+                return Err(if self.session_dir.is_some() {
+                    "the argument '--exclude-project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
+                } else {
+                    "--exclude-project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
+                });
+            }
         }
         Ok(Source { harness, location })
     }
@@ -192,9 +205,16 @@ pub struct ScopeArgs {
         long,
         value_name = "PATH",
         conflicts_with = "session",
-        help = "Only sessions started in exactly this directory, not its subdirectories"
+        help = "Only sessions of this project. A value with * or ? is a pattern for project folder names"
     )]
     pub project: Option<std::path::PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with = "session",
+        help = "Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names"
+    )]
+    pub exclude_project: Vec<std::path::PathBuf>,
     #[arg(
         long,
         value_name = "SESSION_ID",
@@ -322,22 +342,25 @@ impl ScopeArgs {
         } else {
             harness.active_caller(env)?
         };
+        let home = env("HOME");
+        let home = home.as_deref().map(Path::new);
+        let resolve = |path: &Path, option| {
+            Project::resolve(harness, path, cwd, home)
+                .map_err(|error| anyhow::anyhow!("invalid {option} pattern: {error}"))
+        };
         let target = match (self.project, self.session) {
-            (Some(path), _) => {
-                let path = if let Ok(relative) = path.strip_prefix("~")
-                    && let Some(home) = env("HOME")
-                {
-                    PathBuf::from(home).join(relative)
-                } else {
-                    path
-                };
-                Target::Project(Project::resolve(harness, &path, cwd))
-            }
+            (Some(path), _) => Target::Project(resolve(&path, "--project")?),
             (_, Some(id)) => Target::Session(id),
             _ => Target::All,
         };
+        let exclude_projects = self
+            .exclude_project
+            .iter()
+            .map(|path| resolve(path, "--exclude-project"))
+            .collect::<anyhow::Result<_>>()?;
         Ok(Scope {
             target,
+            exclude_projects,
             nested: self.nested,
             active: caller.ids,
             active_file: caller.file,

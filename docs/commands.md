@@ -175,15 +175,15 @@ The calls come newest first. A call is in the time range by its own time. Its re
 
 ```text
 $ rutter --root fixtures/tools/pi tools
-1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06
+1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06  call toolu_pi_pending
     {"path":"tide-table.txt"}
     no result
 
-2. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02
+2. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash
     {"command":"grep -f bearings.txt chart.txt"}
     result p04: Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2
 
-3. 2026-01-03T09:00:02.000Z  read  ok  session aaaaaaaa-0000-4000-8000-000000000093  entry p02
+3. 2026-01-03T09:00:02.000Z  read  ok  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_read
     {"path":"harbor.txt"}
     result p03: Harbor log: the east light is green.
 
@@ -192,7 +192,7 @@ By tool: read 2, bash 1.
 Scope: 1 session; harness pi.
 ```
 
-The first line of a call gives its rank, timestamp, tool, outcome, session id and entry id. The second line starts the arguments of the call. The third line gives the entry of the result and the start and end of its text: the first and last 80 characters when the text is longer than 160. When `--call` or `--result` matches, its snippet shows the first match, and the result snippet comes from the first block that matches. A call without a result shows `no result`.
+The first line of a call gives its rank, timestamp, tool, outcome, session id, entry id and call id. The call id is the id that the harness gave the call. Parallel calls share one entry but have different call ids, and a Claude Code copy of a pi session has the same call ids as the pi session. The second line starts the arguments of the call. The third line gives the entry of the result and the start and end of its text: the first and last 80 characters when the text is longer than 160. When `--call` or `--result` matches, its snippet shows the first match, and the result snippet comes from the first block that matches. A call without a result shows `no result`.
 
 With `--full`, the second line and the lines after it hold the complete arguments, and a `result <ENTRY>:` line comes before the complete text of the result. A result with more than one text block has a blank line between the blocks. Each line has an indent of four spaces. A result can be very long: write `--full` output to a file, or keep `--limit` small.
 
@@ -202,16 +202,21 @@ After the calls come the count, the number of calls for each tool, and the [Scop
 
 `search`, `sessions` and `tools` take these options:
 
-| Option             | Effect                                                                                                                  |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `--project <PATH>` | Only the sessions that started in exactly this directory, not in its subdirectories. You cannot use it with `--session` |
-| `--session <ID>`   | Only the session with this complete id                                                                                  |
-| `--since <TIME>`   | Only entries at or after this time                                                                                      |
-| `--until <TIME>`   | Only entries before this time                                                                                           |
-| `--include-active` | Also read the active session, the session that rutter runs in. By default, rutter leaves it out                         |
-| `--nested`         | Also read the session files nested under each selected session, such as sub-agent transcripts                           |
+| Option                     | Effect                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--project <PATH>`         | Only the sessions that started in exactly this directory, not in its subdirectories. A value with `*` or `?` is a pattern. You cannot use it with `--session`              |
+| `--exclude-project <PATH>` | Leave out the sessions that started in this directory, or in a directory that matches this pattern. You can give it more than one time. You cannot use it with `--session` |
+| `--session <ID>`           | Only the session with this complete id                                                                                                                                     |
+| `--since <TIME>`           | Only entries at or after this time                                                                                                                                         |
+| `--until <TIME>`           | Only entries before this time                                                                                                                                              |
+| `--include-active`         | Also read the active session, the session that rutter runs in. By default, rutter leaves it out                                                                            |
+| `--nested`                 | Also read the session files nested under each selected session, such as sub-agent transcripts                                                                              |
 
-`--project` builds the folder name from the path as the harness does. It expands `~` alone or a leading `~/` to the home directory. It does not resolve symbolic links, and it does not make sure that the path exists on the disk. [Session stores](harnesses.md) describes the active session and nested sessions.
+`--project` and `--exclude-project` build the folder name from the path as the harness does. They expand `~` alone or a leading `~/` to the home directory. They do not resolve symbolic links, and they do not make sure that the path exists on the disk.
+
+In a pattern, `*` matches any text and `?` matches one character. rutter builds a folder-name pattern with the rule of the harness and keeps the wildcards. Thus `--project '~/git/app*'` selects the folders of `~/git/app`, `~/git/app-review` and `~/git/app/docs`. The rule of the harness changes `/` and some other characters to `-`, so `*` also matches across `/`, and a pattern can also match a path that is different only in those characters. A session that matches `--exclude-project` is left out, also when `--project` selects it. Its nested sessions are left out with it.
+
+To leave out test runs in temporary directories, which macOS keeps under `/private`, use `--exclude-project '/private/*'`. [Session stores](harnesses.md) describes the active session and nested sessions.
 
 `<TIME>` is a day, `YYYY-MM-DD`, or an RFC 3339 timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day, and `--until` stops at its end. Thus the same day in the two options selects exactly that day. Output times are UTC.
 
@@ -221,13 +226,15 @@ After the calls come the count, the number of calls for each tool, and the [Scop
 
 ```text
 Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
+Scope: 12 sessions; harness pi; excluding /private/*, /Users/me/tmp/*.
 ```
 
 | Clause                     | Meaning                                                             |
 | -------------------------- | ------------------------------------------------------------------- |
 | `<N> sessions`             | The number of session files that rutter read, nested files included |
 | `harness <HARNESS>`        | The harness that rutter read                                        |
-| `project <PATH>`           | The `--project` path                                                |
+| `project <PATH>`           | The `--project` path or pattern                                     |
+| `excluding <PATH>, <PATH>` | The `--exclude-project` values                                      |
 | `session <ID>`             | The `--session` id                                                  |
 | `since <TIME>`             | The lower time bound, in UTC                                        |
 | `until <TIME>`             | The upper time bound, in UTC                                        |
@@ -240,14 +247,14 @@ Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:0
 
 A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`. Each command has its own number: `2` for `tools`, and `1` for the other commands. The number changes if a release renames or removes a key of that command, or changes the meaning of a value. A new key does not change the number.
 
-| Command    | Keys                                                                                                                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                           |
-| `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope` |
-| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                         |
-| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope`          |
+| Command    | Keys                                                                                                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                             |
+| `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`   |
+| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                           |
+| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope` |
 
-`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
+`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`.
 
 ```text
 $ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
@@ -266,6 +273,7 @@ scope:
   sessions: 2
   harness: pi
   project: null
+  exclude_projects: []
   session: null
   since: null
   until: null

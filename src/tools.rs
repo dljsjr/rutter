@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use rayon::prelude::*;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 
 use crate::format::{self, Format};
 use crate::harness::{Block, Harness, Row, Tool};
@@ -15,13 +15,7 @@ pub struct ToolPattern(Regex);
 
 impl ToolPattern {
     pub fn parse(pattern: &str) -> Result<Self, String> {
-        let glob = regex::escape(pattern)
-            .replace(r"\*", ".*")
-            .replace(r"\?", ".");
-        RegexBuilder::new(&format!(r"\A{glob}\z"))
-            .case_insensitive(true)
-            .dot_matches_new_line(true)
-            .build()
+        scope::glob_regex(pattern, true)
             .map(Self)
             .map_err(|error| error.to_string())
     }

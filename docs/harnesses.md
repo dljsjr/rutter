@@ -47,7 +47,7 @@ For `claude-code`, the source is the root `~/.claude/projects`.
 | Project folder | Remove one leading `/`, replace `/`, `\` and `:` with `-`, and put `--` before and after | Replace every character that is not an ASCII letter or digit with `-` |
 | Session id     | The file name without `.jsonl`, after the first `_`, or all of it                        | The file name without `.jsonl`                                        |
 
-`/Users/me/proj-a` gives the folder `--Users-me-proj-a--` for `pi` and `-Users-me-proj-a` for `claude-code`. `--project` selects that one folder. Sessions that started in a subdirectory are in a different folder, and `--project` does not include them.
+`/Users/me/proj-a` gives the folder `--Users-me-proj-a--` for `pi` and `-Users-me-proj-a` for `claude-code`. `--project` selects that one folder. Sessions that started in a subdirectory are in a different folder, and `--project` does not include them. A pattern, such as `/Users/me/proj-*`, becomes a folder pattern by the same rule, with `*` and `?` kept, and selects every folder that it matches. `--exclude-project` leaves folders out by the same rule.
 
 ## The active session
 

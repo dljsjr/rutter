@@ -79,6 +79,149 @@ impl Fixture {
     }
 }
 
+fn assert_selected_sessions(report: &Value, expected: &[&str]) {
+    let mut actual: Vec<_> = report["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["session_id"].as_str().unwrap())
+        .collect();
+    actual.sort_unstable();
+    let mut expected = expected.to_vec();
+    expected.sort_unstable();
+    assert_eq!(actual, expected, "{report}");
+    assert_eq!(report["scope"]["sessions"], expected.len(), "{report}");
+}
+
+#[test]
+fn project_selects_whole_case_sensitive_folder_names_for_both_harnesses() {
+    for fixture in FIXTURES {
+        let (a, b, child) = (fixture.parent, fixture.other, fixture.nested);
+        for (value, with_nested, expected) in [
+            (fixture.project_a, false, vec![a]),
+            ("~/other/../proj-*", false, vec![a, b]),
+            ("/U*/proj-?", true, vec![a, b, child]),
+            ("/Users/me/proj-a*", true, vec![a, child]),
+            ("/Users/me/proj-??", true, vec![]),
+            ("/users/me/proj-?", true, vec![]),
+            ("/me/proj-?", true, vec![]),
+        ] {
+            let mut args = vec!["--format", "json", "sessions", "--project", value];
+            if with_nested {
+                args.push("--nested");
+            }
+            let report: Value =
+                serde_json::from_str(&fixture.run_in(&[("HOME", "/Users/me")], &args)).unwrap();
+            assert_selected_sessions(&report, &expected);
+            assert_eq!(
+                report["scope"]["project"],
+                if value.starts_with('~') {
+                    "/Users/me/proj-*"
+                } else {
+                    value
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn excluded_projects_win_and_remove_their_nested_sessions() {
+    for fixture in FIXTURES {
+        for (excluded, expected) in [
+            (vec![fixture.project_a], vec![fixture.other]),
+            (vec!["~/proj-?"], vec![]),
+            (
+                vec![fixture.project_b],
+                vec![fixture.parent, fixture.nested],
+            ),
+            (vec![fixture.project_b, "~/proj-?"], vec![]),
+            (vec!["~/proj-a", "/Users/me/proj-*b"], vec![]),
+        ] {
+            let mut args = vec![
+                "--format",
+                "json",
+                "sessions",
+                "--nested",
+                "--project",
+                "/Users/me/proj-*",
+            ];
+            for &project in &excluded {
+                args.extend(["--exclude-project", project]);
+            }
+            let report: Value =
+                serde_json::from_str(&fixture.run_in(&[("HOME", "/Users/me")], &args)).unwrap();
+            assert_selected_sessions(&report, &expected);
+        }
+    }
+}
+
+#[test]
+fn project_exclusions_do_not_count_as_active_session_exclusions() {
+    for fixture in FIXTURES {
+        for (excluded, include_active, count, active_excluded) in [
+            (fixture.project_a, false, 1, false),
+            (fixture.project_a, true, 1, false),
+            (fixture.project_b, false, 0, true),
+            (fixture.project_b, true, 2, false),
+        ] {
+            let mut args = vec![
+                "--format",
+                "json",
+                "sessions",
+                "--nested",
+                "--exclude-project",
+                excluded,
+            ];
+            if include_active {
+                args.push("--include-active");
+            }
+            let env = [(fixture.active_variable, fixture.parent)];
+            let report: Value = serde_json::from_str(&fixture.run_in(&env, &args)).unwrap();
+            assert_eq!(report["total"], count, "{report}");
+            assert_eq!(
+                report["scope"]["active_excluded"], active_excluded,
+                "{report}"
+            );
+        }
+    }
+}
+
+#[test]
+fn search_sessions_and_tools_report_project_filters_in_json_and_toon() {
+    for fixture in FIXTURES {
+        for command in [
+            &["search", "--keyword", "harbor"][..],
+            &["sessions"],
+            &["tools"],
+        ] {
+            let run = |format| {
+                let mut args = vec!["--format", format];
+                args.extend_from_slice(command);
+                args.extend([
+                    "--project",
+                    "~/proj-*",
+                    "--exclude-project",
+                    "/private/*",
+                    "--exclude-project",
+                    "~/proj-?",
+                ]);
+                fixture.run_in(&[("HOME", "/Users/me")], &args)
+            };
+            let json: Value = serde_json::from_str(&run("json")).unwrap();
+            let toon: Value = toon_format::decode_default(&run("toon")).unwrap();
+            assert_eq!(json, toon);
+            assert_eq!(json["scope"]["project"], "/Users/me/proj-*");
+            assert_eq!(
+                json["scope"]["exclude_projects"],
+                serde_json::json!(["/private/*", "/Users/me/proj-?"])
+            );
+            assert_eq!(json["scope"]["sessions"], 0);
+            assert_eq!(json["total"], 0);
+        }
+    }
+}
+
 #[test]
 fn active_nested_pi_caller_leaves_out_itself_and_its_parent_but_not_its_sibling() {
     let directory = tempfile::tempdir().unwrap();

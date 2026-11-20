@@ -1,4 +1,5 @@
 use crate::harness::Harness;
+use regex::{Regex, RegexBuilder};
 use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Component, Path, PathBuf};
@@ -200,15 +201,43 @@ fn require_files(source: &Source, files: Vec<SessionFile>) -> anyhow::Result<Vec
     Ok(files)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) fn glob_regex(pattern: &str, case_insensitive: bool) -> Result<Regex, regex::Error> {
+    let glob = regex::escape(pattern)
+        .replace(r"\*", ".*")
+        .replace(r"\?", ".");
+    RegexBuilder::new(&format!(r"\A{glob}\z"))
+        .case_insensitive(case_insensitive)
+        .dot_matches_new_line(true)
+        .build()
+}
+
+#[derive(Debug, Clone)]
+enum ProjectDir {
+    Name(String),
+    Pattern(Regex),
+}
+
+#[derive(Debug, Clone)]
 pub struct Project {
-    pub path: PathBuf,
-    pub dir_name: String,
+    path: PathBuf,
+    dir: ProjectDir,
 }
 
 impl Project {
-    pub fn resolve(harness: Harness, path: &Path, cwd: &Path) -> Project {
-        let joined = cwd.join(path);
+    pub fn resolve(
+        harness: Harness,
+        path: &Path,
+        cwd: &Path,
+        home: Option<&Path>,
+    ) -> Result<Self, regex::Error> {
+        let is_pattern = path.to_string_lossy().contains(['*', '?']);
+        let joined = if let Some(home) = home
+            && let Ok(relative) = path.strip_prefix("~")
+        {
+            cwd.join(home.join(relative))
+        } else {
+            cwd.join(path)
+        };
         let mut parts: Vec<String> = Vec::new();
         for component in joined.components() {
             match component {
@@ -219,26 +248,41 @@ impl Project {
                 Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
             }
         }
-        let relative = parts.join("/");
-        let absolute = format!("/{relative}");
-        let dir_name = harness.project_dir(&absolute);
-        Project {
+        let absolute = format!("/{}", parts.join("/"));
+        let dir = if is_pattern {
+            ProjectDir::Pattern(glob_regex(&harness.project_dir_pattern(&absolute), false)?)
+        } else {
+            ProjectDir::Name(harness.project_dir(&absolute))
+        };
+        Ok(Self {
             path: PathBuf::from(absolute),
-            dir_name,
+            dir,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn matches(&self, dir_name: &str) -> bool {
+        match &self.dir {
+            ProjectDir::Name(name) => dir_name == name,
+            ProjectDir::Pattern(pattern) => pattern.is_match(dir_name),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Target {
     All,
     Project(Project),
     Session(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Scope {
     pub target: Target,
+    pub exclude_projects: Vec<Project>,
     pub active: Vec<String>,
     pub active_file: Option<PathBuf>,
     pub nested: bool,
@@ -251,18 +295,9 @@ pub struct Selection {
 }
 
 pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selection> {
-    let chosen: Vec<SessionFile> = match &scope.target {
-        Target::All => files
-            .into_iter()
-            .filter(|file| scope.nested || file.parent.is_none())
-            .collect(),
-        Target::Project(project) => files
-            .into_iter()
-            .filter(|file| {
-                (scope.nested || file.parent.is_none())
-                    && file.project_dir.as_deref() == Some(project.dir_name.as_str())
-            })
-            .collect(),
+    let project = match &scope.target {
+        Target::All => None,
+        Target::Project(project) => Some(project),
         Target::Session(id) => {
             let chosen: Vec<SessionFile> = files
                 .into_iter()
@@ -279,6 +314,20 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
             });
         }
     };
+    let chosen: Vec<_> = files
+        .into_iter()
+        .filter(|file| scope.nested || file.parent.is_none())
+        .filter(|file| {
+            let dir = file.project_dir.as_deref();
+            project.is_none_or(|project| dir.is_some_and(|dir| project.matches(dir)))
+                && !dir.is_some_and(|dir| {
+                    scope
+                        .exclude_projects
+                        .iter()
+                        .any(|project| project.matches(dir))
+                })
+        })
+        .collect();
     let caller = scope
         .active_file
         .as_ref()

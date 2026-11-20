@@ -69,6 +69,7 @@ fn json_search_prints_the_exact_versioned_fixture_report() {
             "    \"sessions\": 2,\n",
             "    \"harness\": \"pi\",\n",
             "    \"project\": null,\n",
+            "    \"exclude_projects\": [],\n",
             "    \"session\": null,\n",
             "    \"since\": null,\n",
             "    \"until\": null,\n",
@@ -105,6 +106,7 @@ fn toon_search_prints_the_exact_versioned_fixture_report() {
             "  sessions: 2\n",
             "  harness: pi\n",
             "  project: null\n",
+            "  exclude_projects: []\n",
             "  session: null\n",
             "  since: null\n",
             "  until: null\n",
@@ -191,7 +193,7 @@ fn json_search_scope_keeps_the_project_and_normalized_time_bounds() {
     assert_eq!(
         document["scope"],
         json!({
-            "sessions":1, "harness":"pi", "project":"/Users/me/proj-b", "session":null,
+            "sessions":1, "harness":"pi", "project":"/Users/me/proj-b", "exclude_projects":[], "session":null,
             "since":"2026-01-02T09:00:03.000Z", "until":"2026-01-02T09:00:07.000Z",
             "nested":false, "active_excluded":false
         })
@@ -211,7 +213,7 @@ fn json_search_scope_names_the_selected_session() {
     assert_eq!(
         document["scope"],
         json!({
-            "sessions":1, "harness":"pi", "project":null, "session":session_id,
+            "sessions":1, "harness":"pi", "project":null, "exclude_projects":[], "session":session_id,
             "since":null, "until":null, "nested":false, "active_excluded":false
         })
     );
@@ -241,7 +243,7 @@ fn json_search_scope_reports_when_the_active_session_was_excluded() {
     assert_eq!(
         document["scope"],
         json!({
-            "sessions":1, "harness":"pi", "project":null, "session":null,
+            "sessions":1, "harness":"pi", "project":null, "exclude_projects":[], "session":null,
             "since":null, "until":null, "nested":false, "active_excluded":true
         })
     );
@@ -284,7 +286,7 @@ fn json_search_with_zero_sessions_keeps_empty_hits_zero_counts_and_scope() {
                 {"kind":"custom_message", "count":0}
             ],
             "scope":{
-                "sessions":0, "harness":"pi", "project":"/no-sessions", "session":null,
+                "sessions":0, "harness":"pi", "project":"/no-sessions", "exclude_projects":[], "session":null,
                 "since":null, "until":null, "nested":false, "active_excluded":false
             }
         })
@@ -346,7 +348,7 @@ fn json_search_reports_claude_code_hits_counts_and_harness() {
     assert_eq!(
         document["scope"],
         json!({
-            "sessions":2, "harness":"claude-code", "project":null, "session":null,
+            "sessions":2, "harness":"claude-code", "project":null, "exclude_projects":[], "session":null,
             "since":null, "until":null, "nested":false, "active_excluded":false
         })
     );
@@ -973,6 +975,7 @@ fn search_filters_blocks_before_ranking() {
     let scope = rutter::scope::Scope {
         nested: false,
         target: rutter::scope::Target::All,
+        exclude_projects: vec![],
         active: vec![],
         active_file: None,
     };

@@ -153,8 +153,8 @@ fn scope_uses_the_selected_harness_project_rule() {
     let rutter::scope::Target::Project(project) = scope.target else {
         panic!("expected project")
     };
-    assert_eq!(project.path, std::path::Path::new("/work/b"));
-    assert_eq!(project.dir_name, "-work-b");
+    assert_eq!(project.path(), std::path::Path::new("/work/b"));
+    assert!(project.matches("-work-b"));
 }
 
 #[test]
@@ -578,6 +578,7 @@ fn sessions_defaults_to_twenty_rows_without_scope_filters() {
     };
     assert_eq!(limit, 20);
     assert!(scope.project.is_none());
+    assert!(scope.exclude_project.is_empty());
     assert!(scope.session.is_none());
     assert!(!scope.include_active);
     assert!(scope.since.is_none());
@@ -729,6 +730,26 @@ fn sessions_project_and_session_are_conflicting_usage_options() {
 }
 
 #[test]
+fn exclude_project_conflicts_with_session_for_all_scoped_commands() {
+    for args in [
+        &["sessions"][..],
+        &["search", "--keyword", "harbor"],
+        &["tools"],
+    ] {
+        scrubbed_command()
+            .args(["--root", "fixtures/sessions"])
+            .args(args)
+            .args(["--exclude-project", "/private/*", "--session", "id"])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains(
+                "the argument '--exclude-project <PATH>' cannot be used with '--session <SESSION_ID>'",
+            ));
+    }
+}
+
+#[test]
 fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
     for args in [
         [
@@ -756,6 +777,43 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
 }
 
 #[test]
+fn exclude_project_is_refused_when_either_source_names_a_session_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().to_str().unwrap();
+    let options = ["--exclude-project", "/private/*"];
+    for args in [
+        &["sessions"][..],
+        &["search", "--keyword", "harbor"],
+        &["tools"],
+    ] {
+        for harness in ["pi", "claude-code"] {
+            for before_command in [false, true] {
+                let mut command = scrubbed_command();
+                command.args(["--harness", harness]);
+                if before_command {
+                    command.args(["--session-dir", path]);
+                }
+                command.args(args).args(options);
+                if !before_command {
+                    command.args(["--session-dir", path]);
+                }
+                command.assert().code(2).stdout("").stderr(
+                    "the argument '--exclude-project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n",
+                );
+            }
+        }
+        scrubbed_command()
+            .env("PI_CODING_AGENT_SESSION_DIR", path)
+            .args(args)
+            .args(options)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr("--exclude-project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n");
+    }
+}
+
+#[test]
 fn sessions_help_names_the_limit_and_all_scope_options() {
     scrubbed_command()
         .args(["sessions", "--help"])
@@ -766,6 +824,9 @@ fn sessions_help_names_the_limit_and_all_scope_options() {
                 .and(predicate::str::contains("--limit <LIMIT>"))
                 .and(predicate::str::contains("[default: 20]"))
                 .and(predicate::str::contains("--project <PATH>"))
+                .and(predicate::str::contains("--exclude-project <PATH>"))
+                .and(predicate::str::contains("Only sessions of this project. A value with * or ? is a pattern for project folder names"))
+                .and(predicate::str::contains("Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names"))
                 .and(predicate::str::contains("--session <SESSION_ID>"))
                 .and(predicate::str::contains("--since <TIME>"))
                 .and(predicate::str::contains("--until <TIME>"))
@@ -1126,17 +1187,14 @@ fn scope_preserves_the_nested_option() {
 #[test]
 fn scope_defaults_to_all_sessions_without_an_active_id() {
     use std::path::Path;
-    assert_eq!(
-        ScopeArgs::default()
-            .resolve(Harness::Pi, Path::new("/work"), &|_| None)
-            .unwrap(),
-        rutter::scope::Scope {
-            nested: false,
-            target: rutter::scope::Target::All,
-            active: vec![],
-            active_file: None,
-        }
-    );
+    let scope = ScopeArgs::default()
+        .resolve(Harness::Pi, Path::new("/work"), &|_| None)
+        .unwrap();
+    assert!(!scope.nested);
+    assert!(matches!(scope.target, rutter::scope::Target::All));
+    assert!(scope.exclude_projects.is_empty());
+    assert!(scope.active.is_empty());
+    assert!(scope.active_file.is_none());
 }
 
 #[test]
@@ -1168,33 +1226,27 @@ fn scope_keeps_only_nonempty_active_ids_unless_included() {
 
 #[test]
 fn scope_resolves_projects_and_preserves_session_ids() {
-    use rutter::scope::{Project, Target};
+    use rutter::scope::Target;
     use std::path::Path;
     let cwd = Path::new("/work");
-    assert_eq!(
-        ScopeArgs {
-            project: Some("./project".into()),
-            ..Default::default()
-        }
-        .resolve(Harness::Pi, cwd, &|_| None)
-        .unwrap()
-        .target,
-        Target::Project(Project::resolve(
-            rutter::harness::Harness::Pi,
-            Path::new("project"),
-            cwd
-        ))
-    );
-    assert_eq!(
-        ScopeArgs {
-            session: Some(" id ".into()),
-            ..Default::default()
-        }
-        .resolve(Harness::Pi, cwd, &|_| None)
-        .unwrap()
-        .target,
-        Target::Session(" id ".into())
-    );
+    let project = ScopeArgs {
+        project: Some("./project".into()),
+        ..Default::default()
+    }
+    .resolve(Harness::Pi, cwd, &|_| None)
+    .unwrap();
+    let Target::Project(project) = project.target else {
+        panic!("expected project")
+    };
+    assert_eq!(project.path(), Path::new("/work/project"));
+    assert!(project.matches("--work-project--"));
+    let session = ScopeArgs {
+        session: Some(" id ".into()),
+        ..Default::default()
+    }
+    .resolve(Harness::Pi, cwd, &|_| None)
+    .unwrap();
+    assert!(matches!(session.target, Target::Session(id) if id == " id "));
 }
 
 #[test]
@@ -1289,6 +1341,7 @@ fn search_help_names_scope_options_and_their_values() {
         .success()
         .stdout(
             predicate::str::contains("--project <PATH>")
+                .and(predicate::str::contains("--exclude-project <PATH>"))
                 .and(predicate::str::contains("--session <SESSION_ID>"))
                 .and(predicate::str::contains("--since <TIME>"))
                 .and(predicate::str::contains("--until <TIME>"))
@@ -1755,6 +1808,7 @@ fn tools_help_lists_tool_filters_and_scope_options() {
         "--limit <LIMIT>",
         "[default: 20]",
         "--project <PATH>",
+        "--exclude-project <PATH>",
         "--session <SESSION_ID>",
         "--include-active",
         "--nested",

@@ -211,6 +211,14 @@ impl Harness {
     }
 
     pub fn project_dir(self, absolute: &str) -> String {
+        self.encode_project_dir(absolute, false)
+    }
+
+    pub fn project_dir_pattern(self, absolute: &str) -> String {
+        self.encode_project_dir(absolute, true)
+    }
+
+    fn encode_project_dir(self, absolute: &str, keep_wildcards: bool) -> String {
         match self {
             Self::Pi => format!(
                 "--{}--",
@@ -222,7 +230,9 @@ impl Harness {
             Self::ClaudeCode => absolute
                 .chars()
                 .map(|character| {
-                    if character.is_ascii_alphanumeric() {
+                    if character.is_ascii_alphanumeric()
+                        || (keep_wildcards && matches!(character, '*' | '?'))
+                    {
                         character
                     } else {
                         '-'

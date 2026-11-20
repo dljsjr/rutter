@@ -60,6 +60,13 @@ rutter sessions --project . --since 2026-11-10 --until 2026-11-10
 
 The rows then describe that day only. The counts, the last activity and the last entry come from the entries of that day. A day is a day in your time zone. rutter does not accept a relative time such as `7d`. To get the date of seven days ago, use `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux.
 
+To see a period across all projects without the test runs that agents start in temporary directories, leave out `/private`, where macOS keeps them. A project that has more than one checkout, such as `~/git/app` and `~/git/app-review`, takes a pattern:
+
+```sh
+rutter sessions --since 2026-11-13 --exclude-project '/private/*' --limit 200
+rutter sessions --project '~/git/app*' --since 2026-11-13
+```
+
 ## Search tool output, thinking and other kinds
 
 By default, a search includes user text and assistant text. `--kinds` replaces that selection, and `--exclude` removes kinds from it:

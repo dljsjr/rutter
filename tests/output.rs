@@ -395,6 +395,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
         &rutter::scope::Scope {
             nested: false,
             target: rutter::scope::Target::All,
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         },
@@ -402,7 +403,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
     );
     assert_eq!(
         serde_json::to_string(&report).unwrap(),
-        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"session\":null,\"since\":null,\"until\":null,\"nested\":false,\"active_excluded\":false}"
+        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"exclude_projects\":[],\"session\":null,\"since\":null,\"until\":null,\"nested\":false,\"active_excluded\":false}"
     );
 }
 
@@ -430,11 +431,15 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             (Target::All, None, None),
             (Target::Session("chosen".into()), None, Some("chosen")),
             (
-                Target::Project(Project::resolve(
-                    harness,
-                    std::path::Path::new("project"),
-                    std::path::Path::new("/work"),
-                )),
+                Target::Project(
+                    Project::resolve(
+                        harness,
+                        std::path::Path::new("project"),
+                        std::path::Path::new("/work"),
+                        None,
+                    )
+                    .unwrap(),
+                ),
                 Some("/work/project"),
                 None,
             ),
@@ -442,6 +447,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             let scope = Scope {
                 nested: true,
                 target,
+                exclude_projects: vec![],
                 active: vec![],
                 active_file: None,
             };
@@ -449,7 +455,7 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
             assert_eq!(
                 serde_json::to_string(&report).unwrap(),
                 format!(
-                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"nested\":true,\"active_excluded\":true}}",
+                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"exclude_projects\":[],\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"nested\":true,\"active_excluded\":true}}",
                     serde_json::to_string(&project).unwrap(),
                     serde_json::to_string(&session).unwrap()
                 )
@@ -481,6 +487,7 @@ mod selection_scope_text {
         let scope = Scope {
             nested: false,
             target: Target::All,
+            exclude_projects: vec![],
             active: vec!["active".into()],
             active_file: None,
         };
@@ -518,6 +525,7 @@ mod selection_scope_text {
         let scope = Scope {
             nested: false,
             target: Target::All,
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         };
@@ -533,10 +541,41 @@ mod selection_scope_text {
     }
 
     #[test]
+    fn scope_reports_the_resolved_pattern_and_excluded_values_in_order() {
+        use rutter::harness::Harness;
+        let project = |value: &str| {
+            Project::resolve(
+                Harness::Pi,
+                Path::new(value),
+                Path::new("/work"),
+                Some(Path::new("/home/me")),
+            )
+            .unwrap()
+        };
+        let scope = Scope {
+            target: Target::Project(project("~/proj-*")),
+            exclude_projects: vec![project("./tmp/../z?"), project("~/proj-b")],
+            active: vec![],
+            active_file: None,
+            nested: false,
+        };
+        let report = selection_scope(Harness::Pi, &selection(), &scope, &TimeRange::default());
+        assert_eq!(
+            scope_line(&report),
+            "Scope: 1 session; harness pi; project /home/me/proj-*; excluding /work/z?, /home/me/proj-b.\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&report).unwrap(),
+            r#"{"sessions":1,"harness":"pi","project":"/home/me/proj-*","exclude_projects":["/work/z?","/home/me/proj-b"],"session":null,"since":null,"until":null,"nested":false,"active_excluded":false}"#
+        );
+    }
+
+    #[test]
     fn session_uses_the_target_id() {
         let scope = Scope {
             nested: false,
             target: Target::Session("chosen".into()),
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         };
@@ -555,11 +594,16 @@ mod selection_scope_text {
     fn project_uses_the_resolved_path_and_selected_file_count() {
         let scope = Scope {
             nested: false,
-            target: Target::Project(Project::resolve(
-                rutter::harness::Harness::Pi,
-                Path::new("./project"),
-                Path::new("/work"),
-            )),
+            target: Target::Project(
+                Project::resolve(
+                    rutter::harness::Harness::Pi,
+                    Path::new("./project"),
+                    Path::new("/work"),
+                    None,
+                )
+                .unwrap(),
+            ),
+            exclude_projects: vec![],
             active: vec![],
             active_file: None,
         };
@@ -583,6 +627,7 @@ mod scope_line {
             sessions,
             harness: rutter::harness::Harness::Pi,
             project: None,
+            exclude_projects: vec![],
             session: None,
             since: None,
             until: None,
@@ -706,7 +751,8 @@ mod scope_line {
         let line = ScopeLine {
             sessions: 3,
             harness: rutter::harness::Harness::Pi,
-            project: Some("/p".into()),
+            project: Some("/p*".into()),
+            exclude_projects: vec!["/tmp/*".into(), "/private/a".into()],
             session: Some("s".into()),
             since: Some("A".into()),
             until: Some("B".into()),
@@ -715,7 +761,7 @@ mod scope_line {
         };
         assert_eq!(
             scope_line(&line),
-            "Scope: 3 sessions; harness pi; project /p; session s; since A; until B; active session excluded.\n"
+            "Scope: 3 sessions; harness pi; project /p*; excluding /tmp/*, /private/a; session s; since A; until B; active session excluded.\n"
         );
     }
 }
