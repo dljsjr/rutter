@@ -5,11 +5,10 @@ use regex::{Regex, RegexBuilder};
 
 use crate::format::{self, Format};
 use crate::harness::{Block, Harness, Row, Tool};
-use crate::query::{self, Query};
 use crate::scope::{self, Scope, SessionFile, Source};
 use crate::time::TimeRange;
 use crate::tools_output::{self, CallRow, Outcome, Report, ToolCount};
-use crate::{normalize, output, rank};
+use crate::{output, query};
 
 #[derive(Clone, Debug)]
 pub struct ToolPattern(Regex);
@@ -35,39 +34,8 @@ impl ToolPattern {
 pub struct Filters<'a> {
     pub errors: bool,
     pub tool: Option<&'a ToolPattern>,
-    pub query: Option<&'a Query>,
-}
-
-enum TextMatcher<'a> {
-    None,
-    Keyword(rank::Matcher<'a>),
-    Regex(&'a Regex),
-}
-
-impl<'a> TextMatcher<'a> {
-    fn new(query: Option<&'a Query>) -> Self {
-        match query {
-            Some(Query::Keyword(terms)) => Self::Keyword(rank::Matcher::new(terms)),
-            Some(Query::Regex(regex)) => Self::Regex(regex),
-            None => Self::None,
-        }
-    }
-
-    fn matches(&self, text: &str) -> bool {
-        match self {
-            Self::None => false,
-            Self::Keyword(matcher) => matcher.holds_every_term(&normalize::normalize(text)),
-            Self::Regex(regex) => regex.find(text).is_some(),
-        }
-    }
-
-    fn first_match(&self, text: &str) -> Option<usize> {
-        match self {
-            Self::None => None,
-            Self::Keyword(matcher) => rank::first_match(matcher, text),
-            Self::Regex(regex) => query::first_match(regex, text),
-        }
-    }
+    pub call: Option<&'a Regex>,
+    pub result: Option<&'a Regex>,
 }
 
 #[derive(Clone)]
@@ -90,10 +58,10 @@ impl Coordinate {
 }
 
 struct Call {
+    id: String,
     at: Coordinate,
     timestamp: String,
     tool: String,
-    matched: bool,
     result: Option<Results>,
 }
 
@@ -119,7 +87,6 @@ fn scan_file(
     file: &SessionFile,
     range: &TimeRange,
     filters: &Filters<'_>,
-    matcher: &TextMatcher<'_>,
 ) -> anyhow::Result<Vec<Call>> {
     let mut calls = Vec::new();
     let mut results = HashMap::new();
@@ -128,30 +95,31 @@ fn scan_file(
         match block.tool {
             Some(Tool::Call { id, name })
                 if range.contains(block.timestamp)
-                    && filters.tool.is_none_or(|tool| tool.matches(name)) =>
+                    && filters.tool.is_none_or(|tool| tool.matches(name))
+                    && filters.call.is_none_or(|regex| regex.is_match(block.text)) =>
             {
-                calls.push((
-                    id.to_owned(),
-                    Call {
-                        at: Coordinate::of(&block),
-                        timestamp: block.timestamp.to_owned(),
-                        tool: name.to_owned(),
-                        matched: matcher.matches(block.text),
-                        result: None,
-                    },
-                ));
+                calls.push(Call {
+                    id: id.to_owned(),
+                    at: Coordinate::of(&block),
+                    timestamp: block.timestamp.to_owned(),
+                    tool: name.to_owned(),
+                    result: None,
+                });
             }
             Some(Tool::Result { call_id, error }) => {
-                let matched = matcher.matches(block.text);
                 let result = results
                     .entry(call_id.to_owned())
                     .or_insert_with(|| Results {
                         quote: Coordinate::of(&block),
-                        matched,
+                        matched: false,
                         error,
                     });
                 result.error |= error;
-                if matched && !result.matched {
+                if !result.matched
+                    && filters
+                        .result
+                        .is_some_and(|regex| regex.is_match(block.text))
+                {
                     result.quote = Coordinate::of(&block);
                     result.matched = true;
                 }
@@ -161,15 +129,12 @@ fn scan_file(
     })?;
     Ok(calls
         .into_iter()
-        .filter_map(|(id, mut call)| {
-            let result = results.get(&id);
+        .filter_map(|mut call| {
+            let result = results.get(&call.id);
             if filters.errors && !result.is_some_and(|result| result.error) {
                 return None;
             }
-            if filters.query.is_some()
-                && !call.matched
-                && !result.is_some_and(|result| result.matched)
-            {
+            if filters.result.is_some() && !result.is_some_and(|result| result.matched) {
                 return None;
             }
             call.result = result.cloned();
@@ -178,84 +143,102 @@ fn scan_file(
         .collect())
 }
 
-struct Quotation<'a> {
-    at: &'a Coordinate,
-    tool: Option<&'a str>,
-    matched: bool,
+fn arguments(text: &str, tool: &str, regex: Option<&Regex>, full: bool) -> String {
+    let arguments = text
+        .strip_prefix(tool)
+        .and_then(|suffix| suffix.strip_prefix(' '))
+        .unwrap_or_default();
+    if full {
+        return arguments.to_owned();
+    }
+    let anchor = regex
+        .and_then(|regex| query::first_match(regex, text))
+        .map(|index| {
+            let prefix_chars = text[..text.len() - arguments.len()].chars().count();
+            index.saturating_sub(prefix_chars)
+        });
+    output::snippet(arguments, anchor)
 }
 
-impl Quotation<'_> {
-    fn snippet(&self, text: &str, matcher: &TextMatcher<'_>) -> String {
-        let anchor = if self.matched {
-            matcher.first_match(text)
-        } else {
-            None
-        };
-        if let Some(tool) = self.tool {
-            let arguments = text
-                .strip_prefix(tool)
-                .and_then(|suffix| suffix.strip_prefix(' '))
-                .unwrap_or_default();
-            let anchor = anchor.map(|index| {
-                let prefix_chars = text[..text.len() - arguments.len()].chars().count();
-                index.saturating_sub(prefix_chars)
-            });
-            output::snippet(arguments, anchor)
-        } else if anchor.is_some() {
-            output::snippet(text, anchor)
-        } else {
-            tools_output::ends_snippet(text)
+fn result_snippet(text: &str, regex: Option<&Regex>) -> String {
+    if let Some(anchor) = regex.and_then(|regex| query::first_match(regex, text)) {
+        output::snippet(text, Some(anchor))
+    } else {
+        tools_output::ends_snippet(text)
+    }
+}
+
+struct ResultText<'a> {
+    quote: &'a Coordinate,
+    captured: Option<(String, String)>,
+}
+
+impl ResultText<'_> {
+    fn capture(&mut self, block: &Block<'_>, regex: Option<&Regex>, full: bool) {
+        if full {
+            if let Some((_, text)) = &mut self.captured {
+                text.push_str("\n\n");
+                text.push_str(block.text);
+            } else {
+                self.captured = Some((block.entry_id.to_owned(), block.text.to_owned()));
+            }
+        } else if self.quote.key() == (block.entry_id, block.ordinal) {
+            self.captured = Some((block.entry_id.to_owned(), result_snippet(block.text, regex)));
         }
     }
 }
 
-fn read_file_snippets(
+fn read_file_calls(
     harness: Harness,
     file: &SessionFile,
     calls: Vec<(usize, &Call)>,
-    matcher: &TextMatcher<'_>,
+    filters: &Filters<'_>,
+    full: bool,
 ) -> anyhow::Result<Vec<(usize, CallRow)>> {
-    let mut wanted = HashMap::new();
+    let mut wanted_calls = HashMap::new();
+    let mut wanted_results = HashMap::new();
+    let mut kept_arguments = HashMap::new();
     for (_, call) in &calls {
-        wanted.insert(
-            call.at.key(),
-            Quotation {
-                at: &call.at,
-                tool: Some(&call.tool),
-                matched: call.matched,
-            },
-        );
+        wanted_calls.insert(call.at.key(), *call);
         if let Some(result) = &call.result {
-            wanted.insert(
-                result.quote.key(),
-                Quotation {
-                    at: &result.quote,
-                    tool: None,
-                    matched: result.matched,
+            wanted_results.insert(
+                call.id.as_str(),
+                ResultText {
+                    quote: &result.quote,
+                    captured: None,
                 },
             );
         }
     }
-    let mut snippets = HashMap::new();
     harness.read(&file.path, |row| {
-        if let Row::Block(block) = row
-            && let Some(quote) = wanted.get(&(block.entry_id, block.ordinal))
-        {
-            snippets.insert(quote.at.key(), quote.snippet(block.text, matcher));
+        let Row::Block(block) = row else { return };
+        match block.tool {
+            Some(Tool::Call { .. }) => {
+                if let Some(call) = wanted_calls.get(&(block.entry_id, block.ordinal)) {
+                    kept_arguments.insert(
+                        call.at.key(),
+                        arguments(block.text, &call.tool, filters.call, full),
+                    );
+                }
+            }
+            Some(Tool::Result { call_id, .. }) => {
+                if let Some(result) = wanted_results.get_mut(call_id) {
+                    result.capture(&block, filters.result, full);
+                }
+            }
+            None => {}
         }
     })?;
     // Like search, leave out rows whose text vanished between the two reads.
     Ok(calls
         .into_iter()
         .filter_map(|(index, call)| {
-            let snippet = |at: &Coordinate| snippets.get(&at.key()).cloned();
-            let arguments = snippet(&call.at)?;
-            let (result_entry_id, output) = match &call.result {
-                Some(result) => (
-                    Some(result.quote.entry_id.clone()),
-                    Some(snippet(&result.quote)?),
-                ),
-                None => (None, None),
+            let arguments = kept_arguments.remove(&call.at.key())?;
+            let (result_entry_id, result) = if call.result.is_some() {
+                let (entry_id, text) = wanted_results.get(call.id.as_str())?.captured.clone()?;
+                (Some(entry_id), Some(text))
+            } else {
+                (None, None)
             };
             Some((
                 index,
@@ -267,18 +250,19 @@ fn read_file_snippets(
                     outcome: call.outcome(),
                     result_entry_id,
                     arguments,
-                    output,
+                    result,
                 },
             ))
         })
         .collect())
 }
 
-fn read_snippets(
+fn read_calls(
     harness: Harness,
     files: &[SessionFile],
     calls: &[(usize, Call)],
-    matcher: &TextMatcher<'_>,
+    filters: &Filters<'_>,
+    full: bool,
 ) -> anyhow::Result<Vec<CallRow>> {
     let mut by_file = BTreeMap::<_, Vec<_>>::new();
     for (index, (file_index, call)) in calls.iter().enumerate() {
@@ -286,7 +270,9 @@ fn read_snippets(
     }
     let groups: Vec<_> = by_file
         .into_par_iter()
-        .map(|(file_index, calls)| read_file_snippets(harness, &files[file_index], calls, matcher))
+        .map(|(file_index, calls)| {
+            read_file_calls(harness, &files[file_index], calls, filters, full)
+        })
         .collect();
     let mut rows = Vec::new();
     for group in groups {
@@ -318,6 +304,7 @@ pub fn tools(
     range: &TimeRange,
     filters: Filters<'_>,
     limit: usize,
+    full: bool,
     format: Format,
 ) -> anyhow::Result<String> {
     let files = if scope.needs_nested() {
@@ -327,10 +314,9 @@ pub fn tools(
     };
     let selection = scope::select(files, scope)?;
     let files = &selection.files;
-    let matcher = TextMatcher::new(filters.query);
     let groups: Vec<_> = files
         .par_iter()
-        .map(|file| scan_file(source.harness, file, range, &filters, &matcher))
+        .map(|file| scan_file(source.harness, file, range, &filters))
         .collect();
     let mut calls = Vec::new();
     for (file_index, group) in groups.into_iter().enumerate() {
@@ -347,12 +333,12 @@ pub fn tools(
     let by_tool = count_by_tool(&calls);
     calls.truncate(limit);
     let report = Report {
-        calls: read_snippets(source.harness, files, &calls, &matcher)?,
+        calls: read_calls(source.harness, files, &calls, &filters, full)?,
         total,
         by_tool,
         scope: output::selection_scope(source.harness, &selection, scope, range),
     };
-    format::render(format, &report, |report| {
-        tools_output::render(report, filters.errors)
+    format::render(format, 2, &report, |report| {
+        tools_output::render(report, filters.errors, full)
     })
 }

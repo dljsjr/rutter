@@ -8,7 +8,7 @@ pub enum Query {
     Regex(Regex),
 }
 
-pub fn parse_regex(pattern: &str) -> Result<Query, String> {
+pub fn parse_regex(pattern: &str) -> Result<Regex, String> {
     let case_insensitive = true;
     let regex = RegexBuilder::new(pattern)
         .case_insensitive(case_insensitive)
@@ -22,7 +22,7 @@ pub fn parse_regex(pattern: &str) -> Result<Query, String> {
     if hir.properties().minimum_len() == Some(0) {
         return Err("regex must not match empty text".into());
     }
-    Ok(Query::Regex(regex))
+    Ok(regex)
 }
 
 pub(crate) fn first_match(regex: &Regex, text: &str) -> Option<usize> {

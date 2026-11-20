@@ -60,7 +60,7 @@ fn claude_code_keeps_results_in_the_same_entry_separate_by_call_id() {
                 call["tool"],
                 call["outcome"],
                 call["result_entry_id"],
-                call["output"]
+                call["result"]
             ])
         })
         .collect();
@@ -151,23 +151,81 @@ fn project_and_since_filters_keep_only_the_newer_calls_in_the_selected_project()
 }
 
 #[test]
-fn text_filters_quote_the_matching_result_block_and_do_not_pool_terms() {
-    for (flag, query) in [
-        ("--keyword", "ｍａｐｌｅ JUNCTION"),
-        ("--regex", "(?-i)Maple Junction"),
+fn call_and_result_filters_match_only_their_own_text_and_both_must_hold() {
+    for (harness, read, result, call_entries, result_entry, pending_arg) in [
+        (
+            "pi",
+            "read",
+            "Harbor log",
+            &["p06", "p02"][..],
+            "p02",
+            "tide-table",
+        ),
+        (
+            "claude-code",
+            "Read",
+            "Maple Junction",
+            &["c10", "c07", "c02"][..],
+            "c02",
+            "fare-table",
+        ),
     ] {
-        let report = report(tools("claude-code").args([flag, query]));
+        let run = |args: &[&str]| {
+            let report = report(tools(harness).args(args));
+            let calls = report["calls"].as_array().unwrap();
+            assert_eq!(report["total"], calls.len());
+            calls
+                .iter()
+                .map(|call| json!([call["entry_id"], call["tool"]]))
+                .collect::<Vec<_>>()
+        };
+        let matched = [json!([result_entry, read])];
+        let expected_calls: Vec<_> = call_entries
+            .iter()
+            .map(|entry| json!([entry, read]))
+            .collect();
+        let upper = result.to_uppercase();
+        assert_eq!(run(&["--call", "^rEaD "]), expected_calls);
+        assert_eq!(run(&["--result", &upper]), matched);
+        assert_eq!(run(&["--call", "^rEaD ", "--result", result]), matched);
+        assert_eq!(run(&["--call", &format!("(?-i)^{read} ")]), expected_calls);
+        assert!(run(&["--call", "(?-i)^rEaD "]).is_empty());
+        assert_eq!(run(&["--result", &format!("(?-i){result}")]), matched);
+        assert!(run(&["--result", &format!("(?-i){upper}")]).is_empty());
+        assert!(run(&["--call", "^bash ", "--result", result]).is_empty());
+        assert!(run(&["--tool", "bash", "--call", "^rEaD ", "--result", result]).is_empty());
+        assert!(run(&["--call", result]).is_empty());
+        assert_eq!(
+            run(&["--call", pending_arg]),
+            [json!([call_entries[0], read])]
+        );
+        assert!(run(&["--call", &format!("^{pending_arg}")]).is_empty());
+        assert!(run(&["--result", pending_arg]).is_empty());
+        assert!(run(&["--call", pending_arg, "--result", ".+"]).is_empty());
+    }
+}
+
+#[test]
+fn result_filter_quotes_the_first_matching_block_and_does_not_join_blocks() {
+    for (regex, expected) in [
+        (
+            "(?-i)Maple Junction",
+            "The next train stops at Maple Junction.",
+        ),
+        (
+            "Maple Junction|platform",
+            "Station log: the platform is open.",
+        ),
+    ] {
+        let report = report(tools("claude-code").args(["--result", regex]));
         assert_eq!(report["total"], 1);
         assert_eq!(report["calls"][0]["tool"], "Read");
         assert_eq!(report["calls"][0]["result_entry_id"], "c03");
-        assert_eq!(
-            report["calls"][0]["output"],
-            "The next train stops at Maple Junction."
-        );
+        assert_eq!(report["calls"][0]["result"], expected);
     }
-    for query in ["platform Maple", "file_path Maple"] {
+    for regex in ["(?s)platform.*Maple", "(?s)file_path.*Maple"] {
         assert_eq!(
-            report(tools("claude-code").args(["--keyword", query]))["total"],
+            report(tools("claude-code").args(["--result", regex]))["total"],
             0
         );
     }
@@ -232,19 +290,22 @@ fn the_active_session_is_excluded_unless_named_or_included() {
 
 #[test]
 fn a_successful_result_with_error_text_does_not_pass_errors() {
-    for (flag, query) in [
-        ("--keyword", "error log is empty"),
-        ("--regex", "^error log is empty$"),
-    ] {
-        let result = report(tools("claude-code").args([flag, query]));
-        assert_eq!(result["total"], 1);
-        assert_eq!(result["calls"][0]["result_entry_id"], "c06");
-        assert_eq!(result["calls"][0]["outcome"], "ok");
-        assert_eq!(
-            report(tools("claude-code").args(["--errors", flag, query]))["total"],
-            0
-        );
-    }
+    let args = [
+        "--tool",
+        "bash",
+        "--call",
+        "^bash ",
+        "--result",
+        "^error log is empty$",
+    ];
+    let result = report(tools("claude-code").args(args));
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["calls"][0]["result_entry_id"], "c06");
+    assert_eq!(result["calls"][0]["outcome"], "ok");
+    assert_eq!(
+        report(tools("claude-code").arg("--errors").args(args))["total"],
+        0
+    );
 }
 
 fn write_rows(root: &std::path::Path, file: &str, rows: &[Value]) {
@@ -356,14 +417,19 @@ fn a_later_error_makes_the_call_fail_even_when_an_earlier_block_is_quoted() {
     };
     for (options, entry, output) in [
         (&[][..], "first", "first output"),
-        (&["--keyword", "failure"][..], "later", "failure output"),
+        (&["--result", "failure"][..], "later", "failure output"),
+        (
+            &["--result", "failure", "--full"][..],
+            "first",
+            "first output\n\nfailure output",
+        ),
     ] {
         let report = run(options);
         assert_eq!(report["total"], 1);
         let call = &report["calls"][0];
         assert_eq!(call["outcome"], "error");
         assert_eq!(call["result_entry_id"], entry);
-        assert_eq!(call["output"], output);
+        assert_eq!(call["result"], output);
     }
 }
 
@@ -401,35 +467,64 @@ fn a_result_in_another_file_does_not_answer_a_call() {
 }
 
 #[test]
-fn argument_snippets_do_not_include_the_tool_name_and_center_on_the_first_match() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = format!("{}mark1{}mark2", "界".repeat(170), "x".repeat(180));
-    write_rows(
-        directory.path(),
-        "sample.jsonl",
-        &[pi_call(
-            "entry",
-            json!([
-                {"type":"toolCall", "id":"call", "name":"RéAd", "arguments":{"path": path}}
-            ]),
-        )],
-    );
-    let run = |args: &[&str]| {
-        report(
-            common::scrubbed_command()
-                .arg("--session-dir")
+fn argument_snippets_center_on_the_first_match_and_full_keeps_all_arguments() {
+    let path = format!("{}mark1{}mark2   more", "界".repeat(170), "x".repeat(180));
+    for (harness, key, row) in [
+        (
+            "pi",
+            "path",
+            pi_call(
+                "entry",
+                json!([
+                    {"type":"toolCall", "id":"call", "name":"RéAd", "arguments":{"path": path}}
+                ]),
+            ),
+        ),
+        (
+            "claude-code",
+            "file_path",
+            json!({
+                "type":"assistant", "uuid":"entry", "parentUuid":null,
+                "timestamp":"2026-01-03T09:00:02.000Z", "message":{
+                    "id":"msg_entry", "role":"assistant", "content":[
+                        {"type":"tool_use", "id":"call", "name":"RéAd", "input":{"file_path":path}}
+                    ], "stop_reason":"tool_use"
+                }
+            }),
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        write_rows(directory.path(), "sample.jsonl", &[row]);
+        let command = || {
+            let mut command = common::scrubbed_command();
+            command
+                .args(["--harness", harness, "--session-dir"])
                 .arg(directory.path())
-                .args(["tools", "--tool", "r?ad"])
-                .args(args),
-        )
-    };
-    assert_eq!(
-        run(&[])["calls"][0]["arguments"],
-        format!("{{\"path\":\"{}…", "界".repeat(151))
-    );
-    let expected = format!("…{}mark1{}…", "界".repeat(60), "x".repeat(95));
-    for args in [["--keyword", "ＭＡＲＫ１"], ["--regex", r"mark\d"]] {
-        assert_eq!(run(&args)["calls"][0]["arguments"], expected);
+                .args(["tools", "--tool", "r?ad"]);
+            command
+        };
+        let run = |args: &[&str]| report(command().args(args))["calls"][0]["arguments"].clone();
+        let prefix = format!("{{\"{key}\":\"");
+        assert_eq!(
+            run(&[]),
+            format!("{prefix}{}…", "界".repeat(160 - prefix.len()))
+        );
+        let expected = format!("…{}mark1{}…", "界".repeat(60), "x".repeat(95));
+        for pattern in ["MARK1", r"mark\d"] {
+            assert_eq!(run(&["--call", pattern]), expected);
+        }
+        let full_args = ["--call", r"mark\d", "--full"];
+        let complete = format!("{prefix}{path}\"}}");
+        assert_eq!(run(&full_args), complete);
+        let text = command().args(full_args).assert().success().stderr("");
+        assert_eq!(
+            std::str::from_utf8(&text.get_output().stdout)
+                .unwrap()
+                .lines()
+                .nth(1)
+                .unwrap(),
+            format!("    {complete}"),
+        );
     }
 }
 

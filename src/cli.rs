@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
+use regex::Regex;
 
 use crate::block::Kind;
 use crate::harness::{ActiveCaller, Environment, Harness};
@@ -111,10 +112,7 @@ pub enum Command {
         #[arg(long, value_delimiter = ',', value_name = "KINDS", help = EXCLUDE_HELP)]
         exclude: Vec<String>,
     },
-    #[command(
-        about = "List tool calls and their outcomes, newest first",
-        group(ArgGroup::new("query").args(["keyword", "regex"]))
-    )]
+    #[command(about = "List tool calls and their outcomes, newest first")]
     Tools {
         #[arg(long, help = "Only show calls the harness marked as failed")]
         errors: bool,
@@ -127,18 +125,23 @@ pub enum Command {
         tool: Option<ToolPattern>,
         #[arg(
             long,
-            value_name = "WORDS",
-            value_parser = parse_keyword,
-            help = "Words that must all occur in one call or result block, as case-insensitive substrings"
+            value_name = "REGEX",
+            value_parser = parse_regex,
+            help = "Match the call text (tool name, space, arguments as JSON), ignoring case unless the pattern uses (?-i)"
         )]
-        keyword: Option<Query>,
+        call: Option<Regex>,
         #[arg(
             long,
-            value_name = "PATTERN",
+            value_name = "REGEX",
             value_parser = parse_regex,
-            help = "Match the original call or result text, ignoring case unless the pattern uses (?-i)"
+            help = "Match any result block, ignoring case unless the pattern uses (?-i)"
         )]
-        regex: Option<Query>,
+        result: Option<Regex>,
+        #[arg(
+            long,
+            help = "Print the complete arguments and result instead of snippets"
+        )]
+        full: bool,
         #[arg(long, default_value_t = 20, value_parser = parse_limit, help = "Most calls to print")]
         limit: usize,
         #[command(flatten)]
@@ -159,7 +162,7 @@ pub enum Command {
         #[arg(
             long,
             value_name = "PATTERN",
-            value_parser = parse_regex,
+            value_parser = parse_regex_query,
             help = "Match the original block text, ignoring case unless the pattern uses (?-i)"
         )]
         regex: Option<Query>,
@@ -240,6 +243,10 @@ fn parse_limit(value: &str) -> Result<usize, &'static str> {
 
 fn parse_keyword(value: &str) -> Result<Query, &'static str> {
     crate::rank::terms(value).map(Query::Keyword)
+}
+
+fn parse_regex_query(value: &str) -> Result<Query, String> {
+    parse_regex(value).map(Query::Regex)
 }
 
 fn kind_names(kinds: &[Kind], separator: &str) -> String {

@@ -89,10 +89,17 @@ To list the tool calls that failed, use `tools --errors`:
 
 ```sh
 rutter tools --errors --project . --since 2026-11-19
-rutter tools --errors --tool bash --regex='stale' --limit 5
+rutter tools --errors --project . --since 2026-11-19 --full --limit 5 > failures.txt
 ```
 
-Each call shows its tool, its arguments, and the start and end of its output, with the entry of the call and the entry of its result. To read the full output, give the result entry to `show`. Without `--errors`, `tools` lists every call with its outcome. A failure is what the harness marked: the `bash` tool of pi marks every command that exits with a status other than zero.
+Each call shows its tool, its arguments, and the start and end of its result, with the entry of the call and the entry of its result. `--full` prints the complete arguments and result. A failure is what the harness marked: the `bash` tool of pi marks every command that exits with a status other than zero. A command piped into `tail`, or an error that a tool reports inside a successful result, is not marked.
+
+To find the calls that hit an error message, marked or not, match the result and leave out `--errors`. `--call` matches the tool name and arguments:
+
+```sh
+rutter tools --result 'working copy is stale' --since 2026-11-13
+rutter tools --tool bash --call '\bjj\b' --result 'working copy is stale' --since 2026-11-13
+```
 
 ## Search sub-agent transcripts
 

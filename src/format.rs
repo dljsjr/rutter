@@ -17,11 +17,12 @@ struct Document<'a, T> {
 
 pub fn render<T: Serialize>(
     format: Format,
+    schema_version: u32,
     report: &T,
     text: impl FnOnce(&T) -> String,
 ) -> anyhow::Result<String> {
     let document = Document {
-        schema_version: 1,
+        schema_version,
         report,
     };
     let output = match format {

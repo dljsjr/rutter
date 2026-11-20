@@ -1746,8 +1746,12 @@ fn tools_help_lists_tool_filters_and_scope_options() {
         "Only show calls the harness marked as failed",
         "--tool <PATTERN>",
         "* matches any run of characters and ? matches one character",
-        "--keyword <WORDS>",
-        "--regex <PATTERN>",
+        "--call <REGEX>",
+        "Match the call text (tool name, space, arguments as JSON), ignoring case unless the pattern uses (?-i)",
+        "--result <REGEX>",
+        "Match any result block, ignoring case unless the pattern uses (?-i)",
+        "--full",
+        "Print the complete arguments and result instead of snippets",
         "--limit <LIMIT>",
         "[default: 20]",
         "--project <PATH>",
@@ -1759,30 +1763,40 @@ fn tools_help_lists_tool_filters_and_scope_options() {
     ] {
         assert!(help.contains(text), "{text:?} missing from help: {help}");
     }
+    for removed in ["--keyword", "--regex"] {
+        assert!(!help.contains(removed), "{removed:?} still in help: {help}");
+    }
 }
 
 #[test]
-fn tools_reports_query_usage_errors_without_stdout() {
-    for (args, message) in [
-        (
-            vec!["--keyword", "stale", "--regex", "st.le"],
-            "cannot be used with",
-        ),
-        (
-            vec!["--regex", "st.le", "--keyword", "stale"],
-            "cannot be used with",
-        ),
-        (vec!["--regex", "("], "error: unclosed group"),
-        (vec!["--regex", "x*"], "regex must not match empty text"),
-        (vec!["--keyword", "   "], "keyword must contain a term"),
-    ] {
+fn tools_rejects_the_removed_text_filter_options() {
+    for option in ["--keyword", "--regex"] {
         scrubbed_command()
-            .args(["--root", "fixtures/tools/pi", "tools"])
-            .args(args)
+            .args(["--root", "fixtures/tools/pi", "tools", option, "stale"])
             .assert()
             .code(2)
             .stdout("")
-            .stderr(predicate::str::contains(message));
+            .stderr(predicate::str::contains(format!(
+                "unexpected argument '{option}' found"
+            )));
+    }
+}
+
+#[test]
+fn tools_reports_regex_usage_errors_without_stdout_for_either_filter() {
+    for option in ["--call", "--result"] {
+        for (regex, message) in [
+            ("(", "error: unclosed group"),
+            ("x*", "regex must not match empty text"),
+            ("", "regex must not match empty text"),
+        ] {
+            scrubbed_command()
+                .args(["--root", "fixtures/tools/pi", "tools", option, regex])
+                .assert()
+                .code(2)
+                .stdout("")
+                .stderr(predicate::str::contains(message));
+        }
     }
 }
 

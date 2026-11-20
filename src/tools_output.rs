@@ -21,7 +21,7 @@ pub(crate) struct CallRow {
     pub outcome: Outcome,
     pub result_entry_id: Option<String>,
     pub arguments: String,
-    pub output: Option<String>,
+    pub result: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -64,25 +64,47 @@ fn tool_label(name: &str) -> &str {
     if name.is_empty() { "\"\"" } else { name }
 }
 
-pub(crate) fn render(report: &Report, errors: bool) -> String {
+fn write_indented(output: &mut String, text: &str) {
+    for line in text.split_inclusive('\n') {
+        if line != "\n" && line != "\r\n" {
+            output.push_str("    ");
+        }
+        output.push_str(line);
+    }
+    if !text.ends_with('\n') {
+        output.push('\n');
+    }
+}
+
+pub(crate) fn render(report: &Report, errors: bool, full: bool) -> String {
     let mut output = String::new();
     for (index, call) in report.calls.iter().enumerate() {
         let _ = writeln!(
             output,
-            "{}. {}  {}  {}  session {}  entry {}\n    {}",
+            "{}. {}  {}  {}  session {}  entry {}",
             index + 1,
             call.timestamp,
             tool_label(&call.tool),
             call.outcome,
             call.session_id,
             call.entry_id,
-            call.arguments,
         );
-        if let (Some(entry), Some(text)) = (&call.result_entry_id, &call.output) {
-            let _ = writeln!(output, "    result {entry}: {text}\n");
+        if full {
+            write_indented(&mut output, &call.arguments);
         } else {
-            output.push_str("    no result\n\n");
+            let _ = writeln!(output, "    {}", call.arguments);
         }
+        if let (Some(entry), Some(text)) = (&call.result_entry_id, &call.result) {
+            if full {
+                let _ = writeln!(output, "    result {entry}:");
+                write_indented(&mut output, text);
+            } else {
+                let _ = writeln!(output, "    result {entry}: {text}");
+            }
+        } else {
+            output.push_str("    no result\n");
+        }
+        output.push('\n');
     }
     let call = if errors { "failed call" } else { "call" };
     let total = report.total;

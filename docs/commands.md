@@ -145,18 +145,21 @@ With `--since` or `--until`, the last activity, the last entry, the counts and t
 ## tools
 
 ```text
-rutter tools [--errors] [--tool <PATTERN>] [--keyword <WORDS> | --regex <PATTERN>] [--limit <N>] [SCOPE OPTIONS]
+rutter tools [--errors] [--tool <PATTERN>] [--call <REGEX>] [--result <REGEX>] [--full] [--limit <N>] [SCOPE OPTIONS]
 ```
 
-| Option              | Effect                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| `--errors`          | Only the calls that failed                                                               |
-| `--tool <PATTERN>`  | Only the tools whose name matches the pattern. `*` matches any text, `?` one character   |
-| `--keyword <WORDS>` | Only the calls whose call text or output holds every term in one block, as for `search`  |
-| `--regex <PATTERN>` | Only the calls whose call text or output matches the regular expression, as for `search` |
-| `--limit <N>`       | The most calls to print. Default 20                                                      |
+| Option             | Effect                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `--errors`         | Only the calls that failed                                                             |
+| `--tool <PATTERN>` | Only the tools whose name matches the pattern. `*` matches any text, `?` one character |
+| `--call <REGEX>`   | Only the calls whose call text matches the regular expression                          |
+| `--result <REGEX>` | Only the calls whose result has a text block that matches the regular expression       |
+| `--full`           | Print the complete arguments and result in place of snippets                           |
+| `--limit <N>`      | The most calls to print. Default 20                                                    |
 
-`tools` also takes the [scope options](#scope-options). Give `--keyword` or `--regex`, or neither, but not both. `--tool` ignores case, so `--tool bash` matches both `bash` and `Bash`.
+`tools` also takes the [scope options](#scope-options). `--tool` ignores case, so `--tool bash` matches both `bash` and `Bash`.
+
+`--call` and `--result` follow the regex rules of [`search`](#matching-and-ranking). The call text is the tool name, a space and the arguments as JSON, as `search --kinds tool_call` shows it. A call without a result never matches `--result`. With both options, a call must match both. Thus `--tool bash --call '\bjj\b' --result 'working copy is stale'` lists the jj commands that stopped with that error, whatever their outcome.
 
 Each call has one of three outcomes:
 
@@ -189,7 +192,9 @@ By tool: read 2, bash 1.
 Scope: 1 session; harness pi.
 ```
 
-The first line of a call gives its rank, timestamp, tool, outcome, session id and entry id. The second line starts the arguments of the call. The third line gives the entry of the result and the start and end of its output: the first and last 80 characters when the output is longer than 160. When `--keyword` or `--regex` matches a text, its snippet shows the first match. A call without a result shows `no result`. To read the full output, give the result entry to `show`.
+The first line of a call gives its rank, timestamp, tool, outcome, session id and entry id. The second line starts the arguments of the call. The third line gives the entry of the result and the start and end of its text: the first and last 80 characters when the text is longer than 160. When `--call` or `--result` matches, its snippet shows the first match, and the result snippet comes from the first block that matches. A call without a result shows `no result`.
+
+With `--full`, the second line and the lines after it hold the complete arguments, and a `result <ENTRY>:` line comes before the complete text of the result. A result with more than one text block has a blank line between the blocks. Each line has an indent of four spaces. A result can be very long: write `--full` output to a file, or keep `--limit` small.
 
 After the calls come the count, the number of calls for each tool, and the [Scope line](#the-scope-line). Under `--errors`, the count names `failed calls`.
 
@@ -233,16 +238,16 @@ Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:0
 
 `--format json` and `--format toon` print the result of a command as one document instead of text. TOON is a compact form of JSON for language models. Errors stay plain text on standard error.
 
-A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`, which is `1`. The number changes if a release renames or removes a key, or changes the meaning of a value. A new key does not change the number.
+A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`. Each command has its own number: `2` for `tools`, and `1` for the other commands. The number changes if a release renames or removes a key of that command, or changes the meaning of a value. A new key does not change the number.
 
 | Command    | Keys                                                                                                                                                                                   |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                           |
 | `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope` |
 | `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                         |
-| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `output`), `total`, `by_tool` (`tool`, `count`), `scope`          |
+| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope`          |
 
-`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `output` are `null`. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
+`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
 
 ```text
 $ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2

@@ -33,7 +33,10 @@ fn report() -> Report {
 
 #[test]
 fn json_writes_version_first_then_report_fields_with_null_empty_array_and_one_newline() {
-    let output = render(Format::Json, &report(), |_| panic!("text called for JSON")).unwrap();
+    let output = render(Format::Json, 1, &report(), |_| {
+        panic!("text called for JSON")
+    })
+    .unwrap();
     assert_eq!(
         output,
         "{\n  \"schema_version\": 1,\n  \"label\": \"hello\",\n  \"missing\": null,\n  \"items\": []\n}\n"
@@ -42,17 +45,20 @@ fn json_writes_version_first_then_report_fields_with_null_empty_array_and_one_ne
 
 #[test]
 fn toon_writes_version_first_then_report_fields_with_null_empty_array_and_one_newline() {
-    let output = render(Format::Toon, &report(), |_| panic!("text called for TOON")).unwrap();
+    let output = render(Format::Toon, 2, &report(), |_| {
+        panic!("text called for TOON")
+    })
+    .unwrap();
     assert_eq!(
         output,
-        "schema_version: 1\nlabel: hello\nmissing: null\nitems: []\n"
+        "schema_version: 2\nlabel: hello\nmissing: null\nitems: []\n"
     );
 }
 
 #[test]
 fn text_calls_the_renderer_once_and_returns_its_bytes_unchanged() {
     let suffix = String::from("\n\n");
-    let output = render(Format::Text, &report(), move |report| {
+    let output = render(Format::Text, 1, &report(), move |report| {
         format!("  {}{suffix}", report.label)
     })
     .unwrap();

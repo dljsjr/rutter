@@ -57,8 +57,9 @@ fn run(cli: Cli) -> Result<String, Error> {
         Command::Tools {
             errors,
             tool,
-            keyword,
-            regex,
+            call,
+            result,
+            full,
             limit,
             scope,
         } => {
@@ -66,9 +67,10 @@ fn run(cli: Cli) -> Result<String, Error> {
             let filters = rutter::tools::Filters {
                 errors,
                 tool: tool.as_ref(),
-                query: keyword.as_ref().or(regex.as_ref()),
+                call: call.as_ref(),
+                result: result.as_ref(),
             };
-            rutter::tools::tools(&source, &scope, &range, filters, limit, cli.format)?
+            rutter::tools::tools(&source, &scope, &range, filters, limit, full, cli.format)?
         }
         Command::Search {
             keyword,

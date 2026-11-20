@@ -285,5 +285,5 @@ pub fn search(
         not_searched,
         scope: output::selection_scope(source.harness, &selection, scope, range),
     };
-    format::render(format, &report, render_text)
+    format::render(format, 1, &report, render_text)
 }

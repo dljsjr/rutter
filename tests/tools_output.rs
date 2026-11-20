@@ -51,55 +51,54 @@ fn text_quotes_an_empty_tool_name_but_documents_keep_it_empty() {
 }
 
 #[test]
-fn unmatched_output_joins_its_first_and_last_eighty_collapsed_characters() {
+fn unmatched_result_joins_its_first_and_last_eighty_collapsed_characters() {
     let report: Value = serde_json::from_str(&run(tools("pi").arg("--format=json"))).unwrap();
-    let output = report["calls"][1]["output"].as_str().unwrap();
+    let result = report["calls"][1]["result"].as_str().unwrap();
     assert_eq!(
-        output,
+        result,
         concat!(
             "Chart check began at the east light. The route crossed the harbor, turned past t",
             "…",
             " chart. Inspect the next tide table before departure. Command exited with code 2",
         )
     );
-    assert_eq!(output.chars().count(), 161);
+    assert_eq!(result.chars().count(), 161);
 }
 
 #[test]
-fn text_filters_match_call_arguments_or_results_and_center_matching_output() {
-    for (flag, stale, bearings) in [
-        ("--keyword", "STALE", "bearings chart.txt"),
-        ("--regex", "st.le", r"bearings\.txt"),
+fn result_snippets_center_on_the_first_match_and_call_filters_leave_them_unanchored() {
+    let row = |flag, regex| {
+        let report: Value =
+            serde_json::from_str(&run(tools("pi").args(["--format=json", flag, regex]))).unwrap();
+        assert_eq!(report["total"], 1);
+        assert_eq!(report["calls"][0]["entry_id"], "p02");
+        assert_eq!(report["calls"][0]["tool"], "bash");
+        report["calls"][0].clone()
+    };
+    for (stale, bearings) in [
+        ("STALE|departure", r"bearings.*chart\.txt"),
+        ("st.le", r"bearings\.txt"),
     ] {
-        let row = |query| {
-            let report: Value =
-                serde_json::from_str(&run(tools("pi").args(["--format=json", flag, query])))
-                    .unwrap();
-            assert_eq!(report["total"], 1);
-            assert_eq!(report["calls"][0]["entry_id"], "p02");
-            assert_eq!(report["calls"][0]["tool"], "bash");
-            report["calls"][0].clone()
-        };
         assert_eq!(
-            row(stale)["output"],
+            row("--result", stale)["result"],
             concat!(
                 "…he old tower, and reached the channel. The bearing list was ",
                 "stale. The south light was still on, but the last buoy had drifted beyond the edge of the printed ch…",
             )
         );
-        let arguments = row(bearings);
+        let arguments = row("--call", bearings);
         assert_eq!(
             arguments["arguments"],
             r#"{"command":"grep -f bearings.txt chart.txt"}"#
         );
         assert!(
-            arguments["output"]
+            arguments["result"]
                 .as_str()
                 .unwrap()
                 .starts_with("Chart check began at the east light.")
         );
         assert!(
-            arguments["output"]
+            arguments["result"]
                 .as_str()
                 .unwrap()
                 .ends_with("Command exited with code 2")
@@ -167,7 +166,7 @@ fn json_lists_every_key_in_order_and_keeps_null_for_a_missing_result() {
         output,
         concat!(
             "{\n",
-            "  \"schema_version\": 1,\n",
+            "  \"schema_version\": 2,\n",
             "  \"calls\": [\n",
             "    {\n",
             "      \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000093\",\n",
@@ -177,7 +176,7 @@ fn json_lists_every_key_in_order_and_keeps_null_for_a_missing_result() {
             "      \"outcome\": \"none\",\n",
             "      \"result_entry_id\": null,\n",
             "      \"arguments\": \"{\\\"path\\\":\\\"tide-table.txt\\\"}\",\n",
-            "      \"output\": null\n",
+            "      \"result\": null\n",
             "    }\n",
             "  ],\n",
             "  \"total\": 3,\n",
@@ -214,8 +213,8 @@ fn toon_lists_every_key_in_order_with_the_same_facts_as_json() {
     assert_eq!(
         run("pi", "toon", &["--limit", "1"]),
         concat!(
-            "schema_version: 1\n",
-            "calls[1]{session_id,entry_id,timestamp,tool,outcome,result_entry_id,arguments,output}:\n",
+            "schema_version: 2\n",
+            "calls[1]{session_id,entry_id,timestamp,tool,outcome,result_entry_id,arguments,result}:\n",
             "  aaaaaaaa-0000-4000-8000-000000000093,p06,\"2026-01-03T09:00:06.000Z\",read,none,null,\"{\\\"path\\\":\\\"tide-table.txt\\\"}\",null\n",
             "total: 3\n",
             "by_tool[2]{tool,count}:\n",
@@ -243,6 +242,122 @@ fn toon_lists_every_key_in_order_with_the_same_facts_as_json() {
                 assert_eq!(json["by_tool"], serde_json::json!([]));
             }
         }
+    }
+}
+
+#[test]
+fn full_pi_preserves_the_complete_result_and_its_blank_lines_in_text_and_documents() {
+    const ARGUMENTS: &str = r#"{"command":"grep -f bearings.txt chart.txt"}"#;
+    const RESULT_BODY: &str = "Chart check began at the east light. The route crossed the harbor, turned past the old tower, and reached the channel. The bearing list was stale. The south light was still on, but the last buoy had drifted beyond the edge of the printed chart. Inspect the next tide table before departure.";
+    let render = |format| {
+        run(tools("pi").args([
+            "--errors", "--full", "--result", "stale", "--format", format,
+        ]))
+    };
+    assert_eq!(
+        render("text"),
+        format!(
+            concat!(
+                "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02\n",
+                "    {}\n",
+                "    result p04:\n",
+                "    {}\n\n\n",
+                "    Command exited with code 2\n\n",
+                "1 failed call.\nBy tool: bash 1.\nScope: 1 session; harness pi.\n",
+            ),
+            ARGUMENTS, RESULT_BODY
+        )
+    );
+    let json: Value = serde_json::from_str(&render("json")).unwrap();
+    let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+    assert_eq!(json, toon);
+    assert_eq!(json["schema_version"], 2);
+    assert_eq!(json["total"], 1);
+    assert_eq!(json["calls"][0]["result_entry_id"], "p04");
+    assert_eq!(json["calls"][0]["arguments"], ARGUMENTS);
+    assert_eq!(
+        json["calls"][0]["result"],
+        format!("{RESULT_BODY}\n\n\nCommand exited with code 2")
+    );
+}
+
+#[test]
+fn full_claude_code_joins_all_result_blocks_even_when_only_the_second_matches() {
+    let render = |format| {
+        run(tools("claude-code").args([
+            "--tool", "read", "--result", "Maple", "--full", "--format", format,
+        ]))
+    };
+    assert_eq!(
+        render("text"),
+        concat!(
+            "1. 2026-01-04T09:00:02.000Z  Read  ok  session 11111111-0000-4000-8000-000000000093  entry c02\n",
+            "    {\"file_path\":\"station.txt\"}\n",
+            "    result c03:\n",
+            "    Station log: the platform is open.\n\n",
+            "    The next train stops at Maple Junction.\n\n",
+            "1 call.\nBy tool: Read 1.\nScope: 1 session; harness claude-code.\n",
+        )
+    );
+    let json: Value = serde_json::from_str(&render("json")).unwrap();
+    let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+    assert_eq!(json, toon);
+    assert_eq!(json["schema_version"], 2);
+    assert_eq!(json["total"], 1);
+    assert_eq!(
+        json["calls"][0]["arguments"],
+        r#"{"file_path":"station.txt"}"#
+    );
+    assert_eq!(json["calls"][0]["result_entry_id"], "c03");
+    assert_eq!(
+        json["calls"][0]["result"],
+        "Station log: the platform is open.\n\nThe next train stops at Maple Junction."
+    );
+}
+
+#[test]
+fn full_obeys_limit_and_keeps_missing_results_null() {
+    for (harness, session, entry, timestamp, tool, total, counts, arguments) in [
+        (
+            "pi",
+            "aaaaaaaa-0000-4000-8000-000000000093",
+            "p06",
+            "2026-01-03T09:00:06.000Z",
+            "read",
+            3,
+            "read 2, bash 1",
+            r#"{"path":"tide-table.txt"}"#,
+        ),
+        (
+            "claude-code",
+            "11111111-0000-4000-8000-000000000093",
+            "c10",
+            "2026-01-04T09:00:10.000Z",
+            "Read",
+            5,
+            "Read 3, Bash 2",
+            r#"{"file_path":"fare-table.txt"}"#,
+        ),
+    ] {
+        let render =
+            |format| run(tools(harness).args(["--limit", "1", "--full", "--format", format]));
+        assert_eq!(
+            render("text"),
+            format!(
+                "1. {timestamp}  {tool}  none  session {session}  entry {entry}\n    {arguments}\n    no result\n\nShowing 1 of {total} calls.\nBy tool: {counts}.\nScope: 1 session; harness {harness}.\n"
+            ),
+        );
+        let json: Value = serde_json::from_str(&render("json")).unwrap();
+        let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+        assert_eq!(json, toon);
+        assert_eq!(json["total"], total);
+        assert_eq!(
+            json["calls"],
+            serde_json::json!([{
+                "session_id": session, "entry_id": entry, "timestamp": timestamp, "tool": tool,
+                "outcome": "none", "result_entry_id": null, "arguments": arguments, "result": null,
+            }])
+        );
     }
 }
 
