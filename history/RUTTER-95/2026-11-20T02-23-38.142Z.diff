@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-95.md
++++ b/RUTTER-95.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Revise the skill from the sprint 13 field test"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-20T02:23:38.080Z
+-updated_at: 2026-11-20T02:23:38.080Z
++updated_at: 2026-11-20T02:23:38.142Z
+ ---
+ 
+ # Revise the skill from the sprint 13 field test
+ 
+ Field test 2026-11-19 (field-failures, field-stale). Both correct and thorough. Skill fixes: tools --errors --regex undercounts an error message (4 vs 18): count with search --kinds tool_result and read each hit; unmarked failures (pipes, background exit codes, fling_spawn/fling_close errors inside ok results); tools --regex matches call or output; tool_call text is name + space + JSON; parallel calls share one entry; what-happened-next show example; --until for one day; --limit 1 for totals; isError/toolCallId/toolName in pi line fields; rutter reads pi and Claude Code only. Ships as 0.3.1 on acceptance.
++
++---
++
++# Activity Log
++
++## 2026-11-20T02:23:38.142Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT
