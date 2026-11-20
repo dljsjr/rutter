@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-97.md
++++ b/RUTTER-97.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Split the tools text filter into --call and --result, add --full"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: "r97"
+ reporter: AGENT
+ created_at: 2026-11-20T04:27:53.952Z
+-updated_at: 2026-11-20T04:27:53.952Z
++updated_at: 2026-11-20T04:31:28.246Z
+ ---
+ 
+ # Split the tools text filter into --call and --result, add --full
+ 
+ See sprint-14.md Behavior, Design and Tests. Files: src/cli.rs, src/main.rs, src/tools.rs, src/tools_output.rs, src/format.rs and their tests.
++
++---
++
++# Activity Log
++
++## 2026-11-20T04:31:28.246Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → r97
