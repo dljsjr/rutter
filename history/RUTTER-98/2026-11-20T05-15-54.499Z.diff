@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-98.md
++++ b/RUTTER-98.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Revise the skill from the sprint 14 field test"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-20T05:15:29.573Z
+-updated_at: 2026-11-20T05:15:29.639Z
++updated_at: 2026-11-20T05:15:54.499Z
+ ---
+ 
+ # Revise the skill from the sprint 14 field test
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-20T05:15:29.639Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-20T05:15:54.499Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
