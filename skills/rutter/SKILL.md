@@ -70,14 +70,14 @@ Use a regular expression when you know the form of the text but not its words.
 
    The same day in both options covers that day. Each call has `tool`, the `entry_id` of the call, the `result_entry_id`, and two snippets: `arguments`, the start of the call's arguments, and `result`, the start and end of the result. `by_tool` counts the calls for each tool. Raise `--limit` until `total` equals the number of calls. Add `--nested` when the work may have run in sub-agents.
 
-2. The marks are wrong in both directions. pi's `bash` tool marks every command with a non-zero exit status, so a `grep` that found nothing and a test meant to fail are failures. And a real failure can be unmarked: a command piped into `tail` or `head`, or followed by `;` and another command, reports the status of the last command, and a tool can report an error inside a successful result, such as the exit code of a background process or a sub-agent that stopped after it started. Read each result before you call a failure a problem, and say that unmarked failures are not in the list.
+2. The marks are wrong in both directions. pi's `bash` tool marks every command with a non-zero exit status, so a `grep` that found nothing and a test meant to fail are failures. And a real failure can be unmarked: a command piped into `tail` or `head`, or followed by `;` and another command, reports the status of the last command, and a tool can report an error inside a successful result, such as the exit code of a background process or a sub-agent that stopped after it started. Harness notifications can report failures too, such as the exit status of a background process or the end of a sub-agent: search them with `--kinds custom_message`. Read each result before you call a failure a problem, and say what the list cannot hold.
 3. To find or count the calls that hit an error message, leave out `--errors`, which misses the unmarked ones, and match the result:
 
    ```sh
    rutter --format toon tools --result 'PATTERN' --since DAY --nested --limit 500
    ```
 
-   Each call comes with its command and its outcome. `--call` matches the call text: the tool name, a space and the arguments as JSON. With both, a call must match both, as in `--tool bash --call '\bjj\b' --result 'working copy is stale'`. `--tool` takes a name pattern, where `*` and `?` are wildcards and case is ignored. `--limit 1` gives `total` without the calls. Read each call before you count it: a result that only quotes the message, such as a note or an earlier search, matches too.
+   Each call comes with its command and its outcome. `--call` matches the call text: the tool name, a space and the arguments as JSON. With both, a call must match both, as in `--tool bash --call '\bjj\b' --result 'working copy is stale'`. `--tool` takes a name pattern, where `*` and `?` are wildcards and case is ignored. `--limit 1` gives `total` without the calls. Read each call before you count it: a result that only quotes the message, such as a note or an earlier search, matches too. Count events, not calls: one result can report several, and a retry can repeat one that an earlier call reported.
 
 4. To read calls in full, add `--full`, which prints the complete arguments and result in place of the snippets. A result can be very long, so write the output to a file:
 
@@ -85,7 +85,9 @@ Use a regular expression when you know the form of the text but not its words.
    out=$(mktemp) && rutter --format json tools --errors --project . --since DAY --until DAY --full > "$out"
    ```
 
-5. To see what the agent did after a failure, such as a retry or a fix, use `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 3 --kinds assistant,tool_call,tool_result`, and for what led to the call, `--before 3 --after 0 --kinds user,assistant,tool_call`. Parallel calls share one entry, so `show` prints all of them: pick the `tool_call` block whose text starts with the call's `arguments`.
+   For an open question such as "what went wrong", write every call of the period, not only `--errors`, and search the results for error text with your own patterns. Sorted by session and time, the same file shows what followed each failure.
+
+5. To see what the agent did after a failure, such as a retry or a fix, use `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 3 --kinds assistant,tool_call,tool_result`, and for what led to the call, `--before 3 --after 0 --kinds user,assistant,tool_call`. Parallel calls share one entry and one `entry_id`, so tell them apart by `arguments`; `show` prints all of them, so pick the `tool_call` block whose text starts with the call's `arguments`.
 
 Without `--errors`, `tools` lists every call with its `outcome`: `ok`, `error`, or `none` when the call has no result with text, because the run stopped or the result was an image.
 
@@ -126,7 +128,7 @@ Use this when the evidence for a question or a bug is in a transcript.
    rutter --format toon sessions --project . --limit 5
    ```
 
-   Rows are newest first. Each has `last_activity`, `cwd`, `name`, `first_user_snippet` and `last_entry_id`. If the list is empty, repeat it with the other `--harness`: the project may live in the other store. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop. When they are older, read the end of the session too, and keep the notes for the wider picture. Output times are UTC: convert before you compare them with local times in the notes.
+   Rows are newest first. Each has `started`, `last_activity`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet` and `last_entry_id`. If the list is empty, repeat it with the other `--harness`: the project may live in the other store. When the project's notes have an entry later than the newest `last_activity`, answer from the notes and stop. When they are older, read the end of the session too, and keep the notes for the wider picture. Output times are UTC: convert before you compare them with local times in the notes.
 
 2. Open the end of the chosen session as conversation only:
 
@@ -152,9 +154,9 @@ Use this for activity over days, in one project with `--project` or across proje
 
    Leave out `--project` for all projects. Say which range you used for words such as "last week". Days are local, but output times are UTC, so evening work shows on the next UTC date. Repeat the listing with the other `--harness` when the user may also work there, because one command reads one store. In a sub-agent, add `--include-active`, or your parent's session is missing; it also brings back your own session, which you then leave out.
 
-2. Tell the user's sessions from automated ones. A nested id, with a `/`, is a sub-agent. A session with one or two user messages in a temporary directory is usually a test run. In Claude Code's store, a session named after a pi session, such as `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`, is a copy of pi work: label it as such, and count it once, from the pi store.
+2. Tell the user's sessions from automated ones. A nested id, with a `/`, is a sub-agent. A session with one or two user messages in a temporary directory is usually a test run. In Claude Code's store, a session named after a pi session, such as `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`, is a copy of pi work: label it as such, and count it once, from the pi store. A copy can have no name: its tool names are pi's, in lower case, such as `bash`, where Claude Code's own are capitalized, such as `Bash`. When no pi original exists, the copy is the only record: count it.
 3. Read what you need with scripts on `--format json` output. Search hits carry only a snippet: read a hit's full text with `show --around ENTRY_ID --before 0 --after 0`. To read a whole session, show its last entry with a large `--before`, such as `--before 100000`, and add `--kinds user,assistant` for the conversation only. `show --format json` gives `kinds` and `entries`, each entry with `id`, `timestamp` and `blocks` of `kind` and `text`.
-4. Before you count, read each hit: a hit is a block, and a block that only quotes the text, such as a note, a skill or an earlier search, matches too. Hits carry no `cwd`. To place a hit, use its session's `cwd` from `sessions`, or its parent's for a sub-agent, the part of its id before `/`. A `cwd` is where a session ran, which is not always the project: an agent can work on several projects from its own workspace.
+4. Before you count, read each hit: a hit is a block, and a block that only quotes the text, such as a note, a skill or an earlier search, matches too. Hits carry no `cwd`. To place a hit, use its session's `cwd` from `sessions`, or its parent's for a sub-agent, the part of its id before `/`. A `cwd` is where a session ran, which is not always the project: an agent can work on several projects from its own workspace. For a tool call, a `cd` at the start of its arguments names where the command ran.
 
 ## Read a large window
 
