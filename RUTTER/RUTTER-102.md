@@ -1,12 +1,13 @@
 ---
 title: "Revise the skill from the sprint 15 field test"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-20T16:59:56.226Z
-updated_at: 2026-11-20T17:00:08.077Z
+updated_at: 2026-11-20T17:45:24.391Z
 ---
 
 # Revise the skill from the sprint 15 field test
@@ -25,3 +26,8 @@ Field test 2026-11-20 (field-week 5m49s, field-stale3 12m45s). Both correct. Ski
 ## 2026-11-20T17:00:08.077Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-20T17:45:24.391Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

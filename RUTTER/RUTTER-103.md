@@ -1,12 +1,13 @@
 ---
 title: "Consolidate the skill: general rules over one-off recipes"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-20T17:31:01.061Z
-updated_at: 2026-11-20T17:36:18.762Z
+updated_at: 2026-11-20T17:45:24.391Z
 ---
 
 # Consolidate the skill: general rules over one-off recipes
@@ -29,3 +30,8 @@ User request 2026-11-20: pass over skills/rutter/SKILL.md to replace accumulated
 ## 2026-11-20T17:36:18.762Z
 
 - **description**: updated
+
+## 2026-11-20T17:45:24.391Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
