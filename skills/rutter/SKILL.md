@@ -20,6 +20,7 @@ rutter has two uses:
 | "Where did we leave off", "what did we do yesterday" in a project                  | [Find where a session ended](#find-where-a-session-ended) |
 | An error code, a task key, an id or a path, but not its words                      | [Find a pattern](#find-a-pattern)                         |
 | What happened in a session, this one or another: injected messages, what ran, when | [Inspect a session](#inspect-a-session)                   |
+| "What failed", a failed command, "how often did this error happen"                 | [Find what failed](#find-what-failed)                     |
 | "What have I been working on", yesterday across projects, "how often did X happen" | [Summarize a period](#summarize-a-period)                 |
 
 ## Recall a discussion
@@ -57,7 +58,23 @@ Use a regular expression when you know the form of the text but not its words.
 
 2. The pattern matches the text as written and ignores case unless it starts with `(?-i)`. It must not match empty text: write `x+`, not `x*`. `\n` matches a line break, `.` does not unless the pattern starts with `(?s)`, and `^` and `$` match at the ends of the whole block unless it starts with `(?m)`. Hits come newest first, and `score` is null.
 3. Open a hit with `show`, as in step 5 of [Recall a discussion](#recall-a-discussion). `--before 0 --after 0` prints only the hit's entry, with its full text.
-4. When the question needs every match, such as a count or a list of errors, follow [Summarize a period](#summarize-a-period).
+4. For failed commands, follow [Find what failed](#find-what-failed). When the question needs every match of other text, such as a count, follow [Summarize a period](#summarize-a-period).
+
+## Find what failed
+
+1. List the failed tool calls:
+
+   ```sh
+   rutter --format toon tools --errors --project . --since DAY
+   ```
+
+   Each call has `tool`, `arguments`, the `entry_id` of the call, the `result_entry_id`, and `output`, the start and end of the result. `by_tool` counts the calls for each tool. Raise `--limit` until `total` equals the number of calls. Add `--nested` when the work may have run in sub-agents.
+
+2. A failure is what the harness marked. pi's `bash` tool marks every command with a non-zero exit status, so a `grep` that found nothing is a failure too. Read the output before you call a failure a problem.
+3. Narrow the list with `--tool` and a name pattern, where `*` and `?` are wildcards and case is ignored, and with `--keyword=` or `--regex=`, which match the call or its output. `tools --errors --regex='PATTERN'` counts how often an error happened.
+4. Read the full output with `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 0`, and what led to the call with `show SESSION_ID --around ENTRY_ID --before 3 --after 0 --kinds user,assistant,tool_call`.
+
+Without `--errors`, `tools` lists every call with its `outcome`: `ok`, `error`, or `none` when the call has no result with text, because the run stopped or the result was an image.
 
 ## Inspect a session
 
@@ -70,7 +87,7 @@ Use this when the evidence for a question or a bug is in a transcript.
    rutter --format toon search --regex='PATTERN' --kinds custom_message --session SESSION_ID --limit 500
    ```
 
-   In pi, a message that an extension or the harness adds to the conversation, such as a notification, is a `custom_message`. Commands are `tool_call`, and their output is `tool_result`. Raise `--limit` until `total` equals the number of hits. Hits come newest first: for a timeline, read them in reverse.
+   In pi, a message that an extension or the harness adds to the conversation, such as a notification, is a `custom_message`. Commands are `tool_call`, and their output is `tool_result`; `rutter tools --session SESSION_ID` lists the commands with their outcome. Raise `--limit` until `total` equals the number of hits. Hits come newest first: for a timeline, read them in reverse.
 
 3. Read each hit with the entries around it:
 
@@ -138,7 +155,7 @@ end=$(mktemp) && rutter show SESSION_ID --around ENTRY_ID --before 60 --after 0 
 
 ## Narrow the scope
 
-`search` and `sessions` take the same scope options:
+`search`, `sessions` and `tools` take the same scope options:
 
 | Option             | Effect                                                                                                                                                                                                                                                                                                                                        |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -153,7 +170,7 @@ end=$(mktemp) && rutter show SESSION_ID --around ENTRY_ID --before 60 --after 0 
 
 ## Other session stores
 
-- Some setups keep session files directly in one directory, such as `~/agent-sessions`. Name it with `--session-dir DIR`. It works with all three commands, but not with `--project`.
+- Some setups keep session files directly in one directory, such as `~/agent-sessions`. Name it with `--session-dir DIR`. It works with every command, but not with `--project`.
 - `--harness claude-code` reads Claude Code's history in `~/.claude/projects`. Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. Inside Claude Code it therefore reads Claude Code's store. Pass `--harness pi` there to read pi sessions.
 - `--harness pi` reads the first of: the session directory in `PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, `~/.sandpiper/agent/sessions` when `AI_AGENT` is `sandpiper`, and `~/.pi/agent/sessions`. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
 - `--root DIR` names another root with one folder for each working directory.

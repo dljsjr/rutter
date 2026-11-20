@@ -54,6 +54,22 @@ fn run(cli: Cli) -> Result<String, Error> {
             let (scope, range) = scope_options(harness, scope, &env)?;
             rutter::sessions::sessions(&source, &scope, &range, limit, cli.format)?
         }
+        Command::Tools {
+            errors,
+            tool,
+            keyword,
+            regex,
+            limit,
+            scope,
+        } => {
+            let (scope, range) = scope_options(harness, scope, &env)?;
+            let filters = rutter::tools::Filters {
+                errors,
+                tool: tool.as_ref(),
+                query: keyword.as_ref().or(regex.as_ref()),
+            };
+            rutter::tools::tools(&source, &scope, &range, filters, limit, cli.format)?
+        }
         Command::Search {
             keyword,
             regex,

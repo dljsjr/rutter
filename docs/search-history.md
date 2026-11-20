@@ -83,6 +83,17 @@ rutter search --regex='RUTTER-\d+' --project . --limit 5
 
 The pattern ignores case. The newest match comes first, and the hits have no score. Keep the `=` in `--regex=`, as for `--keyword=`. A pattern that can match empty text, such as `x*`, is an error. Use `x+` instead.
 
+## Find failed tool calls
+
+To list the tool calls that failed, use `tools --errors`:
+
+```sh
+rutter tools --errors --project . --since 2026-11-19
+rutter tools --errors --tool bash --regex='stale' --limit 5
+```
+
+Each call shows its tool, its arguments, and the start and end of its output, with the entry of the call and the entry of its result. To read the full output, give the result entry to `show`. Without `--errors`, `tools` lists every call with its outcome. A failure is what the harness marked: the `bash` tool of pi marks every command that exits with a status other than zero.
+
 ## Search sub-agent transcripts
 
 A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:

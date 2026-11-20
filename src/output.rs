@@ -3,7 +3,7 @@ use crate::scope::{Scope, Selection, Target};
 use crate::time::TimeRange;
 use std::fmt::Write;
 
-pub fn snippet(text: &str, anchor: Option<usize>) -> String {
+pub(crate) fn collapse_whitespace(text: &str, anchor: Option<usize>) -> (String, usize) {
     let mut result = String::new();
     let mut whitespace = false;
     let mut emitted = 0;
@@ -24,6 +24,11 @@ pub fn snippet(text: &str, anchor: Option<usize>) -> String {
             whitespace = false;
         }
     }
+    (result, position)
+}
+
+pub fn snippet(text: &str, anchor: Option<usize>) -> String {
+    let (result, position) = collapse_whitespace(text, anchor);
     let start = position.saturating_sub(60);
     let count = result.chars().count();
     let mut snippet = String::new();

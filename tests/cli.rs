@@ -1732,6 +1732,96 @@ fn search_help_lists_the_kind_names_and_says_kinds_replaces_the_default() {
 }
 
 #[test]
+fn tools_help_lists_tool_filters_and_scope_options() {
+    let output = scrubbed_command()
+        .args(["tools", "--help"])
+        .assert()
+        .success()
+        .stderr("");
+    let help = std::str::from_utf8(&output.get_output().stdout).unwrap();
+    for text in [
+        "Usage: rutter tools [OPTIONS]",
+        "List tool calls and their outcomes, newest first",
+        "--errors",
+        "Only show calls the harness marked as failed",
+        "--tool <PATTERN>",
+        "* matches any run of characters and ? matches one character",
+        "--keyword <WORDS>",
+        "--regex <PATTERN>",
+        "--limit <LIMIT>",
+        "[default: 20]",
+        "--project <PATH>",
+        "--session <SESSION_ID>",
+        "--include-active",
+        "--nested",
+        "--since <TIME>",
+        "--until <TIME>",
+    ] {
+        assert!(help.contains(text), "{text:?} missing from help: {help}");
+    }
+}
+
+#[test]
+fn tools_reports_query_usage_errors_without_stdout() {
+    for (args, message) in [
+        (
+            vec!["--keyword", "stale", "--regex", "st.le"],
+            "cannot be used with",
+        ),
+        (
+            vec!["--regex", "st.le", "--keyword", "stale"],
+            "cannot be used with",
+        ),
+        (vec!["--regex", "("], "error: unclosed group"),
+        (vec!["--regex", "x*"], "regex must not match empty text"),
+        (vec!["--keyword", "   "], "keyword must contain a term"),
+    ] {
+        scrubbed_command()
+            .args(["--root", "fixtures/tools/pi", "tools"])
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains(message));
+    }
+}
+
+#[test]
+fn tools_rejects_project_with_a_session_directory() {
+    for args in [
+        [
+            "--session-dir",
+            "fixtures/tools/pi/--Users-me-proj-tools--",
+            "tools",
+            "--project",
+            "/work",
+        ],
+        [
+            "tools",
+            "--project",
+            "/work",
+            "--session-dir",
+            "fixtures/tools/pi/--Users-me-proj-tools--",
+        ],
+    ] {
+        scrubbed_command().args(args).assert().code(2).stdout("")
+            .stderr("the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n");
+    }
+    scrubbed_command()
+        .env(
+            "PI_CODING_AGENT_SESSION_DIR",
+            "fixtures/tools/pi/--Users-me-proj-tools--",
+        )
+        .args(["tools", "--project", "/work"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(
+            "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n",
+        );
+}
+
+#[test]
 fn every_command_and_option_has_a_description() {
     use clap::CommandFactory;
     let mut command = rutter::cli::Cli::command();

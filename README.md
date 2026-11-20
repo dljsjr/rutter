@@ -4,13 +4,14 @@ rutter is a command-line tool that searches the session files of coding agents. 
 
 rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. rutter gets the text from the files and then ranks the matches with BM25, a standard ranking method for text search.
 
-rutter has three commands:
+rutter has four commands:
 
 | Command    | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
 | `search`   | Finds the blocks of text that contain each keyword or match a pattern |
 | `show`     | Shows all the messages around one entry of a session                  |
 | `sessions` | Shows the sessions, newest first, with the last entry of each session |
+| `tools`    | Shows the tool calls, newest first, and which of them failed          |
 
 The repository is also a pi package and a Claude Code plugin. Each one gives an agent the `rutter` command and a [skill](skills/rutter/SKILL.md). The skill tells the agent how to use rutter for prompts such as "what did we decide about X?" and "where did we leave off?", and how to find evidence in a session, such as the time that a message arrived.
 
@@ -23,6 +24,7 @@ You can use rutter to:
 - Find a previous discussion with a keyword search, then read all the messages around the best hit.
 - Continue previous work. Show the latest sessions of a project, then read the end of one session.
 - Find the output of a tool. Search the tool calls and the tool results, and not only the messages.
+- Find the tool calls that failed, with the command and the end of its output.
 - Examine what happened in a session, also in the session that is active now. For example, find each message that an extension added, and read the messages around it.
 - Search the session files of sub-agents. A sub-agent writes its session file below the session that started it.
 - Give data to scripts and agents. Each command can print JSON, or TOON, a compact format for language models.
@@ -32,6 +34,7 @@ You can use rutter to:
 - Keyword search with BM25 ranking in six kinds of text: user, assistant, thinking, tool calls, tool results and extension messages.
 - Unicode normalization, so that `Harbor`, `ＨＡＲＢＯＲ` and `harbor` are the same keyword.
 - Regular expression search with `--regex`, with the newest match first.
+- A list of tool calls with the outcome of each call, and of the failed calls with `tools --errors`.
 - A count of the matches in the kinds of text that a search does not include. Thus an empty result does not hide a discussion in tool output.
 - Scope by project, by session and by time. `--since` and `--until` accept a local day or a timestamp.
 - No search of the active session. rutter does not search the session that operates it, so that an agent does not find its own prompt.

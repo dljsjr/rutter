@@ -9,6 +9,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 | `search`   | Find the blocks of text that contain every keyword term or match a regex     |
 | `show`     | Print the complete conversation around one entry of a session                |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
+| `tools`    | List the tool calls in scope, newest first, with the outcome of each call    |
 
 `rutter --help` and `rutter <COMMAND> --help` print a one-line description of every command and option.
 
@@ -141,9 +142,60 @@ A session with a name has a `name:` line before the last line. To open the end o
 
 With `--since` or `--until`, the last activity, the last entry, the counts and the first user message describe only the entries in that time. Thus `--until` shows where a session stood at that time.
 
+## tools
+
+```text
+rutter tools [--errors] [--tool <PATTERN>] [--keyword <WORDS> | --regex <PATTERN>] [--limit <N>] [SCOPE OPTIONS]
+```
+
+| Option              | Effect                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `--errors`          | Only the calls that failed                                                               |
+| `--tool <PATTERN>`  | Only the tools whose name matches the pattern. `*` matches any text, `?` one character   |
+| `--keyword <WORDS>` | Only the calls whose call text or output holds every term in one block, as for `search`  |
+| `--regex <PATTERN>` | Only the calls whose call text or output matches the regular expression, as for `search` |
+| `--limit <N>`       | The most calls to print. Default 20                                                      |
+
+`tools` also takes the [scope options](#scope-options). Give `--keyword` or `--regex`, or neither, but not both. `--tool` ignores case, so `--tool bash` matches both `bash` and `Bash`.
+
+Each call has one of three outcomes:
+
+| Outcome | Meaning                                                                                         |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| `error` | The harness marked a result of the call as failed                                               |
+| `ok`    | The call has a result, and the harness did not mark it as failed                                |
+| `none`  | The call has no result with text, for example because the run stopped or the result is an image |
+
+rutter takes the outcome from the harness and does not read it from the text. The `bash` tool of pi marks every command that exits with a status other than zero, so a `grep` that finds nothing is a failure.
+
+The calls come newest first. A call is in the time range by its own time. Its result belongs to it even when the result comes after `--until`.
+
+```text
+$ rutter --root fixtures/tools/pi tools
+1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06
+    {"path":"tide-table.txt"}
+    no result
+
+2. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02
+    {"command":"grep -f bearings.txt chart.txt"}
+    result p04: Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2
+
+3. 2026-01-03T09:00:02.000Z  read  ok  session aaaaaaaa-0000-4000-8000-000000000093  entry p02
+    {"path":"harbor.txt"}
+    result p03: Harbor log: the east light is green.
+
+3 calls.
+By tool: read 2, bash 1.
+Scope: 1 session; harness pi.
+```
+
+The first line of a call gives its rank, timestamp, tool, outcome, session id and entry id. The second line starts the arguments of the call. The third line gives the entry of the result and the start and end of its output: the first and last 80 characters when the output is longer than 160. When `--keyword` or `--regex` matches a text, its snippet shows the first match. A call without a result shows `no result`. To read the full output, give the result entry to `show`.
+
+After the calls come the count, the number of calls for each tool, and the [Scope line](#the-scope-line). Under `--errors`, the count names `failed calls`.
+
 ## Scope options
 
-`search` and `sessions` take these options:
+`search`, `sessions` and `tools` take these options:
 
 | Option             | Effect                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -160,7 +212,7 @@ With `--since` or `--until`, the last activity, the last entry, the counts and t
 
 ## The Scope line
 
-`search` and `sessions` end with a `Scope` line. Its clauses are in this order. If a clause does not apply, rutter does not print it:
+`search`, `sessions` and `tools` end with a `Scope` line. Its clauses are in this order. If a clause does not apply, rutter does not print it:
 
 ```text
 Scope: 1 session; harness pi; project /Users/me/proj-b; since 2026-01-02T06:00:00.000Z; active session excluded.
@@ -188,8 +240,9 @@ A document holds the same facts as the text. Each document contains all the keys
 | `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                           |
 | `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope` |
 | `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                         |
+| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `output`), `total`, `by_tool` (`tool`, `count`), `scope`          |
 
-`total` counts the hits or sessions before `--limit`. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
+`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `output` are `null`. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `session`, `since`, `until`, `nested` and `active_excluded`.
 
 ```text
 $ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2

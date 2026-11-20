@@ -6,6 +6,7 @@ use crate::block::Kind;
 use crate::harness::{ActiveCaller, Environment, Harness};
 use crate::query::{Query, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
+use crate::tools::ToolPattern;
 
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
 const EXCLUDE_HELP: &str =
@@ -59,7 +60,7 @@ impl Cli {
         } else {
             harness.default_location(env)
         };
-        if matches!(&self.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } if scope.project.is_some())
+        if matches!(&self.command, Command::Search { scope, .. } | Command::Sessions { scope, .. } | Command::Tools { scope, .. } if scope.project.is_some())
             && matches!(location, Location::SessionDir(_))
         {
             return Err(if self.session_dir.is_some() {
@@ -109,6 +110,39 @@ pub enum Command {
         kinds: Vec<String>,
         #[arg(long, value_delimiter = ',', value_name = "KINDS", help = EXCLUDE_HELP)]
         exclude: Vec<String>,
+    },
+    #[command(
+        about = "List tool calls and their outcomes, newest first",
+        group(ArgGroup::new("query").args(["keyword", "regex"]))
+    )]
+    Tools {
+        #[arg(long, help = "Only show calls the harness marked as failed")]
+        errors: bool,
+        #[arg(
+            long,
+            value_name = "PATTERN",
+            value_parser = ToolPattern::parse,
+            help = "Match the whole tool name, ignoring case. * matches any run of characters and ? matches one character"
+        )]
+        tool: Option<ToolPattern>,
+        #[arg(
+            long,
+            value_name = "WORDS",
+            value_parser = parse_keyword,
+            help = "Words that must all occur in one call or result block, as case-insensitive substrings"
+        )]
+        keyword: Option<Query>,
+        #[arg(
+            long,
+            value_name = "PATTERN",
+            value_parser = parse_regex,
+            help = "Match the original call or result text, ignoring case unless the pattern uses (?-i)"
+        )]
+        regex: Option<Query>,
+        #[arg(long, default_value_t = 20, value_parser = parse_limit, help = "Most calls to print")]
+        limit: usize,
+        #[command(flatten)]
+        scope: ScopeArgs,
     },
     #[command(
         about = "Find blocks by keyword or regular expression",
