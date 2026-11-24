@@ -1,12 +1,12 @@
 ---
 title: "Sprint 17: failed replies"
-status: NOT STARTED
+status: IN PROGRESS
 kind: TASK
 priority: HIGH
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: USER
 created_at: 2026-11-24T05:04:43.345Z
-updated_at: 2026-11-24T05:14:07.056Z
+updated_at: 2026-11-24T05:15:14.372Z
 ---
 
 # Sprint 17: failed replies
@@ -20,3 +20,8 @@ Sprint document: .sandpiper/docs/sprints/sprint-17.md. The error message of a fa
 ## 2026-11-24T05:14:07.056Z
 
 - **description**: updated
+
+## 2026-11-24T05:15:14.372Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT

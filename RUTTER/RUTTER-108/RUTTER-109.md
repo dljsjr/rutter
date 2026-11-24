@@ -1,12 +1,12 @@
 ---
 title: "Readers give failed replies an error block"
-status: NOT STARTED
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-24T05:04:43.417Z
-updated_at: 2026-11-24T05:14:07.134Z
+updated_at: 2026-11-24T05:21:00.633Z
 ---
 
 # Readers give failed replies an error block
@@ -20,3 +20,12 @@ Kind::Error outside Kind::ALL; pi errorMessage of an error reply that stopped th
 ## 2026-11-24T05:14:07.134Z
 
 - **description**: updated
+
+## 2026-11-24T05:15:14.372Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
+
+## 2026-11-24T05:21:00.633Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
