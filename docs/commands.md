@@ -128,6 +128,8 @@ Stopped at fork <ENTRY_ID>. Continuations: <ID>, <ID>.
 
 To follow one branch, run `show` again with `--around` set to a continuation id.
 
+If the session id names files in more than one folder, for example because the history of a project was copied to another project, `show` stops and lists the files. To read one of them, give its folder with `--session-dir`.
+
 ## sessions
 
 ```text

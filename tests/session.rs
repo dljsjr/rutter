@@ -258,9 +258,15 @@ fn matching_session_files_are_an_error_instead_of_choosing_one() {
     let error = context(root.path(), "session", "a", 0, 0)
         .unwrap_err()
         .to_string();
-    assert!(
-        error.contains("ambiguous") && error.contains("session"),
-        "{error}"
+    let first = root.path().join("other-project/other-time_session.jsonl");
+    let second = root.path().join("project/time_session.jsonl");
+    assert_eq!(
+        error,
+        format!(
+            "ambiguous session session: 2 files match: {}, {}. Name the folder of one with --session-dir",
+            first.display(),
+            second.display()
+        )
     );
 }
 

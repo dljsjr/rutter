@@ -24,15 +24,24 @@ fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFil
     } else {
         scope::list(source)?
     };
-    let mut matching = files
+    let mut matching: Vec<_> = files
         .into_iter()
-        .filter(|file| file.session_id == session_id);
-    match (matching.next(), matching.next()) {
-        (Some(file), None) => Ok(file),
-        (Some(_), Some(_)) => {
-            anyhow::bail!("ambiguous session {session_id}: multiple matching files")
+        .filter(|file| file.session_id == session_id)
+        .collect();
+    match matching.len() {
+        0 => Err(session_not_found(source, session_id)),
+        1 => Ok(matching.remove(0)),
+        count => {
+            matching.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+            let paths = matching
+                .iter()
+                .map(|file| file.path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            anyhow::bail!(
+                "ambiguous session {session_id}: {count} files match: {paths}. Name the folder of one with --session-dir"
+            )
         }
-        (None, _) => Err(session_not_found(source, session_id)),
     }
 }
 
