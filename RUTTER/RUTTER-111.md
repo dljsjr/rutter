@@ -1,12 +1,13 @@
 ---
 title: "Field-test fixes after sprint 17"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-24T05:53:43.464Z
-updated_at: 2026-11-24T05:54:58.854Z
+updated_at: 2026-11-24T06:03:33.144Z
 ---
 
 # Field-test fixes after sprint 17
@@ -25,3 +26,8 @@ From the sprint 17 field tests (2026-11-23): (1) show's ambiguous-session error 
 ## 2026-11-24T05:54:58.854Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-24T06:03:33.144Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
