@@ -67,7 +67,7 @@ If the active session was one of the files and rutter left it out, the `Scope` l
 
 ## Nested sessions
 
-A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. The fling extension for pi writes `<SESSION>/subagents/<NAME>-<ID>.jsonl`, and Claude Code writes `<SESSION>/subagents/agent-<NAME>-<HASH>.jsonl`. `--nested` adds these nested sessions to `search`, `sessions` and `tools`.
+A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. A sub-agent extension for pi can write `<SESSION>/subagents/<NAME>-<ID>.jsonl`, and Claude Code writes `<SESSION>/subagents/agent-<NAME>-<HASH>.jsonl`. `--nested` adds these nested sessions to `search`, `sessions` and `tools`.
 
 rutter does not use the file layout of a specific extension. The directory of a session is next to the session file, with the name of the file without `.jsonl`. A nested session is any `.jsonl` file below that directory, at any depth, if its first line starts a session of the harness:
 
