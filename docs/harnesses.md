@@ -56,7 +56,7 @@ The active session is the session that rutter runs in. rutter leaves it out, so 
 | Harness       | The variables that name the active session                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------------- |
 | `pi`          | `PI_SESSION_FILE` or `PI_SESSION_ID`, which pi's bash tool sets for every command that an agent runs |
-| `claude-code` | `CLAUDE_CODE_SESSION_ID`, and the Claude Code copies that the pi session in `PI_SESSION_FILE` names  |
+| `claude-code` | `CLAUDE_CODE_SESSION_ID`                                                                             |
 
 | Caller              | Left out                                                                                                 |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -97,4 +97,4 @@ Claude Code writes one line for each part of a reply. rutter joins the lines of 
 - A failed request next to its retry.
 - Text that Claude Code put in next to another message.
 
-A program that runs `claude -p` also writes sessions to the store of Claude Code. These sessions repeat what the program's own sessions hold. A pi extension that uses Claude Code as its model is one such program. It records the ids of its Claude Code sessions in the pi session. Thus rutter leaves out those copies together with the active pi session.
+A program that runs Claude Code for its own sessions, such as a pi extension that uses Claude Code as its model, also writes sessions to the store of Claude Code. These sessions repeat what the program's own sessions hold. rutter does not know which program wrote a Claude Code session, so it treats such copies as ordinary sessions. An agent in a pi session that runs through Claude Code can find its own conversation in the Claude Code store.

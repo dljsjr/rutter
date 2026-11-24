@@ -80,14 +80,12 @@ fn claude_code_starts_sessions_only_with_a_session_id_key() {
 }
 
 #[test]
-fn active_caller_uses_the_selected_harness_and_its_linked_sessions() {
+fn active_caller_uses_the_variables_of_the_selected_harness() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("active.jsonl");
     std::fs::write(
         &path,
-        r#"{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"copy"}}
-{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":""}}
-"#,
+        r#"{"type":"custom","customType":"my-ext/link","data":{"sessionId":"copy"}}"#,
     )
     .unwrap();
     let env = |key: &str| match key {
@@ -96,11 +94,11 @@ fn active_caller_uses_the_selected_harness_and_its_linked_sessions() {
         "CLAUDE_CODE_SESSION_ID" => Some("claude-caller".into()),
         _ => None,
     };
-    let pi = Harness::Pi.active_caller(&env).unwrap();
+    let pi = Harness::Pi.active_caller(&env);
     assert_eq!(pi.ids, ["pi-caller"]);
     assert_eq!(pi.file.as_deref(), Some(path.as_path()));
-    let claude = Harness::ClaudeCode.active_caller(&env).unwrap();
-    assert_eq!(claude.ids, ["claude-caller", "copy"]);
+    let claude = Harness::ClaudeCode.active_caller(&env);
+    assert_eq!(claude.ids, ["claude-caller"]);
     assert_eq!(claude.file, None);
 }
 
@@ -181,78 +179,4 @@ fn caller_detection_follows_ai_agent() {
         };
         assert_eq!(Harness::detect(&env), expected, "{value:?}");
     }
-}
-
-#[test]
-fn linked_sessions_reads_ids_in_order() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("active.jsonl");
-    std::fs::write(
-        &path,
-        r#"{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"one"}}
-{"type":"custom","customType":"pccp/cc-session","data":{"ccSessionId":"two"}}
-"#,
-    )
-    .unwrap();
-    assert_eq!(
-        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
-        ["one", "two"]
-    );
-}
-
-#[test]
-fn linked_sessions_deduplicates_ids_at_first_appearance() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("active.jsonl");
-    let lines: Vec<_> = ["one", "two", "one", "three", "two"].into_iter().map(|id| format!(r#"{{"type":"custom","customType":"pccp/cc-session","data":{{"ccSessionId":"{id}"}}}}"#)).collect();
-    std::fs::write(&path, lines.join("\n")).unwrap();
-    assert_eq!(
-        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
-        ["one", "two", "three"]
-    );
-}
-
-#[test]
-fn linked_sessions_ignores_unrelated_entries_and_malformed_lines() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("active.jsonl");
-    std::fs::write(&path, concat!(
-        "{not json}\n",
-        "{\"type\":\"custom\",\"customType\":\"other\",\"data\":{\"ccSessionId\":\"wrong\"}}\n",
-        "{\"type\":\"custom_message\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"wrong\"}}\n",
-        "{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"right\",\"model\":\"m\"}}\n"
-    )).unwrap();
-    assert_eq!(
-        rutter::harness::pi::linked_claude_code_sessions(&path).unwrap(),
-        ["right"]
-    );
-}
-
-#[test]
-fn linked_sessions_skips_non_utf8_lines_and_keeps_links_before_and_after_them() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), b"{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"one\"}}\n\xff\n{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"bad\"},\"extra\":\"\xff\"}\n{\"type\":\"custom\",\"customType\":\"pccp/cc-session\",\"data\":{\"ccSessionId\":\"two\"}}\n\xc3").unwrap();
-    assert_eq!(
-        rutter::harness::pi::linked_claude_code_sessions(file.path()).unwrap(),
-        ["one", "two"]
-    );
-}
-
-#[test]
-fn linked_sessions_accepts_an_empty_file() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    assert!(
-        rutter::harness::pi::linked_claude_code_sessions(file.path())
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn linked_sessions_reports_a_missing_file() {
-    let directory = tempfile::tempdir().unwrap();
-    assert!(
-        rutter::harness::pi::linked_claude_code_sessions(&directory.path().join("missing"))
-            .is_err()
-    );
 }

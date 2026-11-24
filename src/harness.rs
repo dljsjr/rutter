@@ -1,6 +1,6 @@
 pub mod claude_code;
 mod json;
-pub mod pi;
+mod pi;
 
 use clap::ValueEnum;
 use std::ffi::OsString;
@@ -163,32 +163,21 @@ impl Harness {
         }
     }
 
-    pub fn active_caller(self, env: &Environment<'_>) -> anyhow::Result<ActiveCaller> {
+    pub fn active_caller(self, env: &Environment<'_>) -> ActiveCaller {
         let variable = match self {
             Self::Pi => "PI_SESSION_ID",
             Self::ClaudeCode => "CLAUDE_CODE_SESSION_ID",
         };
-        let mut ids: Vec<_> = env(variable)
+        let ids = env(variable)
             .and_then(|value| value.into_string().ok())
+            .filter(|id| !id.is_empty())
             .into_iter()
             .collect();
-        let pi_file = pi::caller_file(env);
         let file = match self {
-            Self::Pi => pi_file,
-            Self::ClaudeCode => {
-                if let Some(path) = pi_file {
-                    ids.extend(pi::linked_claude_code_sessions(&path).map_err(|error| {
-                        anyhow::anyhow!(
-                            "cannot read the active session file {}: {error}",
-                            path.display()
-                        )
-                    })?);
-                }
-                None
-            }
+            Self::Pi => pi::caller_file(env),
+            Self::ClaudeCode => None,
         };
-        ids.retain(|id| !id.is_empty());
-        Ok(ActiveCaller { ids, file })
+        ActiveCaller { ids, file }
     }
 
     pub fn default_location(self, env: &Environment<'_>) -> Location {

@@ -26,7 +26,7 @@ A pi session that runs through a Claude Code provider leaves a copy in this stor
 - uses pi's lower-case tool names, such as `bash`, where Claude Code's own are `Bash`;
 - is often named after the pi session, as in `<HARNESS>:<PI-SESSION-ID>` or `<HARNESS> — <AGENT>`.
 
-rutter leaves out the copies of the pi session that runs it, together with that session.
+rutter treats copies as ordinary sessions, so it does not leave out the copy of the pi session that runs it: when you search this store from such a session, drop the hits from your own conversation.
 
 ## The session file
 

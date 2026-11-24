@@ -538,88 +538,43 @@ fn the_pi_harness_still_finds_three_harbor_matches_in_the_pi_fixtures() {
     );
 }
 
-fn linked_session_file() -> tempfile::NamedTempFile {
+fn pi_session_file() -> tempfile::NamedTempFile {
     let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), format!(r#"{{"type":"custom","customType":"pccp/cc-session","data":{{"ccSessionId":"{SESSION_A}"}}}}"#)).unwrap();
+    std::fs::write(
+        file.path(),
+        format!(
+            r#"{{"type":"custom","customType":"my-ext/link","data":{{"sessionId":"{SESSION_A}"}}}}"#
+        ),
+    )
+    .unwrap();
     file
 }
 
 #[test]
-fn active_pi_copy_is_excluded_from_claude_code_search() {
-    let file = linked_session_file();
-    let mut command = command();
-    command
-        .env("PI_SESSION_FILE", file.path())
-        .args(["search", "--keyword", "harbor"]);
-    let output = stdout(command);
-    assert!(
-        output.ends_with("Scope: 1 session; harness claude-code; active session excluded.\n"),
-        "{output}"
-    );
-    assert_eq!(hits(&output).len(), 1);
-}
-
-#[test]
-fn unreadable_active_file_reports_a_runtime_error() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("missing");
-    let reason = std::fs::File::open(&path).unwrap_err();
-    command()
-        .env("PI_SESSION_FILE", &path)
-        .args(["search", "--keyword", "harbor"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "cannot read the active session file {}: {reason}\n",
-            path.display()
-        ));
-}
-
-#[test]
-fn include_active_does_not_read_the_active_file() {
-    let directory = tempfile::tempdir().unwrap();
-    command()
-        .env("PI_SESSION_FILE", directory.path().join("missing"))
-        .args(["search", "--keyword", "harbor", "--include-active"])
-        .assert()
-        .success()
-        .stdout(predicates::str::ends_with(
-            "Scope: 2 sessions; harness claude-code.\n",
-        ));
-}
-
-#[test]
-fn explicit_session_does_not_read_the_active_file() {
-    let directory = tempfile::tempdir().unwrap();
-    command()
-        .env("PI_SESSION_FILE", directory.path().join("missing"))
-        .args(["search", "--keyword", "harbor", "--session", SESSION_A])
-        .assert()
-        .success()
-        .stdout(predicates::str::ends_with(format!(
-            "Scope: 1 session; harness claude-code; session {SESSION_A}.\n"
-        )));
-}
-
-#[test]
-fn active_pi_copy_is_kept_when_requested() {
-    let file = linked_session_file();
-    for options in [vec!["--include-active"], vec!["--session", SESSION_A]] {
-        let mut command = command();
-        command
-            .env("PI_SESSION_FILE", file.path())
+fn claude_code_does_not_read_the_pi_session_file() {
+    let file = pi_session_file();
+    let missing = file.path().with_extension("missing");
+    for path in [file.path().as_os_str(), missing.as_os_str(), "".as_ref()] {
+        command()
+            .env("PI_SESSION_FILE", path)
             .args(["search", "--keyword", "harbor"])
-            .args(&options);
-        let output = stdout(command);
-        assert_eq!(hits(&output).len(), if options.len() == 1 { 4 } else { 3 });
-        assert!(!output.contains("active session excluded"));
+            .assert()
+            .success()
+            .stdout(predicates::str::ends_with(
+                "Scope: 2 sessions; harness claude-code.\n",
+            ));
+        command()
+            .env("PI_SESSION_FILE", path)
+            .arg("sessions")
+            .assert()
+            .success()
+            .stdout(sessions_text());
     }
 }
 
 #[test]
-fn linked_and_direct_active_ids_are_combined() {
-    let file = linked_session_file();
+fn claude_code_session_id_alone_names_the_active_session() {
+    let file = pi_session_file();
     command()
         .env("PI_SESSION_FILE", file.path())
         .env("CLAUDE_CODE_SESSION_ID", SESSION_B)
@@ -627,13 +582,13 @@ fn linked_and_direct_active_ids_are_combined() {
         .assert()
         .success()
         .stdout(predicates::str::ends_with(
-            "Scope: 0 sessions; harness claude-code; active session excluded.\n",
+            "Scope: 1 session; harness claude-code; active session excluded.\n",
         ));
 }
 
 #[test]
 fn pi_ignores_the_active_session_file() {
-    let file = linked_session_file();
+    let file = pi_session_file();
     for path in [
         file.path().to_path_buf(),
         file.path().with_extension("missing"),
@@ -655,58 +610,4 @@ fn pi_ignores_the_active_session_file() {
                 "Scope: 2 sessions; harness pi.\n",
             ));
     }
-}
-
-#[test]
-fn sessions_applies_the_linked_active_session_rules() {
-    let file = linked_session_file();
-    let missing = file.path().with_extension("missing");
-    command()
-        .env("PI_SESSION_FILE", file.path())
-        .arg("sessions")
-        .assert()
-        .success()
-        .stdout(predicates::str::ends_with(
-            "Scope: 1 session; harness claude-code; active session excluded.\n",
-        ));
-    command().env("PI_SESSION_FILE", file.path()).env("CLAUDE_CODE_SESSION_ID", SESSION_B).arg("sessions").assert().success().stdout("No sessions with entries.\nScope: 0 sessions; harness claude-code; active session excluded.\n");
-    for path in [file.path(), missing.as_path()] {
-        command()
-            .env("PI_SESSION_FILE", path)
-            .args(["sessions", "--include-active"])
-            .assert()
-            .success()
-            .stdout(sessions_text());
-        command()
-            .env("PI_SESSION_FILE", path)
-            .args(["sessions", "--session", SESSION_A])
-            .assert()
-            .success()
-            .stdout(predicates::str::ends_with(format!(
-                "Scope: 1 session; harness claude-code; session {SESSION_A}.\n"
-            )));
-    }
-    let reason = std::fs::File::open(&missing).unwrap_err();
-    command()
-        .env("PI_SESSION_FILE", &missing)
-        .arg("sessions")
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "cannot read the active session file {}: {reason}\n",
-            missing.display()
-        ));
-}
-
-#[test]
-fn an_empty_active_file_variable_names_no_file() {
-    command()
-        .env("PI_SESSION_FILE", "")
-        .args(["search", "--keyword", "harbor"])
-        .assert()
-        .success()
-        .stdout(predicates::str::ends_with(
-            "Scope: 2 sessions; harness claude-code.\n",
-        ));
 }

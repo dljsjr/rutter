@@ -349,7 +349,7 @@ impl ScopeArgs {
         let caller = if self.include_active || self.session.is_some() {
             ActiveCaller::default()
         } else {
-            harness.active_caller(env)?
+            harness.active_caller(env)
         };
         let home = env("HOME");
         let home = home.as_deref().map(Path::new);
