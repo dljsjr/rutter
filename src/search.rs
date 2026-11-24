@@ -40,6 +40,39 @@ struct Candidate {
 }
 
 type KindCounts = [usize; Kind::ALL.len()];
+
+struct Kinds<'a> {
+    searched: &'a [Kind],
+    unsearched: Vec<Kind>,
+}
+
+impl<'a> Kinds<'a> {
+    fn new(searched: &'a [Kind]) -> Self {
+        // Unsearched matches show that an empty result can hide a conversation,
+        // which a search of opt-in kinds alone does not ask about.
+        let unsearched = if searched.iter().all(|kind| kind.is_opt_in()) {
+            Vec::new()
+        } else {
+            Kind::ALL
+                .into_iter()
+                .filter(|kind| !searched.contains(kind))
+                .collect()
+        };
+        Self {
+            searched,
+            unsearched,
+        }
+    }
+
+    /// Whether a block of this kind is searched, counted as not searched, or neither.
+    fn searched(&self, kind: Kind) -> Option<bool> {
+        if self.searched.contains(&kind) {
+            Some(true)
+        } else {
+            self.unsearched.contains(&kind).then_some(false)
+        }
+    }
+}
 type Match = (Option<f64>, Candidate);
 
 struct Scan<S, C> {
@@ -66,7 +99,7 @@ impl<S, C> Scan<S, C> {
 fn scan<S: Send, C: Send>(
     harness: Harness,
     files: &[SessionFile],
-    searched: &[Kind],
+    kinds: &Kinds<'_>,
     range: &TimeRange,
     new_stats: impl Fn() -> S + Sync,
     merge_stats: impl Fn(&mut S, S) + Sync,
@@ -86,10 +119,9 @@ fn scan<S: Send, C: Send>(
                 if !range.contains(block.timestamp) {
                     return;
                 }
-                let searched = searched.contains(&block.kind);
-                if !searched && block.kind.is_opt_in() {
+                let Some(searched) = kinds.searched(block.kind) else {
                     return;
-                }
+                };
                 visit(&mut scan, file_index, &block, searched);
             })?;
             Ok(scan)
@@ -114,7 +146,7 @@ impl Matcher<'_> {
         &self,
         harness: Harness,
         files: &[SessionFile],
-        searched: &[Kind],
+        kinds: &Kinds<'_>,
         range: &TimeRange,
     ) -> anyhow::Result<(Vec<Match>, KindCounts)> {
         match self {
@@ -122,7 +154,7 @@ impl Matcher<'_> {
                 let scan = scan(
                     harness,
                     files,
-                    searched,
+                    kinds,
                     range,
                     || rank::Stats::new(terms),
                     rank::Stats::merge,
@@ -151,7 +183,7 @@ impl Matcher<'_> {
                 let scan = scan(
                     harness,
                     files,
-                    searched,
+                    kinds,
                     range,
                     || (),
                     |(), ()| (),
@@ -251,10 +283,11 @@ pub fn search(
         Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),
         Query::Regex(regex) => Matcher::Regex(regex),
     };
-    let (mut matches, counts) = matcher.scan(source.harness, files, searched, range)?;
-    let not_searched = Kind::ALL
+    let kinds = Kinds::new(searched);
+    let (mut matches, counts) = matcher.scan(source.harness, files, &kinds, range)?;
+    let not_searched = kinds
+        .unsearched
         .into_iter()
-        .filter(|kind| !searched.contains(kind))
         .map(|kind| output::NotSearched {
             kind,
             count: counts[kind as usize],

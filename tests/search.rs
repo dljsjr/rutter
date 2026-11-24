@@ -1443,13 +1443,7 @@ fn error_blocks_are_searched_only_when_named_and_never_counted_as_not_searched()
 fn a_regex_over_error_lists_the_failed_requests_that_stopped_the_agent() {
     let pi = tools_search("pi", &["--regex", ".", "--kinds", "error"]);
     assert_eq!(pi["searched"], json!(["error"]));
-    assert!(
-        pi["not_searched"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|count| count["kind"] != "error")
-    );
+    assert_eq!(pi["not_searched"], json!([]));
     assert_eq!(
         hit_entries(&pi),
         [("p09".into(), "429 rate limit markerratelimit".into())]
@@ -1461,5 +1455,47 @@ fn a_regex_over_error_lists_the_failed_requests_that_stopped_the_agent() {
             "c11".into(),
             "API Error: markerapierror Can't reach the API server".into()
         )]
+    );
+}
+
+#[test]
+fn a_search_of_opt_in_kinds_alone_reports_nothing_as_not_searched() {
+    let output = scrubbed_command()
+        .args([
+            "--root",
+            "fixtures/tools/pi",
+            "search",
+            "--regex",
+            ".",
+            "--kinds",
+            "error",
+        ])
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    assert!(
+        String::from_utf8(output)
+            .unwrap()
+            .ends_with("1 match in error.\nScope: 1 session; harness pi.\n")
+    );
+    let mixed = tools_search("pi", &["--regex", ".", "--kinds", "user,error"]);
+    let kinds: Vec<_> = mixed["not_searched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|count| count["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "assistant",
+            "thinking",
+            "tool_call",
+            "tool_result",
+            "custom_message"
+        ]
     );
 }

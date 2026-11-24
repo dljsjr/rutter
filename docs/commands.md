@@ -68,7 +68,7 @@ A kind is a type of text in a session. There are six conversation kinds:
 | `tool_result`    | Tool result text                                   | No      |
 | `custom_message` | Messages that extensions put into the conversation | No      |
 
-One more kind, `error`, holds the error message of a failed request that stopped the agent. A search reads it only when you name it, for example with `--kinds error` or `--kinds all,error`. `all` does not include it, and the `Not searched` line does not count it. `--regex='.'` matches every block, so this command lists the failed requests of a period, newest first:
+One more kind, `error`, holds the error message of a failed request that stopped the agent. A search reads it only when you name it, for example with `--kinds error` or `--kinds all,error`. `all` does not include it, and the `Not searched` line does not count it. A search of `error` alone prints no `Not searched` line, because it does not ask about the conversation. `--regex='.'` matches every block, so this command lists the failed requests of a period, newest first:
 
 ```sh
 rutter search --regex='.' --kinds error --since 2026-11-13
