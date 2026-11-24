@@ -86,12 +86,11 @@ fn scan<S: Send, C: Send>(
                 if !range.contains(block.timestamp) {
                     return;
                 }
-                visit(
-                    &mut scan,
-                    file_index,
-                    &block,
-                    searched.contains(&block.kind),
-                );
+                let searched = searched.contains(&block.kind);
+                if !searched && block.kind.is_opt_in() {
+                    return;
+                }
+                visit(&mut scan, file_index, &block, searched);
             })?;
             Ok(scan)
         })

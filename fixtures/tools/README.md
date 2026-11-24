@@ -8,6 +8,8 @@ A result uses the tool name of its call. If the call is missing from the file, T
 
 In Claude Code, lines `c03` and `c04` join into entry `c03`. Its blocks use the first line's timestamp. Calls in `p06` and `c10` have no result.
 
+The sessions also hold failed replies, which give no tool blocks. `p06` is an aborted reply and gives no `error` block. `p08` failed with `markerretried`, and pi retried it in `p09`, so it gives only its thinking. `p09` failed with `markerratelimit` before the user message `p10`, so it gives one `error` block. `c11` is a Claude Code `isApiErrorMessage` reply, and its text `markerapierror` is one `error` block.
+
 | Harness       | Session                                                              | Entry  | Timestamp                  | Block | Call ID            | Tool   | Error |
 | ------------- | -------------------------------------------------------------------- | ------ | -------------------------- | ----: | ------------------ | ------ | ----- |
 | `pi`          | `aaaaaaaa-0000-4000-8000-000000000093`                               | `p02`  | `2026-01-03T09:00:02.000Z` |     2 | `toolu_pi_bash`    | `bash` | -     |

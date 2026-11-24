@@ -119,7 +119,7 @@ pub enum Command {
         #[arg(
             long,
             value_delimiter = ',',
-            help = format!("Kinds to print, replacing the default of all kinds: {}, or all", kind_names(&Kind::ALL, ", "))
+            help = format!("Kinds to print, replacing the default of every kind: {}", kind_list())
         )]
         kinds: Vec<String>,
         #[arg(long, value_delimiter = ',', value_name = "KINDS", help = EXCLUDE_HELP)]
@@ -277,11 +277,19 @@ fn kind_names(kinds: &[Kind], separator: &str) -> String {
         .join(separator)
 }
 
+fn kind_list() -> String {
+    format!(
+        "{}, or all for every kind but {}",
+        kind_names(&Kind::SHOWN, ", "),
+        kind_names(&Kind::OPT_IN, ", ")
+    )
+}
+
 fn kinds_help() -> String {
     format!(
-        "Kinds to search, replacing the default {}: {}, or all",
+        "Kinds to search, replacing the default {}: {}",
         kind_names(&DEFAULT_KINDS, ","),
-        kind_names(&Kind::ALL, ", ")
+        kind_list()
     )
 }
 
@@ -290,7 +298,7 @@ pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>,
 }
 
 pub fn shown_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
-    selected_kinds(kinds, exclude, &Kind::ALL)
+    selected_kinds(kinds, exclude, &Kind::SHOWN)
 }
 
 fn selected_kinds(
@@ -300,7 +308,7 @@ fn selected_kinds(
 ) -> Result<Vec<Kind>, String> {
     let parse = |name: &str, option: &str| -> Result<Kind, String> {
         name.parse().map_err(|_| {
-            let names = kind_names(&Kind::ALL, ", ");
+            let names = kind_names(&Kind::SHOWN, ", ");
             let all = if option == "--kinds" { ", all" } else { "" };
             format!("invalid {option} kind '{name}'; valid names: {names}{all}")
         })
@@ -326,6 +334,7 @@ fn selected_kinds(
     }
     Ok(Kind::ALL
         .into_iter()
+        .chain(Kind::OPT_IN)
         .filter(|kind| selected.contains(kind))
         .collect())
 }

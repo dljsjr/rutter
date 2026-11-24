@@ -7,7 +7,7 @@ fn session_and_anchor_header_has_no_search_summary() {
     let window = ContextWindow {
         session_id: "session-one".into(),
         anchor_id: "anchor-two".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![],
         fork: None,
     };
@@ -51,7 +51,7 @@ fn empty_anchor_has_marker_placeholder_and_final_blank_line() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "2026-01-01T09:00:02.000Z".into(),
@@ -71,7 +71,7 @@ fn anchor_block_renders_kind_and_text_without_placeholder() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
@@ -94,7 +94,7 @@ fn entries_keep_window_order_and_only_anchor_has_marker() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![
             ContextEntry {
                 id: "z-before".into(),
@@ -137,7 +137,7 @@ fn multiline_text_keeps_unicode_blank_lines_and_original_whitespace() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
@@ -166,7 +166,7 @@ fn trailing_newlines_and_blank_lines_are_preserved_without_an_extra_text_line() 
         let window = ContextWindow {
             session_id: "s".into(),
             anchor_id: "anchor".into(),
-            kinds: Kind::ALL.to_vec(),
+            kinds: Kind::SHOWN.to_vec(),
             entries: vec![ContextEntry {
                 id: "anchor".into(),
                 timestamp: "time".into(),
@@ -191,7 +191,7 @@ fn fork_notice_follows_final_entry_with_continuation_ids() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![
             ContextEntry {
                 id: "anchor".into(),
@@ -225,7 +225,7 @@ fn all_block_kinds_and_repeated_kinds_keep_original_order_in_one_entry() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
@@ -275,7 +275,7 @@ fn text_longer_than_a_search_snippet_is_rendered_in_full() {
     let window = ContextWindow {
         session_id: "s".into(),
         anchor_id: "anchor".into(),
-        kinds: Kind::ALL.to_vec(),
+        kinds: Kind::SHOWN.to_vec(),
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),

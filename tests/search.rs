@@ -1378,3 +1378,88 @@ fn project_time_and_active_scope_clauses_are_reported_together() {
         .args(["--root", "fixtures/sessions", "search", "--keyword", "harbor", "--project", "/Users/me/proj-b", "--since", "2026-01-02T00:00:00Z", "--until", "2026-01-03T00:00:00Z"])
         .assert().success().stdout(predicate::eq("No matches in user, assistant.\nNot searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\nScope: 0 sessions; harness pi; project /Users/me/proj-b; since 2026-01-02T00:00:00.000Z; until 2026-01-03T00:00:00.000Z; active session excluded.\n"));
 }
+
+fn tools_search(harness: &str, args: &[&str]) -> serde_json::Value {
+    let output = scrubbed_command()
+        .args([
+            "--harness",
+            harness,
+            "--root",
+            &format!("fixtures/tools/{harness}"),
+            "--format",
+            "json",
+            "search",
+        ])
+        .args(args)
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    serde_json::from_slice(&output).unwrap()
+}
+
+fn hit_entries(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| {
+            (
+                hit["entry_id"].as_str().unwrap().to_owned(),
+                hit["snippet"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn error_blocks_are_searched_only_when_named_and_never_counted_as_not_searched() {
+    for (harness, marker) in [("pi", "markerratelimit"), ("claude-code", "markerapierror")] {
+        for kinds in [None, Some("all")] {
+            let mut args = vec!["--keyword", marker];
+            if let Some(kinds) = kinds {
+                args.extend(["--kinds", kinds]);
+            }
+            let report = tools_search(harness, &args);
+            assert_eq!(report["total"], 0, "{harness} {kinds:?}");
+            assert!(
+                report["not_searched"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|count| count["kind"] != "error" && count["count"] == 0),
+                "{harness} {kinds:?}: {report}"
+            );
+        }
+        let report = tools_search(harness, &["--keyword", marker, "--kinds", "all,error"]);
+        assert_eq!(report["total"], 1, "{harness}");
+        assert_eq!(report["hits"][0]["kind"], "error");
+    }
+}
+
+#[test]
+fn a_regex_over_error_lists_the_failed_requests_that_stopped_the_agent() {
+    let pi = tools_search("pi", &["--regex", ".", "--kinds", "error"]);
+    assert_eq!(pi["searched"], json!(["error"]));
+    assert!(
+        pi["not_searched"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|count| count["kind"] != "error")
+    );
+    assert_eq!(
+        hit_entries(&pi),
+        [("p09".into(), "429 rate limit markerratelimit".into())]
+    );
+    let claude_code = tools_search("claude-code", &["--regex", ".", "--kinds", "error"]);
+    assert_eq!(
+        hit_entries(&claude_code),
+        [(
+            "c11".into(),
+            "API Error: markerapierror Can't reach the API server".into()
+        )]
+    );
+}

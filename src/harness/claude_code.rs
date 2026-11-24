@@ -26,6 +26,8 @@ struct Line<'a> {
     meta: Option<&'a RawValue>,
     #[serde(rename = "isCompactSummary", borrow)]
     compact: Option<&'a RawValue>,
+    #[serde(rename = "isApiErrorMessage", borrow)]
+    api_error: Option<&'a RawValue>,
     #[serde(borrow)]
     message: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -448,7 +450,14 @@ impl Reader {
                 Conversation {
                     unit: message.id.map_or(Unit::Single, Unit::Reply),
                     kind: HeadKind::Message(Role::Assistant),
-                    content: message.content.map(|content| (Kind::Assistant, content)),
+                    content: message.content.map(|content| {
+                        let kind = if is_true(line.api_error) {
+                            Kind::Error
+                        } else {
+                            Kind::Assistant
+                        };
+                        (kind, content)
+                    }),
                     compact: is_true(line.compact),
                 }
             }

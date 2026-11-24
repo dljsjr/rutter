@@ -260,6 +260,30 @@ fn compact_boundary_names_the_entry_that_holds_its_preserved_head_line() {
 }
 
 #[test]
+fn an_api_error_reply_gives_error_blocks_in_place_of_assistant_text() {
+    let rows = trace(
+        [
+            r#"{"type":"user","uuid":"u","parentUuid":null,"timestamp":"2026-01-03T09:00:01.000Z","cwd":"/w","message":{"content":"go on"}}"#,
+            r#"{"type":"assistant","uuid":"e","parentUuid":"u","timestamp":"2026-01-03T09:00:02.000Z","cwd":"/w","isApiErrorMessage":true,"error":"server_error","message":{"id":"m-e","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: Can't reach the API server"}]}}"#,
+            r#"{"type":"assistant","uuid":"ok","parentUuid":"u","timestamp":"2026-01-03T09:00:03.000Z","cwd":"/w","message":{"id":"m-ok","role":"assistant","content":[{"type":"text","text":"Answer."}]}}"#,
+        ]
+        .join("\n"),
+    )
+    .0;
+    assert_eq!(
+        rows,
+        [
+            "u 2026-01-03T09:00:01.000Z 1 user: go on",
+            "e 2026-01-03T09:00:02.000Z 1 error: API Error: Can't reach the API server",
+            "ok 2026-01-03T09:00:03.000Z 1 assistant: Answer.",
+            "u None Message(User) 2026-01-03T09:00:01.000Z",
+            "e Some(\"u\") Message(Assistant) 2026-01-03T09:00:02.000Z",
+            "ok Some(\"u\") Message(Assistant) 2026-01-03T09:00:03.000Z",
+        ]
+    );
+}
+
+#[test]
 fn queued_command_in_prompt_mode_gives_a_user_block() {
     assert_eq!(texts(User, "a12"), ["Queued harbor question."]);
 }

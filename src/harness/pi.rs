@@ -42,6 +42,44 @@ struct Message<'a> {
     tool_call_id: Option<&'a RawValue>,
     #[serde(rename = "isError", borrow)]
     is_error: Option<&'a RawValue>,
+    #[serde(rename = "stopReason", borrow)]
+    stop_reason: Option<&'a RawValue>,
+    #[serde(rename = "errorMessage", borrow)]
+    error_message: Option<&'a RawValue>,
+}
+
+impl<'a> Message<'a> {
+    fn failure(&self) -> Option<std::borrow::Cow<'a, str>> {
+        if self.stop_reason.and_then(string).as_deref() != Some("error") {
+            return None;
+        }
+        self.error_message.and_then(string)
+    }
+}
+
+/// A failed reply whose error block waits for the next user or assistant
+/// message that continues it: pi records each failed attempt and retries it
+/// as the attempt's child, so only an attempt that no reply follows stopped
+/// the agent.
+struct Failure {
+    continued_by: String,
+    entry_id: String,
+    timestamp: String,
+    ordinal: u32,
+    message: String,
+}
+
+impl Failure {
+    fn emit(&self, visit: &mut impl FnMut(Row<'_>)) {
+        visit(Row::Block(Block {
+            entry_id: &self.entry_id,
+            timestamp: &self.timestamp,
+            ordinal: self.ordinal,
+            kind: Kind::Error,
+            text: &self.message,
+            tool: None,
+        }));
+    }
 }
 
 #[derive(Deserialize)]
@@ -121,6 +159,7 @@ pub(super) struct Reader {
     header: Option<SessionRow>,
     latest_name: Option<(String, String)>,
     has_entry: bool,
+    failures: Vec<Failure>,
 }
 
 impl Reader {
@@ -146,56 +185,57 @@ impl Reader {
         let (Some(Text(id)), Some(Text(timestamp))) = (line.id, line.timestamp) else {
             return;
         };
-        let (kind, blocks, result) = match line.kind.0.as_ref() {
-            "message" => {
-                let message = line
-                    .message
-                    .and_then(object::<Message<'_>>)
-                    .unwrap_or_default();
-                match message.role.as_ref().map(|text| text.0.as_ref()) {
-                    Some("user") => (
-                        EntryKind::Message(Role::User),
-                        Some((Kind::User, message.content)),
+        let message = (line.kind.0 == "message").then(|| {
+            line.message
+                .and_then(object::<Message<'_>>)
+                .unwrap_or_default()
+        });
+        let (kind, blocks, result) = match &message {
+            Some(message) => match message.role.as_ref().map(|text| text.0.as_ref()) {
+                Some("user") => (
+                    EntryKind::Message(Role::User),
+                    Some((Kind::User, message.content)),
+                    None,
+                ),
+                Some("assistant") => (
+                    EntryKind::Message(Role::Assistant),
+                    Some((Kind::Assistant, message.content)),
+                    None,
+                ),
+                Some("toolResult") => (
+                    EntryKind::Other,
+                    Some((Kind::ToolResult, message.content)),
+                    message.tool_call_id.and_then(string).map(|call_id| {
+                        (
+                            call_id,
+                            message.is_error.is_some_and(|flag| flag.get() == "true"),
+                        )
+                    }),
+                ),
+                _ => (EntryKind::Other, None, None),
+            },
+            None => match line.kind.0.as_ref() {
+                "custom_message" => (
+                    EntryKind::Other,
+                    Some((Kind::CustomMessage, line.content)),
+                    None,
+                ),
+                "compaction" => {
+                    // Pi records a compaction that keeps nothing as keeping itself.
+                    let first_kept = line
+                        .first_kept
+                        .as_ref()
+                        .map(|Text(kept)| kept.as_ref())
+                        .filter(|kept| *kept != id.as_ref());
+                    (
+                        EntryKind::Boundary(Boundary::Compaction { first_kept }),
                         None,
-                    ),
-                    Some("assistant") => (
-                        EntryKind::Message(Role::Assistant),
-                        Some((Kind::Assistant, message.content)),
                         None,
-                    ),
-                    Some("toolResult") => (
-                        EntryKind::Other,
-                        Some((Kind::ToolResult, message.content)),
-                        message.tool_call_id.and_then(string).map(|call_id| {
-                            (
-                                call_id,
-                                message.is_error.is_some_and(|flag| flag.get() == "true"),
-                            )
-                        }),
-                    ),
-                    _ => (EntryKind::Other, None, None),
+                    )
                 }
-            }
-            "custom_message" => (
-                EntryKind::Other,
-                Some((Kind::CustomMessage, line.content)),
-                None,
-            ),
-            "compaction" => {
-                // Pi records a compaction that keeps nothing as keeping itself.
-                let first_kept = line
-                    .first_kept
-                    .as_ref()
-                    .map(|Text(kept)| kept.as_ref())
-                    .filter(|kept| *kept != id.as_ref());
-                (
-                    EntryKind::Boundary(Boundary::Compaction { first_kept }),
-                    None,
-                    None,
-                )
-            }
-            "branch_summary" => (EntryKind::Boundary(Boundary::BranchSummary), None, None),
-            _ => (EntryKind::Other, None, None),
+                "branch_summary" => (EntryKind::Boundary(Boundary::BranchSummary), None, None),
+                _ => (EntryKind::Other, None, None),
+            },
         };
         if line.kind.0 == "session_info"
             && let Some(Text(name)) = line.name
@@ -207,14 +247,16 @@ impl Reader {
             self.latest_name = Some((timestamp.to_string(), name.into_owned()));
         }
         self.has_entry = true;
+        let parent_id = line.parent_id.as_ref().map(|text| text.0.as_ref());
+        self.continue_failures(&id, parent_id, kind, visit);
         visit(Row::Entry(Entry {
             id: &id,
-            parent_id: line.parent_id.as_ref().map(|text| text.0.as_ref()),
+            parent_id,
             timestamp: &timestamp,
             kind,
         }));
+        let mut ordinal = 0u32;
         if let Some((kind, Some(content))) = blocks {
-            let mut ordinal = 0u32;
             let result = result.as_ref().map(|(call_id, error)| Tool::Result {
                 call_id,
                 error: *error,
@@ -235,9 +277,48 @@ impl Reader {
                 }
             });
         }
+        if let Some(message) = message.as_ref().and_then(Message::failure)
+            && let Some(ordinal) = ordinal.checked_add(1)
+        {
+            self.failures.push(Failure {
+                continued_by: id.to_string(),
+                entry_id: id.to_string(),
+                timestamp: timestamp.to_string(),
+                ordinal,
+                message: message.into_owned(),
+            });
+        }
     }
 
-    pub(super) fn session(self) -> Option<SessionRow> {
+    fn continue_failures(
+        &mut self,
+        id: &str,
+        parent_id: Option<&str>,
+        kind: EntryKind<'_>,
+        visit: &mut impl FnMut(Row<'_>),
+    ) {
+        let Some(index) = parent_id.and_then(|parent| {
+            self.failures
+                .iter()
+                .position(|failure| failure.continued_by == parent)
+        }) else {
+            return;
+        };
+        match kind {
+            EntryKind::Message(Role::User) => self.failures.remove(index).emit(visit),
+            EntryKind::Message(Role::Assistant) => {
+                self.failures.remove(index);
+            }
+            EntryKind::Boundary(_) | EntryKind::Other => {
+                self.failures[index].continued_by = id.to_owned();
+            }
+        }
+    }
+
+    pub(super) fn finish(self, visit: &mut impl FnMut(Row<'_>)) -> Option<SessionRow> {
+        for failure in &self.failures {
+            failure.emit(visit);
+        }
         let mut session = self.header.filter(|_| self.has_entry)?;
         session.name = self
             .latest_name

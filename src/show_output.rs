@@ -7,7 +7,7 @@ pub fn render(window: &ContextWindow) -> String {
         "Session {} around entry {}\n",
         window.session_id, window.anchor_id
     );
-    if window.kinds != Kind::ALL {
+    if window.kinds != Kind::SHOWN {
         let kinds = window
             .kinds
             .iter()

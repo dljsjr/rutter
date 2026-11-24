@@ -39,7 +39,8 @@ fn json_show_prints_the_exact_versioned_fixture_window() {
             "    \"thinking\",\n",
             "    \"tool_call\",\n",
             "    \"tool_result\",\n",
-            "    \"custom_message\"\n",
+            "    \"custom_message\",\n",
+            "    \"error\"\n",
             "  ],\n",
             "  \"entries\": [\n",
             "    {\n",
@@ -146,7 +147,7 @@ fn toon_show_prints_the_exact_versioned_fixture_window() {
             "schema_version: 1\n",
             "session_id: aaaaaaaa-0000-4000-8000-000000000001\n",
             "anchor_id: a15\n",
-            "kinds[6]: user,assistant,thinking,tool_call,tool_result,custom_message\n",
+            "kinds[7]: user,assistant,thinking,tool_call,tool_result,custom_message,error\n",
             "entries[2]:\n",
             "  - id: a14\n",
             "    timestamp: \"2026-01-02T09:01:04.000Z\"\n",
@@ -301,7 +302,7 @@ fn json_show_keeps_an_empty_anchor_and_reports_sorted_fork_children() {
             "schema_version":1,
             "session_id":"session",
             "anchor_id":"fork",
-            "kinds":Kind::ALL,
+            "kinds":Kind::SHOWN,
             "entries":[{"id":"fork", "timestamp":"2026-01-01T09:00:00.000Z", "boundary":null, "blocks":[]}],
             "fork":{"entry_id":"fork", "children":["a", "z"]}
         })
@@ -416,7 +417,7 @@ fn show_exclude_without_kinds_preserves_other_claude_code_blocks() {
 }
 
 #[test]
-fn explicitly_selecting_all_kinds_preserves_default_text() {
+fn selecting_every_kind_preserves_default_text_and_all_names_its_selection() {
     let run = |options: &[&str]| {
         command(Path::new("fixtures/sessions"))
             .args([
@@ -433,14 +434,25 @@ fn explicitly_selecting_all_kinds_preserves_default_text() {
             .stdout
             .clone()
     };
-    let default = run(&[]);
-    assert_eq!(run(&["--kinds", "all"]), default);
+    let default = String::from_utf8(run(&[])).unwrap();
     assert_eq!(
-        run(&[
-            "--kinds",
-            "custom_message,tool_result,tool_call,thinking,assistant,user",
-        ]),
+        String::from_utf8(run(&["--kinds", "all,error"])).unwrap(),
         default
+    );
+    assert_eq!(
+        String::from_utf8(run(&[
+            "--kinds",
+            "error,custom_message,tool_result,tool_call,thinking,assistant,user",
+        ]))
+        .unwrap(),
+        default
+    );
+    let (header, rest) = default.split_once('\n').unwrap();
+    assert_eq!(
+        String::from_utf8(run(&["--kinds", "all"])).unwrap(),
+        format!(
+            "{header}\nKinds: user, assistant, thinking, tool_call, tool_result, custom_message.\n{rest}"
+        )
     );
 }
 
@@ -476,7 +488,7 @@ fn public_show_returns_the_complete_anchor_without_search_output() {
             "a5",
             0,
             0,
-            &Kind::ALL,
+            &Kind::SHOWN,
             rutter::format::Format::Text,
         )
         .unwrap(),
@@ -705,4 +717,63 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
             .stdout("")
             .stderr(format!("{error}\n"));
     }
+}
+
+fn tools_show(anchor: &str, options: &[&str]) -> String {
+    let output = command(Path::new("fixtures/tools/pi"))
+        .args([
+            "show",
+            "aaaaaaaa-0000-4000-8000-000000000093",
+            "--around",
+            anchor,
+        ])
+        .args(options)
+        .assert()
+        .success()
+        .stderr("")
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn show_prints_a_failed_request_by_default_and_spends_the_count() {
+    let output = tools_show("p10", &["--before", "1", "--after", "0"]);
+    assert_eq!(
+        output,
+        concat!(
+            "Session aaaaaaaa-0000-4000-8000-000000000093 around entry p10\n",
+            "  2026-01-03T09:00:09.000Z  entry p09\n",
+            "    error\n",
+            "    429 rate limit markerratelimit\n\n",
+            "> 2026-01-03T09:00:10.000Z  entry p10\n",
+            "    user\n",
+            "    Wait for the limit.\n\n",
+        )
+    );
+    let narrowed = tools_show(
+        "p10",
+        &["--before", "1", "--after", "0", "--kinds", "user,assistant"],
+    );
+    assert_eq!(entry_ids(&narrowed), ["p07", "p10"]);
+    assert!(!narrowed.contains("markerratelimit"));
+    assert!(!tools_show("p08", &["--before", "0", "--after", "0"]).contains("markerretried"));
+    assert!(!tools_show("p06", &["--before", "0", "--after", "0"]).contains("markeraborted"));
+}
+
+#[test]
+fn show_names_a_selection_of_all_because_the_default_includes_error() {
+    let default = tools_show("p09", &["--before", "0", "--after", "0"]);
+    assert!(!default.contains("Kinds:"), "{default}");
+    let all = tools_show("p09", &["--before", "0", "--after", "0", "--kinds", "all"]);
+    assert!(
+        all.starts_with(concat!(
+            "Session aaaaaaaa-0000-4000-8000-000000000093 around entry p09\n",
+            "Kinds: user, assistant, thinking, tool_call, tool_result, custom_message.\n",
+            "> 2026-01-03T09:00:09.000Z  entry p09\n",
+            "    [No conversation text.]\n",
+        )),
+        "{all}"
+    );
 }

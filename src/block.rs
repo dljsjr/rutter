@@ -8,6 +8,7 @@ pub enum Kind {
     ToolCall,
     ToolResult,
     CustomMessage,
+    Error,
 }
 
 impl serde::Serialize for Kind {
@@ -33,6 +34,24 @@ impl Kind {
         Self::ToolResult,
         Self::CustomMessage,
     ];
+
+    pub const OPT_IN: [Self; 1] = [Self::Error];
+
+    /// What `show` prints without `--kinds`: the conversation, and the errors
+    /// of the failed requests that stopped the agent.
+    pub const SHOWN: [Self; 7] = [
+        Self::User,
+        Self::Assistant,
+        Self::Thinking,
+        Self::ToolCall,
+        Self::ToolResult,
+        Self::CustomMessage,
+        Self::Error,
+    ];
+
+    pub fn is_opt_in(self) -> bool {
+        Self::OPT_IN.contains(&self)
+    }
 }
 
 impl std::str::FromStr for Kind {
@@ -41,6 +60,7 @@ impl std::str::FromStr for Kind {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::ALL
             .into_iter()
+            .chain(Self::OPT_IN)
             .find(|kind| kind.to_string() == value)
             .ok_or_else(|| format!("invalid kind: {value}"))
     }
@@ -55,6 +75,7 @@ impl fmt::Display for Kind {
             Self::ToolCall => "tool_call",
             Self::ToolResult => "tool_result",
             Self::CustomMessage => "custom_message",
+            Self::Error => "error",
         })
     }
 }

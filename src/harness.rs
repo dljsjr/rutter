@@ -129,7 +129,7 @@ impl Harness {
                     return Ok(FileRead::Missing);
                 }
                 Ok(FileRead::Read {
-                    session: reader.session(),
+                    session: reader.finish(&mut visit),
                 })
             }
             Self::ClaudeCode => {

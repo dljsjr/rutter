@@ -118,6 +118,142 @@ fn compaction_and_branch_summary_entries_carry_their_boundary() {
     );
 }
 
+fn linked(id: &str, parent: Option<&str>, body: &str) -> String {
+    let parent = parent.map_or("null".to_owned(), |parent| format!(r#""{parent}""#));
+    format!(r#"{{"id":"{id}","parentId":{parent},"timestamp":"{STAMP}",{body}}}"#)
+}
+
+fn failed(id: &str, parent: &str, content: &str, message: &str) -> String {
+    linked(
+        id,
+        Some(parent),
+        &format!(
+            r#""type":"message","message":{{"role":"assistant","content":{content},"stopReason":"error","errorMessage":"{message}"}}"#
+        ),
+    )
+}
+
+fn user(id: &str, parent: Option<&str>) -> String {
+    linked(
+        id,
+        parent,
+        r#""type":"message","message":{"role":"user","content":"go on"}"#,
+    )
+}
+
+#[test]
+fn an_error_reply_that_stops_the_agent_gives_a_last_error_block() {
+    let rows = trace(
+        [
+            user("u", None),
+            failed(
+                "e",
+                "u",
+                r#"[{"type":"thinking","thinking":"plan"},{"type":"toolCall","id":"t","name":"read","arguments":{}}]"#,
+                "429 rate limit",
+            ),
+            user("next", Some("e")),
+        ]
+        .join("\n"),
+    )
+    .0;
+    assert_eq!(
+        rows,
+        [
+            "u Message(User)",
+            "u 1 user: go on",
+            "e Message(Assistant)",
+            "e 1 thinking: plan",
+            "e 2 tool_call: read {}",
+            "e 3 error: 429 rate limit",
+            "next Message(User)",
+            "next 1 user: go on",
+        ]
+    );
+}
+
+#[test]
+fn an_error_reply_at_the_end_of_the_file_gives_an_error_block() {
+    let rows = trace([user("u", None), failed("e", "u", "[]", "Internal Error")].join("\n")).0;
+    assert_eq!(
+        rows,
+        [
+            "u Message(User)",
+            "u 1 user: go on",
+            "e Message(Assistant)",
+            "e 1 error: Internal Error",
+        ]
+    );
+}
+
+#[test]
+fn a_retried_error_reply_gives_no_error_block_through_other_entries() {
+    let rows = trace(
+        [
+            user("u", None),
+            failed("e", "u", "[]", "WebSocket closed 1006"),
+            linked("c", Some("e"), r#""type":"compaction","summary":"s","firstKeptEntryId":"u""#),
+            linked("x", Some("c"), r#""type":"context_edit","targetId":"e","replacement":null"#),
+            linked("m", Some("x"), r#""type":"model_change","provider":"p","modelId":"m""#),
+            linked(
+                "r",
+                Some("m"),
+                r#""type":"message","message":{"role":"toolResult","toolCallId":"t","content":"result"}"#,
+            ),
+            linked("n", Some("r"), r#""type":"custom_message","customType":"note","content":"note""#),
+            linked(
+                "ok",
+                Some("n"),
+                r#""type":"message","message":{"role":"assistant","content":"done","stopReason":"stop"}"#,
+            ),
+            user("next", Some("ok")),
+        ]
+        .join("\n"),
+    )
+    .0;
+    assert!(rows.iter().all(|row| !row.contains(" error: ")), "{rows:?}");
+}
+
+#[test]
+fn only_the_last_attempt_of_a_failed_run_gives_an_error_block() {
+    let rows = trace(
+        [
+            user("u", None),
+            failed("e1", "u", "[]", "first"),
+            failed("e2", "e1", "[]", "second"),
+            failed("e3", "e2", "[]", "third"),
+            user("next", Some("e3")),
+        ]
+        .join("\n"),
+    )
+    .0;
+    let errors: Vec<_> = rows.iter().filter(|row| row.contains(" error: ")).collect();
+    assert_eq!(errors, ["e3 1 error: third"]);
+}
+
+#[test]
+fn aborted_and_finished_replies_give_no_error_block() {
+    let rows = trace(
+        [
+            user("u", None),
+            linked(
+                "a",
+                Some("u"),
+                r#""type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Operation aborted"}"#,
+            ),
+            user("v", Some("a")),
+            linked(
+                "s",
+                Some("v"),
+                r#""type":"message","message":{"role":"assistant","content":"fine","stopReason":"stop","errorMessage":"stale"}"#,
+            ),
+        ]
+        .join("\n"),
+    )
+    .0;
+    assert!(rows.iter().all(|row| !row.contains(" error: ")), "{rows:?}");
+}
+
 #[test]
 fn session_name_uses_greatest_timestamp_ignores_null_and_keeps_first_tie() {
     let lines = [

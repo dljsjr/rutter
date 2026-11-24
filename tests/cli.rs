@@ -528,17 +528,17 @@ fn show_help_lists_required_ids_window_options_and_kind_selection() {
                     "Entries with a selected kind to print after the anchor",
                 ))
                 .and(predicate::str::contains(
-                    "user, assistant, thinking, tool_call, tool_result, custom_message, or all",
+                    "user, assistant, thinking, tool_call, tool_result, custom_message, error, or all for every kind but error",
                 ))
                 .and(predicate::str::contains(
-                    "replacing the default of all kinds",
+                    "replacing the default of every kind",
                 )),
         );
 }
 
 #[test]
 fn show_and_search_report_the_same_kind_usage_errors() {
-    let valid = "user, assistant, thinking, tool_call, tool_result, custom_message";
+    let valid = "user, assistant, thinking, tool_call, tool_result, custom_message, error";
     for (options, message) in [
         (
             vec!["--kinds", "all,nonsense"],
@@ -1754,7 +1754,7 @@ fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
         ])
         .assert()
         .code(2)
-        .stderr("invalid --kinds kind 'nonsense'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message, all\n");
+        .stderr("invalid --kinds kind 'nonsense'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message, error, all\n");
     scrubbed_command()
         .args([
             "--root",
@@ -1777,7 +1777,7 @@ fn search_help_lists_the_kind_names_and_says_kinds_replaces_the_default() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "user, assistant, thinking, tool_call, tool_result, custom_message, or all",
+            "user, assistant, thinking, tool_call, tool_result, custom_message, error, or all for every kind but error",
         ))
         .stdout(predicate::str::contains(
             "replacing the default user,assistant",

@@ -30,3 +30,13 @@ fn kind_deserializes_canonical_names_and_rejects_unknown_names() {
         "{error}"
     );
 }
+
+#[test]
+fn error_is_an_opt_in_kind_outside_all() {
+    assert_eq!(Kind::OPT_IN, [Kind::Error]);
+    assert!(!Kind::ALL.contains(&Kind::Error));
+    assert_eq!(Kind::Error.to_string(), "error");
+    assert_eq!("error".parse::<Kind>(), Ok(Kind::Error));
+    assert!(Kind::Error.is_opt_in());
+    assert!(Kind::ALL.iter().all(|kind| !kind.is_opt_in()));
+}
