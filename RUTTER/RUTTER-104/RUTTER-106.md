@@ -1,12 +1,13 @@
 ---
 title: "show prints compaction and branch summary marks"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-24T02:59:08.860Z
-updated_at: 2026-11-24T03:09:12.576Z
+updated_at: 2026-11-24T04:30:58.591Z
 depends_on:
   - RUTTER-105
 ---
@@ -27,3 +28,8 @@ ContextEntry gains boundary; the window includes boundary entries without spendi
 ## 2026-11-24T03:09:12.576Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-24T04:30:58.591Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

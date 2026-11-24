@@ -1,12 +1,13 @@
 ---
 title: "Readers mark compaction and branch summary entries"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-24T02:59:08.789Z
-updated_at: 2026-11-24T03:05:54.414Z
+updated_at: 2026-11-24T04:30:58.591Z
 ---
 
 # Readers mark compaction and branch summary entries
@@ -25,3 +26,8 @@ src/harness.rs Boundary and an entry enum in place of role; pi compaction (first
 ## 2026-11-24T03:05:54.414Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-24T04:30:58.591Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

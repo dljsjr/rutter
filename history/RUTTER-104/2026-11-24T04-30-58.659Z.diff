@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-104.md
++++ b/RUTTER-104.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 16: compaction marks in show"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-24T02:59:03.934Z
+-updated_at: 2026-11-24T03:02:40.536Z
++updated_at: 2026-11-24T04:30:58.659Z
+ ---
+ 
+ # Sprint 16: compaction marks in show
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-24T03:02:40.536Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-24T04:30:58.659Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

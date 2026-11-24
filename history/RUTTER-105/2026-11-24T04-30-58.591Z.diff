@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-105.md
++++ b/RUTTER-105.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "Readers mark compaction and branch summary entries"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-11-24T02:59:08.789Z
+-updated_at: 2026-11-24T03:05:54.414Z
++updated_at: 2026-11-24T04:30:58.591Z
+ ---
+ 
+ # Readers mark compaction and branch summary entries
+ 
+@@ -24,4 +25,9 @@
+ 
+ ## 2026-11-24T03:05:54.414Z
+ 
+ - **status**: IN PROGRESS → NEEDS REVIEW
++
++## 2026-11-24T04:30:58.591Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: UNRESOLVED → DONE
