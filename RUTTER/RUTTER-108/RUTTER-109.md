@@ -1,12 +1,13 @@
 ---
 title: "Readers give failed replies an error block"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-24T05:04:43.417Z
-updated_at: 2026-11-24T05:21:00.633Z
+updated_at: 2026-11-24T05:45:12.536Z
 ---
 
 # Readers give failed replies an error block
@@ -29,3 +30,8 @@ Kind::Error outside Kind::ALL; pi errorMessage of an error reply that stopped th
 ## 2026-11-24T05:21:00.633Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-24T05:45:12.536Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

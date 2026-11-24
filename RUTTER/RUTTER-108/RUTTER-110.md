@@ -1,12 +1,13 @@
 ---
 title: "error as an opt-in kind in search and show"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: UNASSIGNED
 reporter: AGENT
 created_at: 2026-11-24T05:04:43.489Z
-updated_at: 2026-11-24T05:21:00.633Z
+updated_at: 2026-11-24T05:45:12.536Z
 depends_on:
   - RUTTER-109
 ---
@@ -22,3 +23,8 @@ depends_on:
 ## 2026-11-24T05:21:00.633Z
 
 - **status**: NOT STARTED → NEEDS REVIEW
+
+## 2026-11-24T05:45:12.536Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
