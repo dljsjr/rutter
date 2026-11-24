@@ -4,7 +4,7 @@ use rayon::prelude::*;
 
 use crate::{
     block::Kind,
-    harness::{FileRead, Harness, Role, Row},
+    harness::{EntryKind, FileRead, Harness, Role, Row},
     scope::SessionFile,
     time::TimeRange,
 };
@@ -39,15 +39,15 @@ fn summarize(
                 parents.insert(parent.to_owned());
             }
             let key = (entry.timestamp.to_owned(), entry.id.to_owned());
-            match entry.role {
-                Some(Role::User) => {
+            match entry.kind {
+                EntryKind::Message(Role::User) => {
                     user_messages += 1;
                     if first_user.as_ref().is_none_or(|first| key < *first) {
                         first_user = Some(key.clone());
                     }
                 }
-                Some(Role::Assistant) => assistant_messages += 1,
-                None => {}
+                EntryKind::Message(Role::Assistant) => assistant_messages += 1,
+                EntryKind::Boundary(_) | EntryKind::Other => {}
             }
             entries.push(key);
         }

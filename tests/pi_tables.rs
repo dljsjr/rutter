@@ -1,5 +1,7 @@
 use rutter::block::Kind;
-use rutter::harness::{Block, Entry, FileRead, Harness, Role, Row as ReaderRow, SessionRow};
+use rutter::harness::{
+    Block, Entry, EntryKind, FileRead, Harness, Role, Row as ReaderRow, SessionRow,
+};
 use rutter::scope::{Location, Source, list};
 
 fn session(result: FileRead) -> Option<SessionRow> {
@@ -49,7 +51,7 @@ fn trace(bytes: impl AsRef<[u8]>) -> (Vec<String>, rutter::harness::FileRead) {
     let mut rows = Vec::new();
     let result = Harness::Pi
         .read(file.path(), |row| match row {
-            ReaderRow::Entry(entry) => rows.push(format!("{} {:?}", entry.id, entry.role)),
+            ReaderRow::Entry(entry) => rows.push(format!("{} {:?}", entry.id, entry.kind)),
             ReaderRow::Block(block) => {
                 assert_eq!(block.timestamp, STAMP);
                 rows.push(format!(
@@ -73,15 +75,45 @@ fn rows_follow_file_order_with_entries_before_blocks_and_gap_free_ordinals() {
     assert_eq!(
         rows,
         [
-            "z Some(Assistant)",
+            "z Message(Assistant)",
             "z 1 assistant: first",
             "z 2 thinking: thought",
             "z 3 assistant: last",
-            "q None",
-            "a None",
+            "q Other",
+            "a Other",
             "a 1 tool_result: result",
-            "b None",
+            "b Other",
             "b 1 custom_message: extension\ntext",
+        ]
+    );
+}
+
+#[test]
+fn compaction_and_branch_summary_entries_carry_their_boundary() {
+    let rows = trace(
+        [
+            record(
+                "c",
+                r#""type":"compaction","summary":"text","firstKeptEntryId":"k","tokensBefore":1"#,
+            ),
+            record(
+                "n",
+                r#""type":"compaction","summary":"text","firstKeptEntryId":"n","tokensBefore":1"#,
+            ),
+            record(
+                "b",
+                r#""type":"branch_summary","summary":"text","fromId":"x""#,
+            ),
+        ]
+        .join("\n"),
+    )
+    .0;
+    assert_eq!(
+        rows,
+        [
+            r#"c Boundary(Compaction { first_kept: Some("k") })"#,
+            "n Boundary(Compaction { first_kept: None })",
+            "b Boundary(BranchSummary)",
         ]
     );
 }
@@ -122,7 +154,7 @@ fn tool_calls_use_compact_json_and_keep_argument_order() {
     assert_eq!(
         rows,
         [
-            "a Some(Assistant)",
+            "a Message(Assistant)",
             r#"a 1 tool_call: tool {"z":[1000.0,0,-0.0,0.000001,1e-7,100000000000000000000.0,1e21,1e999,18446744073709551616,1113178120592002.2],"ab":"é/\u000B","ab":"second"}"#,
             r#"a 2 tool_call: tool "x\"y""#,
             "a 3 tool_call: tool",
@@ -139,7 +171,7 @@ fn text_and_thinking_use_the_sql_text_conversion() {
     assert_eq!(
         rows,
         [
-            "a Some(Assistant)",
+            "a Message(Assistant)",
             "a 1 assistant: 7",
             "a 2 assistant: false",
             r#"a 3 assistant: {"z":1,"a":2}"#,
@@ -156,7 +188,7 @@ fn invalid_json_line_does_not_hide_surrounding_entries() {
     let invalid = record("invalid", r#""type":"model_change","data":[broken]"#);
     assert_eq!(
         trace(format!("{first}\n{invalid}\n{last}\n")).0,
-        ["first None", "last None"]
+        ["first Other", "last Other"]
     );
 }
 
@@ -167,7 +199,7 @@ fn invalid_utf8_inside_a_json_string_skips_the_line() {
     let mut data = format!("{first}\n").into_bytes();
     data.extend_from_slice(b"{\"id\":\"bad\",\"timestamp\":\"2026-01-01T09:00:01.000Z\",\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"\xff\"}}\n");
     data.extend_from_slice(last.as_bytes());
-    assert_eq!(trace(data).0, ["first None", "last None"]);
+    assert_eq!(trace(data).0, ["first Other", "last Other"]);
 }
 
 #[test]
@@ -183,7 +215,7 @@ fn unpaired_surrogate_invalidates_a_line_even_in_an_ignored_field() {
     ];
     assert_eq!(
         trace(lines.join("\n")).0,
-        ["escaped None", "pair Some(User)", "pair 1 user: 😀"]
+        ["escaped Other", "pair Message(User)", "pair 1 user: 😀"]
     );
 }
 
@@ -194,7 +226,7 @@ fn partial_last_line_is_skipped_but_complete_last_line_needs_no_newline() {
         r#""type":"message","message":{"role":"user","content":"hello"}"#,
     );
     let partial = r#"{"id":"partial","timestamp":"2026-01-01T09:00:01.000Z","type":"model_change""#;
-    let expected = ["complete Some(User)", "complete 1 user: hello"];
+    let expected = ["complete Message(User)", "complete 1 user: hello"];
     assert_eq!(trace(format!("{complete}\n{partial}")).0, expected);
     assert_eq!(trace(complete).0, expected);
 }
@@ -227,7 +259,7 @@ fn nonobject_message_keeps_the_entry_without_a_role_or_blocks() {
         .collect();
     assert_eq!(
         trace(lines.join("\n")).0,
-        ["0 None", "1 None", "2 None", "3 None", "4 None"]
+        ["0 Other", "1 Other", "2 Other", "3 Other", "4 Other"]
     );
 }
 
@@ -246,11 +278,11 @@ fn nontext_nonarray_and_empty_content_keeps_the_counted_role() {
     assert_eq!(
         trace(lines.join("\n")).0,
         [
-            "0 Some(User)",
-            "1 Some(User)",
-            "2 Some(User)",
-            "3 Some(User)",
-            "4 Some(User)"
+            "0 Message(User)",
+            "1 Message(User)",
+            "2 Message(User)",
+            "3 Message(User)",
+            "4 Message(User)"
         ]
     );
 }
@@ -286,7 +318,7 @@ fn nested_file_gives_its_entry_under_the_nested_id() {
                         id: "c1",
                         parent_id: None,
                         timestamp: "2026-01-03T09:00:01.000Z",
-                        role: Some(Role::User),
+                        kind: EntryKind::Message(Role::User),
                     }
                 );
             }
@@ -351,7 +383,10 @@ fn nested_file_summary_has_the_nested_id_counts_and_last_entry() {
     let result = Harness::Pi
         .read(&file.path, |row| match row {
             ReaderRow::Entry(entry) => {
-                roles.push(entry.role);
+                roles.push(match entry.kind {
+                    EntryKind::Message(role) => Some(role),
+                    _ => None,
+                });
                 last_entry = Some((entry.id.to_owned(), entry.timestamp.to_owned()));
             }
             ReaderRow::Block(block) if block.kind == Kind::User && first_user_text.is_none() => {

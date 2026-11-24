@@ -8,7 +8,7 @@ use serde_json::value::RawValue;
 use crate::block::Kind;
 
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired, varchar};
-use super::{Block, Entry, Role, Row, SessionRow, Tool};
+use super::{Block, Boundary, Entry, EntryKind, Role, Row, SessionRow, Tool};
 
 #[derive(Deserialize)]
 struct Line<'a> {
@@ -36,6 +36,22 @@ struct Line<'a> {
     custom_title: Option<Text<'a>>,
     #[serde(rename = "aiTitle", borrow)]
     ai_title: Option<Text<'a>>,
+    #[serde(borrow)]
+    subtype: Option<Text<'a>>,
+    #[serde(rename = "compactMetadata", borrow)]
+    compact_metadata: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct CompactMetadata<'a> {
+    #[serde(rename = "preservedSegment", borrow)]
+    preserved: Option<PreservedSegment<'a>>,
+}
+
+#[derive(Deserialize)]
+struct PreservedSegment<'a> {
+    #[serde(rename = "headUuid", borrow)]
+    head: Option<Text<'a>>,
 }
 
 #[derive(Deserialize)]
@@ -206,9 +222,25 @@ enum Unit<'a> {
 }
 
 #[derive(Default)]
+enum HeadKind {
+    Message(Role),
+    Compaction {
+        first_kept_line: Option<String>,
+    },
+    #[default]
+    Other,
+}
+
+impl HeadKind {
+    fn message(role: Option<Role>) -> Self {
+        role.map_or(Self::Other, Self::Message)
+    }
+}
+
+#[derive(Default)]
 struct Conversation<'a> {
     unit: Unit<'a>,
-    role: Option<Role>,
+    kind: HeadKind,
     content: Option<(Kind, &'a RawValue)>,
     compact: bool,
 }
@@ -222,7 +254,7 @@ struct Head {
     id: Rc<str>,
     timestamp: String,
     parent: Option<Parent>,
-    role: Option<Role>,
+    kind: HeadKind,
     ordinal: u32,
 }
 
@@ -292,7 +324,7 @@ impl Reader {
         self.metadata.entry(&timestamp, line.cwd.take());
         let Conversation {
             unit,
-            role,
+            kind,
             content,
             compact,
         } = self.conversation(&line);
@@ -318,7 +350,7 @@ impl Reader {
                 id: Rc::clone(&id),
                 timestamp: timestamp.into_owned(),
                 parent,
-                role,
+                kind,
                 ordinal: 0,
             });
             match unit {
@@ -397,7 +429,9 @@ impl Reader {
                 let compact = is_true(line.compact);
                 Conversation {
                     unit,
-                    role: (!meta && !compact && !has_result).then_some(Role::User),
+                    kind: HeadKind::message(
+                        (!meta && !compact && !has_result).then_some(Role::User),
+                    ),
                     content: Some((
                         if meta {
                             Kind::CustomMessage
@@ -413,7 +447,7 @@ impl Reader {
                 let message: Message<'_> = line.message.and_then(object).unwrap_or_default();
                 Conversation {
                     unit: message.id.map_or(Unit::Single, Unit::Reply),
-                    role: Some(Role::Assistant),
+                    kind: HeadKind::Message(Role::Assistant),
                     content: message.content.map(|content| (Kind::Assistant, content)),
                     compact: is_true(line.compact),
                 }
@@ -424,10 +458,28 @@ impl Reader {
                     .and_then(object::<Attachment<'_>>)
                     .and_then(Attachment::queued);
                 Conversation {
-                    role: content
-                        .is_some_and(|(kind, _)| kind == Kind::User)
-                        .then_some(Role::User),
+                    kind: HeadKind::message(
+                        content
+                            .is_some_and(|(kind, _)| kind == Kind::User)
+                            .then_some(Role::User),
+                    ),
                     content,
+                    ..Conversation::default()
+                }
+            }
+            Some("system")
+                if line
+                    .subtype
+                    .as_ref()
+                    .is_some_and(|text| text.0 == "compact_boundary") =>
+            {
+                let first_kept_line = line
+                    .compact_metadata
+                    .and_then(object::<CompactMetadata<'_>>)
+                    .and_then(|metadata| metadata.preserved?.head)
+                    .map(|Text(head)| head.into_owned());
+                Conversation {
+                    kind: HeadKind::Compaction { first_kept_line },
                     ..Conversation::default()
                 }
             }
@@ -443,11 +495,23 @@ impl Reader {
                 Some(Parent::Reply(reply)) => Some(*reply),
                 None => None,
             };
+            let kind = match &head.kind {
+                HeadKind::Message(role) => EntryKind::Message(*role),
+                HeadKind::Compaction { first_kept_line } => {
+                    EntryKind::Boundary(Boundary::Compaction {
+                        first_kept: first_kept_line
+                            .as_deref()
+                            .and_then(|line| self.line_heads.get(line))
+                            .map(|&index| self.heads[index].id.as_ref()),
+                    })
+                }
+                HeadKind::Other => EntryKind::Other,
+            };
             visit(Row::Entry(Entry {
                 id: &head.id,
                 parent_id: parent.map(|index| self.heads[index].id.as_ref()),
                 timestamp: &head.timestamp,
-                role: head.role,
+                kind,
             }));
         }
         Some(SessionRow {

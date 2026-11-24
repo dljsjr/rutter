@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use rutter::block::Kind::{self, *};
-use rutter::harness::{FileRead, Harness, Role, Row, SessionRow};
+use rutter::harness::{EntryKind, FileRead, Harness, Role, Row, SessionRow};
 use rutter::scope::{Location, SessionFile, Source, list};
 
 const FIRST: &str = "11111111-0000-4000-8000-000000000001";
@@ -17,6 +17,7 @@ struct EntryRow {
     parent_id: Option<String>,
     timestamp: String,
     role: Option<Role>,
+    boundary: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,7 +45,14 @@ fn read(file: SessionFile) -> FileRows {
                 id: entry.id.to_owned(),
                 parent_id: entry.parent_id.map(str::to_owned),
                 timestamp: entry.timestamp.to_owned(),
-                role: entry.role,
+                role: match entry.kind {
+                    EntryKind::Message(role) => Some(role),
+                    _ => None,
+                },
+                boundary: match entry.kind {
+                    EntryKind::Boundary(boundary) => Some(format!("{boundary:?}")),
+                    _ => None,
+                },
             }),
             Row::Block(block) => blocks.push(BlockRow {
                 id: block.entry_id.to_owned(),
@@ -212,6 +220,43 @@ fn meta_user_list_gives_a_custom_message_per_text() {
 #[test]
 fn compact_summary_gives_no_block() {
     assert_eq!(block_count("a18"), 0);
+}
+
+#[test]
+fn compact_boundary_is_a_compaction_and_other_system_lines_are_not() {
+    let rows = fixtures();
+    assert_eq!(
+        rows.entry("a17").boundary.as_deref(),
+        Some("Compaction { first_kept: None }")
+    );
+    for id in ["a16", "a18", "b09"] {
+        assert_eq!(rows.entry(id).boundary, None, "{id}");
+    }
+}
+
+#[test]
+fn compact_boundary_names_the_entry_that_holds_its_preserved_head_line() {
+    let rows = trace(
+        [
+            r#"{"type":"user","uuid":"u","parentUuid":null,"timestamp":"2026-01-03T09:00:01.000Z","cwd":"/w","message":{"content":"old"}}"#,
+            r#"{"type":"assistant","uuid":"r1","parentUuid":"u","timestamp":"2026-01-03T09:00:02.000Z","cwd":"/w","message":{"id":"m","content":[{"type":"text","text":"one"}]}}"#,
+            r#"{"type":"assistant","uuid":"r2","parentUuid":"r1","timestamp":"2026-01-03T09:00:03.000Z","cwd":"/w","message":{"id":"m","content":[{"type":"text","text":"two"}]}}"#,
+            r#"{"type":"system","subtype":"compact_boundary","uuid":"cb","parentUuid":null,"logicalParentUuid":"r2","timestamp":"2026-01-03T09:00:04.000Z","cwd":"/w","compactMetadata":{"trigger":"auto","preservedSegment":{"headUuid":"r2","anchorUuid":"s","tailUuid":"r2"}}}"#,
+            r#"{"type":"system","subtype":"informational","uuid":"i","parentUuid":"cb","timestamp":"2026-01-03T09:00:05.000Z","cwd":"/w","compactMetadata":{"preservedSegment":{"headUuid":"u"}}}"#,
+        ]
+        .join("\n"),
+    )
+    .0;
+    let entries: Vec<_> = rows.iter().filter(|row| row.ends_with(".000Z")).collect();
+    assert_eq!(
+        entries,
+        [
+            "u None Message(User) 2026-01-03T09:00:01.000Z",
+            "r1 Some(\"u\") Message(Assistant) 2026-01-03T09:00:02.000Z",
+            "cb Some(\"r1\") Boundary(Compaction { first_kept: Some(\"r1\") }) 2026-01-03T09:00:04.000Z",
+            "i Some(\"cb\") Other 2026-01-03T09:00:05.000Z",
+        ]
+    );
 }
 
 #[test]
@@ -1027,6 +1072,7 @@ fn nested_file_gives_its_sidechain_entries_under_the_nested_id() {
         parent_id: parent_id.map(Into::into),
         timestamp: timestamp.into(),
         role: Some(role),
+        boundary: None,
     });
     assert_eq!(rows.file.session_id, NESTED_ID);
     assert_eq!(rows.entries, expected);
@@ -1227,7 +1273,7 @@ fn trace(bytes: impl AsRef<[u8]>) -> (Vec<String>, rutter::harness::FileRead) {
         .read(file.path(), |row| match row {
             Row::Entry(entry) => rows.push(format!(
                 "{} {:?} {:?} {}",
-                entry.id, entry.parent_id, entry.role, entry.timestamp
+                entry.id, entry.parent_id, entry.kind, entry.timestamp
             )),
             Row::Block(block) => rows.push(format!(
                 "{} {} {} {}: {}",
@@ -1253,9 +1299,9 @@ fn blocks_stream_in_file_order_with_gap_free_ordinals_before_the_entries() {
             "z 2026-01-03T09:00:03.000Z 1 assistant: first",
             "z 2026-01-03T09:00:03.000Z 2 assistant: second",
             "a 2026-01-03T09:00:04.000Z 1 user: last",
-            "z None Some(Assistant) 2026-01-03T09:00:03.000Z",
-            "q Some(\"z\") None 2026-01-03T09:00:02.000Z",
-            "a Some(\"z\") Some(User) 2026-01-03T09:00:04.000Z",
+            "z None Message(Assistant) 2026-01-03T09:00:03.000Z",
+            "q Some(\"z\") Other 2026-01-03T09:00:02.000Z",
+            "a Some(\"z\") Message(User) 2026-01-03T09:00:04.000Z",
         ]
     );
 }
@@ -1279,7 +1325,7 @@ fn tool_call_arguments_keep_normalized_json_in_source_order() {
             "a 2026-01-03T09:00:00.000Z 3 tool_call: Read",
             "a 2026-01-03T09:00:00.000Z 4 tool_call: Read",
             "a 2026-01-03T09:00:00.000Z 5 tool_call:  false",
-            "a None Some(Assistant) 2026-01-03T09:00:00.000Z",
+            "a None Message(Assistant) 2026-01-03T09:00:00.000Z",
         ]
     );
 }
@@ -1330,7 +1376,7 @@ fn unpaired_surrogates_in_ignored_fields_invalidate_the_whole_line() {
         trace(lines.join("\n")).0,
         [
             "ready 2026-01-03T09:00:01.000Z 1 user: 😀",
-            "ready None Some(User) 2026-01-03T09:00:01.000Z",
+            "ready None Message(User) 2026-01-03T09:00:01.000Z",
         ]
     );
 }
@@ -1371,7 +1417,7 @@ fn missing_or_null_identity_fields_skip_rows_but_empty_strings_do_not() {
     let empty =
         r#"{"uuid":"","timestamp":"","cwd":"","type":"user","message":{"content":"hello"}}"#;
     let (rows, result) = trace(empty);
-    assert_eq!(rows, ["  1 user: hello", " None Some(User) "]);
+    assert_eq!(rows, ["  1 user: hello", " None Message(User) "]);
     assert_eq!(
         result,
         FileRead::Read {
@@ -1398,7 +1444,7 @@ fn mixed_result_content_suppresses_the_user_role_but_keeps_text_and_results() {
             r#"x 2026-01-03T09:00:00.000Z 1 user: {"z":0.000001,"a":"é/"}"#,
             "x 2026-01-03T09:00:00.000Z 2 tool_result: true",
             "x 2026-01-03T09:00:00.000Z 3 user: last",
-            "x None None 2026-01-03T09:00:00.000Z",
+            "x None Other 2026-01-03T09:00:00.000Z",
         ]
     );
 }
@@ -1414,8 +1460,8 @@ fn invalid_utf8_in_an_otherwise_complete_line_invalidates_the_entry() {
         trace(bytes).0,
         [
             "x1 2026-01-03T09:00:00.000Z 1 user: hello",
-            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
-            "after None None 2026-01-03T09:00:02.000Z",
+            "x1 None Message(User) 2026-01-03T09:00:00.000Z",
+            "after None Other 2026-01-03T09:00:02.000Z",
         ]
     );
 }
@@ -1434,8 +1480,8 @@ fn invalid_json_and_trailing_commas_do_not_hide_surrounding_entries() {
         trace(lines.join("\n")).0,
         [
             "x1 2026-01-03T09:00:00.000Z 1 user: hello",
-            "x1 None Some(User) 2026-01-03T09:00:00.000Z",
-            "after None None 2026-01-03T09:00:01.000Z",
+            "x1 None Message(User) 2026-01-03T09:00:00.000Z",
+            "after None Other 2026-01-03T09:00:01.000Z",
         ]
     );
 }

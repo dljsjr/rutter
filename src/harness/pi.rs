@@ -8,7 +8,7 @@ use serde_json::value::RawValue;
 use crate::block::Kind;
 
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired, varchar};
-use super::{Block, Entry, Environment, Role, Row, SessionRow, Tool};
+use super::{Block, Boundary, Entry, EntryKind, Environment, Role, Row, SessionRow, Tool};
 
 #[derive(Deserialize)]
 struct Line<'a> {
@@ -28,6 +28,8 @@ struct Line<'a> {
     cwd: Option<Text<'a>>,
     #[serde(borrow)]
     name: Option<Text<'a>>,
+    #[serde(rename = "firstKeptEntryId", borrow)]
+    first_kept: Option<Text<'a>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -144,21 +146,25 @@ impl Reader {
         let (Some(Text(id)), Some(Text(timestamp))) = (line.id, line.timestamp) else {
             return;
         };
-        let (role, blocks, result) = match line.kind.0.as_ref() {
+        let (kind, blocks, result) = match line.kind.0.as_ref() {
             "message" => {
                 let message = line
                     .message
                     .and_then(object::<Message<'_>>)
                     .unwrap_or_default();
                 match message.role.as_ref().map(|text| text.0.as_ref()) {
-                    Some("user") => (Some(Role::User), Some((Kind::User, message.content)), None),
+                    Some("user") => (
+                        EntryKind::Message(Role::User),
+                        Some((Kind::User, message.content)),
+                        None,
+                    ),
                     Some("assistant") => (
-                        Some(Role::Assistant),
+                        EntryKind::Message(Role::Assistant),
                         Some((Kind::Assistant, message.content)),
                         None,
                     ),
                     Some("toolResult") => (
-                        None,
+                        EntryKind::Other,
                         Some((Kind::ToolResult, message.content)),
                         message.tool_call_id.and_then(string).map(|call_id| {
                             (
@@ -167,11 +173,29 @@ impl Reader {
                             )
                         }),
                     ),
-                    _ => (None, None, None),
+                    _ => (EntryKind::Other, None, None),
                 }
             }
-            "custom_message" => (None, Some((Kind::CustomMessage, line.content)), None),
-            _ => (None, None, None),
+            "custom_message" => (
+                EntryKind::Other,
+                Some((Kind::CustomMessage, line.content)),
+                None,
+            ),
+            "compaction" => {
+                // Pi records a compaction that keeps nothing as keeping itself.
+                let first_kept = line
+                    .first_kept
+                    .as_ref()
+                    .map(|Text(kept)| kept.as_ref())
+                    .filter(|kept| *kept != id.as_ref());
+                (
+                    EntryKind::Boundary(Boundary::Compaction { first_kept }),
+                    None,
+                    None,
+                )
+            }
+            "branch_summary" => (EntryKind::Boundary(Boundary::BranchSummary), None, None),
+            _ => (EntryKind::Other, None, None),
         };
         if line.kind.0 == "session_info"
             && let Some(Text(name)) = line.name
@@ -187,7 +211,7 @@ impl Reader {
             id: &id,
             parent_id: line.parent_id.as_ref().map(|text| text.0.as_ref()),
             timestamp: &timestamp,
-            role,
+            kind,
         }));
         if let Some((kind, Some(content))) = blocks {
             let mut ordinal = 0u32;

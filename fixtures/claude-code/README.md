@@ -37,7 +37,7 @@ These files contain invented text. `projects/` is a session root with two workin
 - Line `a04` has empty thinking in reply entry `a03`.
 - Line `a08` has an image and a `tool_reference` beside its text results in entry `a07`; `a11` and `b07` have images.
 - `a15` and `b06` are attachments that are not text: a hook result, and a queued command with a list prompt. `a16` and `b09` are `system` entries.
-- `a17` is a compaction boundary with a null `parentUuid` and `logicalParentUuid` `a16`. `a18` is the compaction summary that follows it.
+- `a17` is a compaction boundary with a null `parentUuid` and `logicalParentUuid` `a16`. It has no `compactMetadata`, so it keeps no entry. `a18` is the compaction summary that follows it.
 - Lines `a03` through `a06` share `message.id` `reply-a03`. Entry `a03` contains their thinking and two parallel tool calls. Its only child, results entry `a07`, contains lines `a07` and `a08`. Entry `a09` follows the results.
 - All other assistant lines have distinct message ids.
 - The working directory of the first session changes from `/Users/me/proj-a` to `/Users/me/proj-a/sub` at `a19`.

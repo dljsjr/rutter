@@ -25,12 +25,25 @@ pub enum Role {
     Assistant,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary<'a> {
+    Compaction { first_kept: Option<&'a str> },
+    BranchSummary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind<'a> {
+    Message(Role),
+    Boundary(Boundary<'a>),
+    Other,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Entry<'a> {
     pub id: &'a str,
     pub parent_id: Option<&'a str>,
     pub timestamp: &'a str,
-    pub role: Option<Role>,
+    pub kind: EntryKind<'a>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

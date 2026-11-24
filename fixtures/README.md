@@ -38,6 +38,6 @@ These files contain invented text. `sessions/` is a session root with two workin
 
 Entry `b4`, at `2026-01-02T09:00:04.000Z`, has an empty assistant text block beside a tool call. Its empty text produces no block.
 
-The first session ends with an incomplete JSON line. Its other entries cover system, bash execution, custom entry, compaction, and branch summary shapes. Each excluded text has its own marker word.
+The first session ends with an incomplete JSON line. Its other entries cover system, bash execution, custom entry, compaction, and branch summary shapes. Each excluded text has its own marker word. Compaction `a11` keeps the entries from `a1`, and branch summary `a12` follows it.
 
 The first folder also has a nested session under `<session-file-stem>/subagents/worker-1a2b3c4d5e6f.jsonl`, with the marker `markersubagent`. It is searched only with `--nested`. The second folder has a transcript under `subagents/<name>/`, with the marker `markeroldsubagent`. It is not below a session's directory and is never searched.
