@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
 use crate::block::Kind;
-use crate::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
-use crate::harness::{FileRead, Row};
+use crate::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
+use crate::harness::{self, EntryKind, FileRead, Row};
 use crate::scope::{self, SessionFile, Source};
 
 struct Entry {
     timestamp: String,
     parent_id: Option<String>,
+    boundary: Option<Boundary>,
 }
 
 fn session_not_found(source: &Source, session_id: &str) -> anyhow::Error {
@@ -53,6 +54,10 @@ pub fn context(
                 Entry {
                     timestamp: entry.timestamp.to_owned(),
                     parent_id: entry.parent_id.map(str::to_owned),
+                    boundary: match entry.kind {
+                        EntryKind::Boundary(boundary) => Some(boundary.into()),
+                        EntryKind::Message(_) | EntryKind::Other => None,
+                    },
                 },
             );
         }
@@ -82,13 +87,15 @@ pub fn context(
 
     let mut window = Vec::new();
     let mut current = anchor;
-    while window.len() < before {
+    let mut remaining = before;
+    while remaining > 0 {
         let Some(id) = current.parent_id.as_deref() else {
             break;
         };
         let Some(entry) = entries.get(id) else { break };
-        if let Some(blocks) = blocks.remove(id) {
-            window.push(context_entry(id, entry, blocks));
+        if let Some((context, spends)) = shown(id, entry, &mut blocks) {
+            window.push(context);
+            remaining -= usize::from(spends);
         }
         current = entry;
     }
@@ -107,9 +114,9 @@ pub fn context(
             [] => break,
             [child] => {
                 id = child;
-                if let Some(blocks) = blocks.remove(id) {
-                    window.push(context_entry(id, &entries[id], blocks));
-                    remaining -= 1;
+                if let Some((context, spends)) = shown(id, &entries[id], &mut blocks) {
+                    window.push(context);
+                    remaining -= usize::from(spends);
                 }
             }
             child_ids => {
@@ -133,10 +140,37 @@ pub fn context(
     })
 }
 
+/// The entry as the window shows it, and whether it spends `--before` or `--after`.
+fn shown(
+    id: &str,
+    entry: &Entry,
+    blocks: &mut HashMap<String, Vec<ContextBlock>>,
+) -> Option<(ContextEntry, bool)> {
+    match blocks.remove(id) {
+        Some(blocks) => Some((context_entry(id, entry, blocks), true)),
+        None => entry
+            .boundary
+            .is_some()
+            .then(|| (context_entry(id, entry, Vec::new()), false)),
+    }
+}
+
 fn context_entry(id: &str, entry: &Entry, blocks: Vec<ContextBlock>) -> ContextEntry {
     ContextEntry {
         id: id.to_owned(),
         timestamp: entry.timestamp.clone(),
+        boundary: entry.boundary.clone(),
         blocks,
+    }
+}
+
+impl From<harness::Boundary<'_>> for Boundary {
+    fn from(boundary: harness::Boundary<'_>) -> Self {
+        match boundary {
+            harness::Boundary::Compaction { first_kept } => Self::Compaction {
+                first_kept: first_kept.map(str::to_owned),
+            },
+            harness::Boundary::BranchSummary => Self::BranchSummary,
+        }
     }
 }

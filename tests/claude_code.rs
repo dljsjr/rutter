@@ -378,7 +378,7 @@ fn show_prints_a_window_around_an_entry_with_blocks_of_several_kinds() {
 }
 
 #[test]
-fn show_walks_towards_the_start_across_the_compaction() {
+fn show_walks_towards_the_start_across_the_compaction_and_marks_it() {
     assert_eq!(
         run(&[
             "show", SESSION_A, "--around", "a19", "--before", "2", "--after", "0"
@@ -392,6 +392,8 @@ fn show_walks_towards_the_start_across_the_compaction() {
                 "  2026-01-01T09:00:14.000Z  entry a14\n",
                 "    custom_message\n",
                 "    markerqueuedmeta\n\n",
+                "  2026-01-01T09:00:17.000Z  entry a17\n",
+                "    [Compaction: from here the model sees a summary in place of all earlier entries.]\n\n",
                 "> 2026-01-01T09:00:19.000Z  entry a19\n",
                 "    user\n",
                 "    Garden after compaction.\n\n",
@@ -460,6 +462,8 @@ fn show_anchors_on_an_entry_without_conversation_text() {
                 "    markerqueuedmeta\n\n",
                 "> 2026-01-01T09:00:15.000Z  entry a15\n",
                 "    [No conversation text.]\n\n",
+                "  2026-01-01T09:00:17.000Z  entry a17\n",
+                "    [Compaction: from here the model sees a summary in place of all earlier entries.]\n\n",
                 "  2026-01-01T09:00:19.000Z  entry a19\n",
                 "    user\n",
                 "    Garden after compaction.\n\n",

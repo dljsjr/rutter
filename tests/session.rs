@@ -1,5 +1,5 @@
 use rutter::block::Kind;
-use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
+use rutter::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
 use rutter::scope::{Location, Source};
 
 fn context(
@@ -338,9 +338,110 @@ fn forward_traversal_skips_metadata_and_empty_entries_without_spending_count() {
             .iter()
             .map(|e| e.id.as_str())
             .collect::<Vec<_>>(),
-        ["a", "next"]
+        ["a", "summary", "next"]
     );
-    assert_eq!(window.entries[1].blocks.len(), 2);
+    assert_eq!(window.entries[2].blocks.len(), 2);
+}
+
+fn boundary_session() -> tempfile::TempDir {
+    session(concat!(
+        r#"{"type":"message","id":"older","timestamp":"t1","message":{"role":"user","content":"too far"}}"#,
+        "\n",
+        r#"{"type":"compaction","id":"far","parentId":"older","timestamp":"t2","summary":"secret","firstKeptEntryId":"older"}"#,
+        "\n",
+        r#"{"type":"message","id":"old","parentId":"far","timestamp":"t3","message":{"role":"user","content":"old"}}"#,
+        "\n",
+        r#"{"type":"compaction","id":"kept","parentId":"old","timestamp":"t4","summary":"secret","firstKeptEntryId":"old"}"#,
+        "\n",
+        r#"{"type":"branch_summary","id":"branch","parentId":"kept","timestamp":"t5","summary":"secret","fromId":"old"}"#,
+        "\n",
+        r#"{"type":"message","id":"a","parentId":"branch","timestamp":"t6","message":{"role":"assistant","content":"anchor"}}"#,
+        "\n",
+        r#"{"type":"compaction","id":"none","parentId":"a","timestamp":"t7","summary":"secret","firstKeptEntryId":"none"}"#,
+        "\n",
+        r#"{"type":"message","id":"next","parentId":"none","timestamp":"t8","message":{"role":"user","content":"next"}}"#,
+        "\n",
+        r#"{"type":"compaction","id":"late","parentId":"next","timestamp":"t9","summary":"secret","firstKeptEntryId":"next"}"#,
+        "\n",
+    ))
+}
+
+fn ids_and_boundaries(window: &ContextWindow) -> Vec<(&str, Option<&Boundary>)> {
+    window
+        .entries
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.boundary.as_ref()))
+        .collect()
+}
+
+#[test]
+fn boundary_entries_are_shown_without_spending_either_count() {
+    let root = boundary_session();
+    let window = context(root.path(), "session", "a", 1, 1).unwrap();
+    let kept = Boundary::Compaction {
+        first_kept: Some("old".into()),
+    };
+    let none = Boundary::Compaction { first_kept: None };
+    assert_eq!(
+        ids_and_boundaries(&window),
+        [
+            ("old", None),
+            ("kept", Some(&kept)),
+            ("branch", Some(&Boundary::BranchSummary)),
+            ("a", None),
+            ("none", Some(&none)),
+            ("next", None),
+        ]
+    );
+    assert!(window.entries[1].blocks.is_empty());
+}
+
+#[test]
+fn a_boundary_anchor_keeps_its_boundary() {
+    let root = boundary_session();
+    for (anchor, boundary) in [
+        (
+            "kept",
+            Boundary::Compaction {
+                first_kept: Some("old".into()),
+            },
+        ),
+        ("none", Boundary::Compaction { first_kept: None }),
+        ("branch", Boundary::BranchSummary),
+    ] {
+        let window = context(root.path(), "session", anchor, 0, 0).unwrap();
+        assert_eq!(
+            ids_and_boundaries(&window),
+            [(anchor, Some(&boundary))],
+            "{anchor}"
+        );
+    }
+}
+
+#[test]
+fn a_kind_selection_does_not_hide_boundaries() {
+    let root = boundary_session();
+    let window = rutter::session::context(
+        &Source {
+            harness: rutter::harness::Harness::Pi,
+            location: Location::Root(root.path().to_path_buf()),
+        },
+        "session",
+        "a",
+        1,
+        1,
+        &[Kind::User],
+    )
+    .unwrap();
+    assert_eq!(
+        window
+            .entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        ["old", "kept", "branch", "a", "none", "next"]
+    );
+    assert!(window.entries[3].blocks.is_empty());
 }
 
 #[test]
@@ -529,8 +630,6 @@ fn nonconversation_anchors_keep_identity_without_exposing_payloads() {
         serde_json::json!({"type":"message","message":{"role":"system","content":"secret"}}),
         serde_json::json!({"type":"message","message":{"role":"bashExecution","content":"secret","command":"secret","output":"secret"}}),
         serde_json::json!({"type":"custom","data":{"secret":"secret"},"content":"secret"}),
-        serde_json::json!({"type":"compaction","summary":"secret"}),
-        serde_json::json!({"type":"branch_summary","summary":"secret"}),
         serde_json::json!({"type":"model_change","provider":"secret"}),
         serde_json::json!({"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"","thinkingSignature":"secret"},{"type":"image","data":"secret"}]}}),
         serde_json::json!({"type":"message","message":{"role":"user","content":""}}),
@@ -544,6 +643,7 @@ fn nonconversation_anchors_keep_identity_without_exposing_payloads() {
             [ContextEntry {
                 id: "a".into(),
                 timestamp: "2026-01-01T09:00:00.000Z".into(),
+                boundary: None,
                 blocks: vec![]
             }]
         );
@@ -640,6 +740,7 @@ fn zero_window_returns_the_complete_string_anchor() {
             entries: vec![ContextEntry {
                 id: "anchor".into(),
                 timestamp: "time".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::User,
                     text

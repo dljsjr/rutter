@@ -45,6 +45,7 @@ fn json_show_prints_the_exact_versioned_fixture_window() {
             "    {\n",
             "      \"id\": \"a14\",\n",
             "      \"timestamp\": \"2026-01-02T09:01:04.000Z\",\n",
+            "      \"boundary\": null,\n",
             "      \"blocks\": [\n",
             "        {\n",
             "          \"kind\": \"user\",\n",
@@ -55,6 +56,7 @@ fn json_show_prints_the_exact_versioned_fixture_window() {
             "    {\n",
             "      \"id\": \"a15\",\n",
             "      \"timestamp\": \"2026-01-02T09:01:05.000Z\",\n",
+            "      \"boundary\": null,\n",
             "      \"blocks\": [\n",
             "        {\n",
             "          \"kind\": \"user\",\n",
@@ -66,6 +68,60 @@ fn json_show_prints_the_exact_versioned_fixture_window() {
             "  \"fork\": null\n",
             "}\n",
         ));
+}
+
+#[test]
+fn show_documents_give_each_entry_its_boundary_before_its_blocks() {
+    let run = |format| {
+        let output = command(Path::new("fixtures/sessions"))
+            .args([
+                "--format",
+                format,
+                "show",
+                "aaaaaaaa-0000-4000-8000-000000000001",
+                "--around",
+                "a13",
+                "--before",
+                "1",
+                "--after",
+                "0",
+            ])
+            .assert()
+            .success()
+            .stderr("")
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(output).unwrap()
+    };
+    let json = run("json");
+    assert!(json.contains(concat!(
+        "      \"id\": \"a11\",\n",
+        "      \"timestamp\": \"2026-01-01T09:00:11.000Z\",\n",
+        "      \"boundary\": {\n",
+        "        \"kind\": \"compaction\",\n",
+        "        \"entry_id\": \"a1\"\n",
+        "      },\n",
+        "      \"blocks\": []\n",
+    )));
+    let document: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let boundaries: Vec<_> = document["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| (entry["id"].as_str().unwrap(), entry["boundary"].clone()))
+        .collect();
+    assert_eq!(
+        boundaries,
+        [
+            ("a9", serde_json::Value::Null),
+            ("a11", json!({"kind": "compaction", "entry_id": "a1"})),
+            ("a12", json!({"kind": "branch_summary", "entry_id": null})),
+            ("a13", serde_json::Value::Null),
+        ]
+    );
+    let toon: serde_json::Value = toon_format::decode_default(&run("toon")).unwrap();
+    assert_eq!(toon, document);
 }
 
 #[test]
@@ -94,10 +150,12 @@ fn toon_show_prints_the_exact_versioned_fixture_window() {
             "entries[2]:\n",
             "  - id: a14\n",
             "    timestamp: \"2026-01-02T09:01:04.000Z\"\n",
+            "    boundary: null\n",
             "    blocks[1]{kind,text}:\n",
             "      user,Echo valley signal.\n",
             "  - id: a15\n",
             "    timestamp: \"2026-01-02T09:01:05.000Z\"\n",
+            "    boundary: null\n",
             "    blocks[1]{kind,text}:\n",
             "      user,Echo valley signal.\n",
             "fork: null\n",
@@ -244,7 +302,7 @@ fn json_show_keeps_an_empty_anchor_and_reports_sorted_fork_children() {
             "session_id":"session",
             "anchor_id":"fork",
             "kinds":Kind::ALL,
-            "entries":[{"id":"fork", "timestamp":"2026-01-01T09:00:00.000Z", "blocks":[]}],
+            "entries":[{"id":"fork", "timestamp":"2026-01-01T09:00:00.000Z", "boundary":null, "blocks":[]}],
             "fork":{"entry_id":"fork", "children":["a", "z"]}
         })
     );
@@ -560,7 +618,7 @@ fn custom_window_skips_metadata_but_keeps_an_empty_anchor() {
         .stdout
         .clone();
     let output = String::from_utf8(output).unwrap();
-    assert_eq!(entry_ids(&output), ["a6", "a9", "a10", "a13"]);
+    assert_eq!(entry_ids(&output), ["a6", "a9", "a10", "a11", "a12", "a13"]);
     assert!(
         output.contains("> 2026-01-01T09:00:10.000Z  entry a10\n    [No conversation text.]\n\n")
     );

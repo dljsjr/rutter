@@ -1,5 +1,5 @@
 use crate::block::Kind;
-use crate::context::ContextWindow;
+use crate::context::{Boundary, ContextWindow};
 use std::fmt::Write;
 
 pub fn render(window: &ContextWindow) -> String {
@@ -23,8 +23,12 @@ pub fn render(window: &ContextWindow) -> String {
             ' '
         };
         let _ = writeln!(output, "{marker} {}  entry {}", entry.timestamp, entry.id);
-        if entry.blocks.is_empty() {
-            output.push_str("    [No conversation text.]\n");
+        match &entry.boundary {
+            Some(boundary) => {
+                let _ = writeln!(output, "    [{}]", mark(boundary));
+            }
+            None if entry.blocks.is_empty() => output.push_str("    [No conversation text.]\n"),
+            None => {}
         }
         for block in &entry.blocks {
             let _ = writeln!(output, "    {}", block.kind);
@@ -47,4 +51,20 @@ pub fn render(window: &ContextWindow) -> String {
         );
     }
     output
+}
+
+fn mark(boundary: &Boundary) -> String {
+    match boundary {
+        Boundary::Compaction {
+            first_kept: Some(id),
+        } => format!(
+            "Compaction: from here the model sees a summary in place of the entries before entry {id}."
+        ),
+        Boundary::Compaction { first_kept: None } => {
+            "Compaction: from here the model sees a summary in place of all earlier entries.".into()
+        }
+        Boundary::BranchSummary => {
+            "Branch summary: from here the model sees a summary of another branch.".into()
+        }
+    }
 }

@@ -1,5 +1,5 @@
 use rutter::block::Kind;
-use rutter::context::{ContextBlock, ContextEntry, ContextWindow, Fork};
+use rutter::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
 use rutter::show_output::render;
 
 #[test]
@@ -26,6 +26,7 @@ fn narrowed_selection_names_selected_kinds_on_the_second_line() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
+            boundary: None,
             blocks: vec![ContextBlock {
                 kind: Kind::Assistant,
                 text: "Answer.".into(),
@@ -54,6 +55,7 @@ fn empty_anchor_has_marker_placeholder_and_final_blank_line() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "2026-01-01T09:00:02.000Z".into(),
+            boundary: None,
             blocks: vec![],
         }],
         fork: None,
@@ -73,6 +75,7 @@ fn anchor_block_renders_kind_and_text_without_placeholder() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
+            boundary: None,
             blocks: vec![ContextBlock {
                 kind: Kind::Assistant,
                 text: "It follows parent links.".into(),
@@ -96,6 +99,7 @@ fn entries_keep_window_order_and_only_anchor_has_marker() {
             ContextEntry {
                 id: "z-before".into(),
                 timestamp: "2026-01-03".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::User,
                     text: "Before.".into(),
@@ -104,6 +108,7 @@ fn entries_keep_window_order_and_only_anchor_has_marker() {
             ContextEntry {
                 id: "anchor".into(),
                 timestamp: "2026-01-02".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::Assistant,
                     text: "Anchor.".into(),
@@ -112,6 +117,7 @@ fn entries_keep_window_order_and_only_anchor_has_marker() {
             ContextEntry {
                 id: "a-after".into(),
                 timestamp: "2026-01-01".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::User,
                     text: "After.".into(),
@@ -135,6 +141,7 @@ fn multiline_text_keeps_unicode_blank_lines_and_original_whitespace() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
+            boundary: None,
             blocks: vec![ContextBlock {
                 kind: Kind::User,
                 text: "\n  École\t🦊\n\n    last  ".into(),
@@ -163,6 +170,7 @@ fn trailing_newlines_and_blank_lines_are_preserved_without_an_extra_text_line() 
             entries: vec![ContextEntry {
                 id: "anchor".into(),
                 timestamp: "time".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::User,
                     text: text.into(),
@@ -188,11 +196,13 @@ fn fork_notice_follows_final_entry_with_continuation_ids() {
             ContextEntry {
                 id: "anchor".into(),
                 timestamp: "one".into(),
+                boundary: None,
                 blocks: vec![],
             },
             ContextEntry {
                 id: "fork-point".into(),
                 timestamp: "two".into(),
+                boundary: None,
                 blocks: vec![ContextBlock {
                     kind: Kind::Assistant,
                     text: "Choose a branch.".into(),
@@ -219,6 +229,7 @@ fn all_block_kinds_and_repeated_kinds_keep_original_order_in_one_entry() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
+            boundary: None,
             blocks: vec![
                 ContextBlock {
                     kind: Kind::Thinking,
@@ -268,6 +279,7 @@ fn text_longer_than_a_search_snippet_is_rendered_in_full() {
         entries: vec![ContextEntry {
             id: "anchor".into(),
             timestamp: "time".into(),
+            boundary: None,
             blocks: vec![ContextBlock {
                 kind: Kind::Assistant,
                 text: text.into(),
@@ -279,6 +291,45 @@ fn text_longer_than_a_search_snippet_is_rendered_in_full() {
         render(&window),
         format!(
             "Session s around entry anchor\n> time  entry anchor\n    assistant\n    {text}\n\n"
+        )
+    );
+}
+
+#[test]
+fn boundaries_print_their_mark_in_place_of_blocks() {
+    let entry = |id: &str, boundary| ContextEntry {
+        id: id.into(),
+        timestamp: "time".into(),
+        boundary: Some(boundary),
+        blocks: vec![],
+    };
+    let window = ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "none".into(),
+        kinds: vec![Kind::User],
+        entries: vec![
+            entry(
+                "kept",
+                Boundary::Compaction {
+                    first_kept: Some("a1".into()),
+                },
+            ),
+            entry("branch", Boundary::BranchSummary),
+            entry("none", Boundary::Compaction { first_kept: None }),
+        ],
+        fork: None,
+    };
+    assert_eq!(
+        render(&window),
+        concat!(
+            "Session s around entry none\n",
+            "Kinds: user.\n",
+            "  time  entry kept\n",
+            "    [Compaction: from here the model sees a summary in place of the entries before entry a1.]\n\n",
+            "  time  entry branch\n",
+            "    [Branch summary: from here the model sees a summary of another branch.]\n\n",
+            "> time  entry none\n",
+            "    [Compaction: from here the model sees a summary in place of all earlier entries.]\n\n",
         )
     );
 }
