@@ -82,11 +82,12 @@ A nested session follows its parent. `--project` includes the nested sessions of
 
 ## Claude Code sessions
 
-rutter reads Claude Code sessions into the same six content kinds as pi sessions:
+rutter reads Claude Code sessions into the same kinds as pi sessions:
 
 - Tool results are `tool_result`, although Claude Code stores them in user entries.
 - Text that Claude Code itself put into the conversation is `custom_message`.
 - A message that you sent while the assistant worked is `user`.
+- The text of a reply that Claude Code marks as an API error is `error`, not `assistant`, because Claude Code wrote it and the model did not.
 
 Claude Code writes one line for each part of a reply. rutter joins the lines of one reply into one entry. It joins the results of the tool calls of that reply into the next entry. An entry id is the `uuid` of the first line of the entry.
 

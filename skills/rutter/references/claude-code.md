@@ -34,5 +34,6 @@ Each line is one JSON object with `type`, `uuid`, `parentUuid`, `timestamp`, `se
 
 - `message` holds `role` and `content`. In an assistant reply, a `tool_use` block has `id`, `name` and `input`.
 - A tool result is a `tool_result` block in a user line, with `tool_use_id`, `content` (a string or a list of blocks) and `is_error`, which is `true` for a failure and absent or `false` otherwise.
+- A reply with `isApiErrorMessage` `true` and `model` `<synthetic>` is Claude Code's own report of a failed request, after its retries, which are `system` lines with `subtype` `api_error`. rutter reads its text as `error`.
 - A compaction is a `system` line with `subtype` `compact_boundary`, whose `compactMetadata.preservedSegment.headUuid` names the first line that the model still saw in full. The user line after it, with `isCompactSummary` `true`, holds the summary in `message.content`.
 - A session that is still running can end with a partial line: skip a line that does not parse.

@@ -78,8 +78,14 @@ Implementers' tool output lives in their transcripts, so `--nested` matters for 
    rutter --format toon tools --errors --project . --since DAY --until DAY
    ```
 
-2. Read the mark as the status that the tool reported, not as a verdict. A marked failure can be expected, such as a `grep` that found nothing or a test meant to fail. A real failure can be unmarked: a pipeline or a list of commands reports the status of its last command, and an error can sit inside a successful result or in a harness notification, a `custom_message`. Read each result before you call a failure a problem, and say what the marks cannot show.
-3. To find calls by what they did, match their text instead of the mark. `--result` matches a result block, and `--call` the call text: the tool name, a space and the arguments as JSON. Given together, both must match. `--tool` selects tools by a name pattern, where `*` and `?` are wildcards and case is ignored:
+2. List the failed requests to the model that stopped the agent, such as a rate limit or a network error. Each hit's snippet is the error message. A failed request that the harness retried by itself, and a reply that the user aborted, are not errors:
+
+   ```sh
+   rutter --format toon search --regex='.' --kinds error --project . --since DAY --until DAY
+   ```
+
+3. Read the mark as the status that the tool reported, not as a verdict. A marked failure can be expected, such as a `grep` that found nothing or a test meant to fail. A real failure can be unmarked: a pipeline or a list of commands reports the status of its last command, and an error can sit inside a successful result or in a harness notification, a `custom_message`. Read each result before you call a failure a problem, and say what the marks cannot show.
+4. To find calls by what they did, match their text instead of the mark. `--result` matches a result block, and `--call` the call text: the tool name, a space and the arguments as JSON. Given together, both must match. `--tool` selects tools by a name pattern, where `*` and `?` are wildcards and case is ignored:
 
    ```sh
    rutter --format toon tools --tool bash --call='\bcargo\b' --result='error\[E\d+\]' --since DAY --nested --limit 500
@@ -87,8 +93,8 @@ Implementers' tool output lives in their transcripts, so `--nested` matters for 
 
    A result can hold only part of a command's output, so match a part of the message that survives, or several parts. Count events, not calls: one result can report several, and a retry can repeat one that an earlier call reported.
 
-4. For an open question such as "what went wrong", write every call of the period with `--full --format json` to a file, and search the results with your own patterns. Sorted by session and time, the file also shows what followed each failure.
-5. To read around one call, use `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 3 --kinds assistant,tool_call,tool_result` for what the agent did next, such as a retry or a fix, and `--around ENTRY_ID --before 3 --after 0 --kinds user,assistant,tool_call` for what led to it. Parallel calls share one entry: tell them apart by `call_id`, and in `show` by the `tool_call` block whose text starts with the call's arguments.
+5. For an open question such as "what went wrong", write every call of the period with `--full --format json` to a file, and search the results with your own patterns. Sorted by session and time, the file also shows what followed each failure.
+6. To read around one call, use `show SESSION_ID --around RESULT_ENTRY_ID --before 0 --after 3 --kinds assistant,tool_call,tool_result,error` for what the agent did next, such as a retry or a fix, and `--around ENTRY_ID --before 3 --after 0 --kinds user,assistant,tool_call` for what led to it. Parallel calls share one entry: tell them apart by `call_id`, and in `show` by the `tool_call` block whose text starts with the call's arguments.
 
 For a count across projects or over a period, also follow [Summarize a period](#summarize-a-period).
 
@@ -108,10 +114,10 @@ Use this when the evidence for a question or a bug is in a transcript.
 3. Read each hit with the entries around it, such as the user message that it came with and what the agent did next:
 
    ```sh
-   rutter show SESSION_ID --around ENTRY_ID --before 2 --after 1 --kinds user,assistant,custom_message
+   rutter show SESSION_ID --around ENTRY_ID --before 2 --after 1 --kinds user,assistant,custom_message,error
    ```
 
-4. A `show` window marks each compaction and branch summary that it passes. From a compaction on, the model saw a summary in place of the entries before the entry that its mark names. When an agent seems to have lost something that it was told, look for a mark between the two.
+4. A `show` window marks each compaction and branch summary that it passes. From a compaction on, the model saw a summary in place of the entries before the entry that its mark names. When an agent seems to have lost something that it was told, look for a mark between the two. A failed request that stopped the agent shows as an `error` block when the selection includes `error`, as the default does.
 5. Otherwise rutter shows text only. It does not show the text of a summary, entries that are not messages, such as model changes and the state that extensions store, fields other than text, such as a reply's stop reason or token usage, or an entry without text, such as a reply that was aborted before it wrote anything, which a `show` window skips without a mark. When the question needs these, read the session file with a script, using the entry ids that rutter found. The harness reference describes the file.
 
 ## Find where a session ended

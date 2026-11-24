@@ -108,6 +108,16 @@ rutter tools --result 'working copy is stale' --since 2026-11-13
 rutter tools --tool bash --call '\bjj\b' --result 'working copy is stale' --since 2026-11-13
 ```
 
+## Find failed requests
+
+A request to the model can fail, for example because of a rate limit or a network error. To list the failed requests that stopped the agent, search the `error` kind:
+
+```sh
+rutter search --regex='.' --kinds error --since 2026-11-13
+```
+
+The snippet of each hit is the error message. To see what came before and after a failed request, give its entry id to `show`. `show` prints the error by default. A failed request that the harness retried by itself is not in the list.
+
 ## Search sub-agent transcripts
 
 A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:

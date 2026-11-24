@@ -35,6 +35,7 @@ You can use rutter to:
 - Unicode normalization, so that `Harbor`, `ＨＡＲＢＯＲ` and `harbor` are the same keyword.
 - Regular expression search with `--regex`, with the newest match first.
 - A list of tool calls with the outcome of each call, and of the failed calls with `tools --errors`.
+- The error messages of the failed requests to the model that stopped the agent, with `--kinds error`. A failed request that the harness retried by itself is left out.
 - A count of the matches in the kinds of text that a search does not include. Thus an empty result does not hide a discussion in tool output.
 - Scope by project, by session and by time. `--since` and `--until` accept a local day or a timestamp.
 - No search of the active session. rutter does not search the session that operates it, so that an agent does not find its own prompt.
