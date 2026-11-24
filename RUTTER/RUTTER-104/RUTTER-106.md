@@ -1,12 +1,12 @@
 ---
 title: "show prints compaction and branch summary marks"
-status: NOT STARTED
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-24T02:59:08.860Z
-updated_at: 2026-11-24T02:59:08.860Z
+updated_at: 2026-11-24T03:09:12.576Z
 depends_on:
   - RUTTER-105
 ---
@@ -14,3 +14,16 @@ depends_on:
 # show prints compaction and branch summary marks
 
 ContextEntry gains boundary; the window includes boundary entries without spending --before or --after; mark lines in text; boundary key in documents. Sprint 16 Behavior and Tests.
+
+---
+
+# Activity Log
+
+## 2026-11-24T03:05:54.495Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
+
+## 2026-11-24T03:09:12.576Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
