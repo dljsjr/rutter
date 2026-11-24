@@ -111,7 +111,8 @@ Use this when the evidence for a question or a bug is in a transcript.
    rutter show SESSION_ID --around ENTRY_ID --before 2 --after 1 --kinds user,assistant,custom_message
    ```
 
-4. rutter shows text only. It does not show entries that are not messages, such as model changes, compactions and the state that extensions store, fields other than text, such as a reply's stop reason or token usage, or an entry without text, such as a reply that was aborted before it wrote anything, which a `show` window skips without a mark. When the question needs these, read the session file with a script, using the entry ids that rutter found. The harness reference describes the file.
+4. A `show` window marks each compaction and branch summary that it passes. From a compaction on, the model saw a summary in place of the entries before the entry that its mark names. When an agent seems to have lost something that it was told, look for a mark between the two.
+5. Otherwise rutter shows text only. It does not show the text of a summary, entries that are not messages, such as model changes and the state that extensions store, fields other than text, such as a reply's stop reason or token usage, or an entry without text, such as a reply that was aborted before it wrote anything, which a `show` window skips without a mark. When the question needs these, read the session file with a script, using the entry ids that rutter found. The harness reference describes the file.
 
 ## Find where a session ended
 

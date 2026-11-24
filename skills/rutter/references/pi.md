@@ -35,5 +35,7 @@ Each line is one JSON object with `type`, `id`, `parentId` and `timestamp`. An e
 | `message`        | `message`, with `role` (`user`, `assistant`, `toolResult`) and `content`. A reply also has `stopReason`, `model`, `usage`, and `errorMessage` when it failed. A `toolResult` also has `toolCallId`, `toolName` and `isError` |
 | `custom_message` | `customType`, `content`, and sometimes `details`                                                                                                                                                                             |
 | `custom`         | `customType` and `data`: state that an extension stored, which the model never saw                                                                                                                                           |
+| `compaction`     | `summary`, and `firstKeptEntryId`, the first entry that the model still saw in full                                                                                                                                          |
+| `branch_summary` | `summary` of the branch that the session left, and `fromId`                                                                                                                                                                  |
 
-Other types include `model_change`, `thinking_level_change`, `compaction` and `session_info`.
+Other types include `model_change`, `thinking_level_change` and `session_info`.

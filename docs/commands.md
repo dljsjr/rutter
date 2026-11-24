@@ -101,7 +101,16 @@ rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>] [--kin
 
 The window is the part of the session that `show` prints. The anchor is the entry that you give to `--around`. The two counts accept zero. `show` takes a top-level or a nested session id.
 
-The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, and it does not count them in `--before` and `--after`. Thus `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not all six kinds, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of the six content kinds, without truncation. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
+The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, except the marks that are described below, and it does not count them in `--before` and `--after`. Thus `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If it is not a mark and none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not all six kinds, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of the six content kinds, without truncation. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
+
+A compaction or a branch summary replaces part of the session with a summary in the model's context. The window marks each one that it passes, with one line in place of text. The mark does not count in `--before` and `--after`, and `--kinds` does not hide it:
+
+```text
+  2026-01-01T09:00:11.000Z  entry a11
+    [Compaction: from here the model sees a summary in place of the entries before entry a1.]
+```
+
+The entry that a compaction mark names is the first entry that the model still saw in full. A compaction that kept no entry says `in place of all earlier entries`. A branch summary says `[Branch summary: from here the model sees a summary of another branch.]` The mark does not show the text of the summary. To read the summary, find the marked entry in the session file. In a pi file, the line of the entry holds the summary in `summary`. In a Claude Code file, the user line after the marked line holds the summary in `message.content`.
 
 A fork is an entry that has more than one child entry. At a fork, `show` stops. It does not choose a branch, but prints the continuations:
 
@@ -251,10 +260,10 @@ A document holds the same facts as the text. Each document contains all the keys
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                             |
 | `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`   |
-| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                           |
+| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)               |
 | `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope` |
 
-`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`.
+`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`. A `show` entry's `boundary` is `null`, or for a mark an object with `kind`, `compaction` or `branch_summary`, and `entry_id`, the entry that a compaction mark names. `entry_id` is `null` for a branch summary and for a compaction that kept no entry.
 
 ```text
 $ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
