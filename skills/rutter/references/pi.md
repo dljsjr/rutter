@@ -37,5 +37,6 @@ Each line is one JSON object with `type`, `id`, `parentId` and `timestamp`. An e
 | `custom`         | `customType` and `data`: state that an extension stored, which the model never saw                                                                                                                                           |
 | `compaction`     | `summary`, and `firstKeptEntryId`, the first entry that the model still saw in full                                                                                                                                          |
 | `branch_summary` | `summary` of the branch that the session left, and `fromId`                                                                                                                                                                  |
+| `context_edit`   | `targetId` and `replacement`: from here the model sees the replacement in place of the target entry's content, or nothing of it when `replacement` is `null`. rutter does not mark it                                        |
 
 Other types include `model_change`, `thinking_level_change` and `session_info`.
