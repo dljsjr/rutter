@@ -20,6 +20,20 @@ A scan of a large history is fast. In a measurement on one computer, rutter sear
 
 Without a cache, there is no saved search index. Thus rutter ranks the matches at scan time. The same measurements showed that this cost is affordable.
 
+## A reader, not a database engine
+
+The first version of rutter used the DuckDB command-line program to read the session files with SQL. The work did not suit a database engine. A search sends out every block of text, because it also counts the matches in the kinds that it does not search. Most of the time went to printing that text and reading it again.
+
+rutter now has its own reader for each harness. The reader reads one file at a time, line by line, and keeps a block of text only while it matches it. In one measurement, a search of about 700 MB of session files took 0.31 s in place of 1.6 s. The memory that it used went from more than 2 GB to less than 70 MB. rutter also starts no other program, so the rutter binary is all that it needs.
+
+## Ranking without an index
+
+rutter ranks keyword hits with BM25 while it reads the files. A full-text index ranks faster, but rutter keeps no index, so it must build the index again for each search. For user, assistant and tool-result text, the build took 53 s in one measurement.
+
+Without an index, the match itself costs little. Each term must occur in a block as a substring, and rutter counts the terms for BM25 in the same pass. The normalization of the text to lowercase NFKC form costs more, so rutter does this work on all processor cores.
+
+rutter does not rank by three-character sequences, which can match words with small spelling differences. In the measurements, that ranking was slower. In long tool output, its best hit for one query did not clearly contain either word of the query.
+
 ## Filters, not classification
 
 The first plan was to classify session content once, keep the valuable parts and drop the rest. A study of real sessions showed that the type of an entry does not predict its value. Most tool output is noise. But some of it is exactly what a later search needs, and no flag in the file marks which part.
@@ -30,6 +44,18 @@ Thus rutter keeps everything, and the caller selects with filters at query time.
 
 The active session is the session that rutter runs in. If an agent searches its history for a topic, it finds the question that started the search. That question is in its own session. For this reason, rutter leaves out the active session by default. The harness names the session in an environment variable for every command that the agent runs. Thus rutter needs no help from the caller.
 
+## Marks for compactions and branch summaries
+
+When the context of an agent becomes too long, the harness can replace older messages with a summary. This is a compaction. A branch summary is the same for a branch of the session that the agent left. The harness keeps the original messages in the file. Thus a search of the summaries finds the same text as a search of the conversation, and rutter does not search them.
+
+A summary changes what the model saw. After a compaction, the model saw the summary in place of the older messages. When an agent seems to forget something, this change can be the cause. Thus `show` marks each compaction and branch summary that it passes. The mark of a compaction names the first entry that the model still saw in full.
+
+## Errors for failed requests that stopped the agent
+
+A request to the model can fail, for example because of a rate limit or a network error. A harness often tries the request again, and the second attempt often succeeds. pi records each failed attempt as a reply, so most failed replies in a pi file are attempts that a retry repaired.
+
+rutter reads the error message of a failed request only when the request stopped the agent: no other reply follows it before the next message of the user. In one large history, this rule kept 128 of 333 failed replies. An aborted reply is not an error, because the user or the program stopped it. Claude Code tries a request again before it records anything, so each reply that it marks as an API error stopped the agent.
+
 ## Output for agents
 
 Agents are the main users of rutter. Each command can print one JSON or TOON document instead of text. TOON is a compact form of JSON for language models. It is smaller than JSON for lists of hits and sessions. rutter never chooses the format from the environment, because output that changes with the caller surprises the caller.
@@ -39,3 +65,7 @@ The document and the text come from the same value inside rutter, so they cannot
 ## One set of commands for every harness
 
 Each harness writes its own file format. All knowledge of a format is in one place in the code. There, a harness reader turns each file into rows of three shared kinds: entries, text blocks and the session. The commands read only those rows. A new harness therefore needs a new reader and no change to the commands.
+
+## How the measurements were made
+
+The measurements on this page come from one computer with macOS and 10 processor cores, in November 2026. They read one history of about 700 MB in about 600 session files. Other programs were running, and the times changed by 20% to 30% from one run to the next. The memory of a process is the largest amount of physical memory that it used.
