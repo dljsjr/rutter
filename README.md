@@ -160,6 +160,16 @@ schema_version: 1
 sessions[1]{session_id,last_activity,last_entry_id,started,cwd,name,user_messages,assistant_messages,first_user_snippet}:
   aaaaaaaa-0000-4000-8000-000000000001,"2026-01-02T09:01:05.000Z",a15,"2026-01-01T09:00:00.000Z",/Users/me/proj/a,null,5,3,Amber garden plans grow.
 total: 2
+scope:
+  sessions: 2
+  harness: pi
+  project: null
+  exclude_projects: []
+  session: null
+  since: null
+  until: null
+  nested: false
+  active_excluded: false
 ```
 
 In one measurement, TOON documents of hits and sessions were 26% to 34% smaller in tokens than JSON documents with indentation. [Command reference](docs/commands.md) gives each key.

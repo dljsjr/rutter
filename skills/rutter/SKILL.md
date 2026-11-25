@@ -186,7 +186,7 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 
 - No phrase search.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
-- rutter shows text only: see step 4 of [Inspect a session](#inspect-a-session).
+- rutter shows text only: see step 5 of [Inspect a session](#inspect-a-session).
 
 ## Answer from what you found
 

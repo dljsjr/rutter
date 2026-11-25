@@ -9,7 +9,7 @@ You need:
 - A stable Rust toolchain with `rustfmt` and `clippy`. If you use rustup, `rust-toolchain.toml` selects it.
 - [cargo-nextest](https://nexte.st), which runs the tests.
 
-For the package checks, you also need `shellcheck`, `shfmt` and the `claude` command.
+For the package checks, you also need `shellcheck`, `shfmt` and the `claude` command. If `bun` is installed, `tests/package_test.sh` also uses it to load the pi extension.
 
 ## Build
 
@@ -44,7 +44,7 @@ AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file cargo nextest 
 
 ## Change the fixtures
 
-The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions and `fixtures/claude-code/projects/` holds Claude Code sessions. All their text is invented. Each set has a README with a table of every searchable block. `tests/extract.rs` and `tests/claude_code_tables.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
+The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, and `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests. All their text is invented. Each set has a README with a table: of every searchable block in the first two, and of every tool call and result in `fixtures/tools/`. `tests/extract.rs`, `tests/claude_code_tables.rs` and `tests/tool_blocks.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
 
 ## Try a change in an agent session
 
@@ -80,4 +80,4 @@ If you change a command, an option or an output, update all of these in the same
 - The other pages in `docs/` that show the command, option or output.
 - The agent skill in `skills/rutter/SKILL.md`.
 
-The design decisions and their measurements are in [`.sandpiper/docs/research/search-design.md`](../.sandpiper/docs/research/search-design.md). The product requirements and the sprint records are in [`.sandpiper/docs/`](../.sandpiper/docs/work-plan.md).
+[How rutter works](design.md) explains the design decisions and the measurements behind them. Read it before you change how rutter reads, selects or ranks text.

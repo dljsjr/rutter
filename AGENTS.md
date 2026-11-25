@@ -1,21 +1,22 @@
 # rutter Development Guidelines
 
-rutter is a Rust CLI that searches and reads the session JSONL files of coding agents: pi first, then other harnesses such as Claude Code. This file holds lasting rules only. Put the current state of the work in the sprint documents and the implementation status, not here.
+rutter is a Rust CLI that searches and reads the session JSONL files of coding agents: pi first, then other harnesses such as Claude Code. This file holds lasting rules only.
 
 ## Documentation Map
 
-| Topic                                                                  | Doc                                               |
-| ---------------------------------------------------------------------- | ------------------------------------------------- |
-| The design: decisions, content kinds, and the measurements behind them | `.sandpiper/docs/research/search-design.md`       |
-| Product requirements and implementation boundaries                     | `.sandpiper/docs/prd.md`                          |
-| Implementation status, sprint records and verification                 | `.sandpiper/docs/work-plan.md`                    |
-| How to run a sprint, alone or with sub-agents                          | `.sandpiper/docs/sprint-workflow.md`              |
-| The current sprint                                                     | `.sandpiper/docs/sprints/`                        |
-| Accepted sprints                                                       | `.sandpiper/archive/sprints/`                     |
-| Prior art: Codex history-notes extension                               | `.sandpiper/docs/research/codex-history-notes.md` |
-| User docs: install, usage, command reference, contributing             | `README.md` and `docs/`                           |
+| Topic                                                     | Doc                      |
+| --------------------------------------------------------- | ------------------------ |
+| What rutter is, installation, a first search              | `README.md`              |
+| The design and the reasons behind it                      | `docs/design.md`         |
+| Every command, option and output                          | `docs/commands.md`       |
+| Session stores, harnesses, the active and nested sessions | `docs/harnesses.md`      |
+| How to answer common questions with rutter                | `docs/search-history.md` |
+| Building, testing, fixtures and the package checks        | `docs/contributing.md`   |
+| The agent skill                                           | `skills/rutter/SKILL.md` |
 
-Read the design page before design or implementation work. Where the product requirements, `README.md` or `docs/` differ from it, the design page wins.
+Read `docs/design.md` before design or implementation work.
+
+A maintainer's checkout can also hold `.sandpiper/`, which is not part of the repository: product requirements, the implementation status, the sprint workflow and the sprint records. When `.sandpiper/docs/work-plan.md` exists, read it before you plan or close work, and follow `.sandpiper/docs/sprint-workflow.md`.
 
 ## Product Invariants
 
@@ -24,13 +25,14 @@ Read the design page before design or implementation work. Where the product req
 - rutter queries raw history. It does not write memory facts, and it does not mirror transcripts into a memory store.
 - Canned commands must cover the common recall workflows (keyword search, context around a hit, where a session ended) before raw SQL sophistication counts as success.
 - Knowledge of a harness's file format lives only in `src/harness/`. Commands read only the rows that `Harness::read` gives.
+- rutter carries no code specific to an extension that is not public.
 - Agent-facing output supports TOON.
 
 ## Workflow
 
-Work in sprints, one complete vertical slice at a time, with red, green, refactor TDD. Do not plan beyond the current sprint. Before you plan or close a sprint, or give tasks to sub-agents, read `.sandpiper/docs/sprint-workflow.md`.
+Work in complete vertical slices with red, green, refactor TDD.
 
-Keep documentation accurate as design and behavior change. Update it in the same change, not a later sprint.
+Keep documentation accurate as design and behavior change. Update it in the same change, not later.
 
 ## Rust Code
 
@@ -46,7 +48,7 @@ cargo clippy --all-targets -- -D warnings
 cargo nextest run
 ```
 
-Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs` and `tests/claude_code_tables.rs` read the block tables in `fixtures/README.md` and `fixtures/claude-code/README.md`, so keep those tables equal to the fixtures.
+Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs`, `tests/claude_code_tables.rs` and `tests/tool_blocks.rs` read the tables in `fixtures/README.md`, `fixtures/claude-code/README.md` and `fixtures/tools/README.md`, so keep those tables equal to the fixtures.
 
 Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `CLAUDE_CODE_SESSION_ID` itself, so that it does not take its harness, its session store or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file` in its environment.
 
@@ -60,4 +62,4 @@ When you change a command, an option or an output, update `skills/rutter/SKILL.m
 
 ## Version Control
 
-Use `jj` for version control. Run one `jj` command at a time, and pass commit messages on standard input, never through an interactive editor.
+The repository is a Git repository, colocated with jj in the maintainer's checkout. When `jj root` succeeds, use jj: run one `jj` command at a time, and pass commit messages on standard input, never through an interactive editor.

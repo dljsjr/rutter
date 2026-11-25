@@ -287,7 +287,7 @@ impl Metadata {
         {
             self.started = Some(timestamp.into());
         }
-        // The SQL's arg_min skips null cwd independently of min(timestamp).
+        // The earliest non-null cwd, chosen apart from the earliest timestamp.
         if let Some(Text(cwd)) = cwd
             && self
                 .earliest_cwd
