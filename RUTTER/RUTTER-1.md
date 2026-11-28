@@ -1,12 +1,13 @@
 ---
 title: "Census and classify session JSONL shapes"
-status: IN PROGRESS
+status: COMPLETE
+resolution: WONTFIX
 kind: TASK
 priority: HIGH
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-09T17:48:35.373Z
-updated_at: 2026-11-10T22:27:19.561Z
+updated_at: 2026-11-28T20:40:55.954Z
 ---
 
 # Census and classify session JSONL shapes
@@ -103,3 +104,8 @@ Codex history-notes extension: `.sandpiper/docs/research/codex-history-notes.md`
 ## 2026-11-10T22:27:19.573Z
 
 - **description**: 62 lines → updated (63 lines)
+
+## 2026-11-28T20:40:55.954Z
+
+- **status**: IN PROGRESS → COMPLETE
+- **resolution**: UNRESOLVED → WONTFIX

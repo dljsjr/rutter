@@ -1,12 +1,13 @@
 ---
 title: "Untrack .sandpiper and the research tooling"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-25T14:53:11.752Z
-updated_at: 2026-11-25T14:58:03.850Z
+updated_at: 2026-11-28T20:40:55.416Z
 ---
 
 # Untrack .sandpiper and the research tooling
@@ -25,3 +26,8 @@ Doug (2026-11-24/25): untrack all of .sandpiper (docs, archive, agent definition
 ## 2026-11-25T14:58:03.850Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-28T20:40:55.416Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

@@ -1,12 +1,13 @@
 ---
 title: "Remove the rule for a private provider's Claude Code copies"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-24T16:06:49.818Z
-updated_at: 2026-11-24T16:09:19.559Z
+updated_at: 2026-11-28T20:40:55.416Z
 ---
 
 # Remove the rule for a private provider's Claude Code copies
@@ -25,3 +26,8 @@ Doug (2026-11-24): rutter must not carry code specific to an extension he owns t
 ## 2026-11-24T16:09:19.559Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-28T20:40:55.416Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-71.md
++++ b/RUTTER-71.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Prepare the repository for GitHub"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-17T16:57:34.770Z
+-updated_at: 2026-11-17T17:01:09.564Z
++updated_at: 2026-11-28T20:40:55.554Z
+ ---
+ 
+ # Prepare the repository for GitHub
+ 
+@@ -26,4 +26,8 @@
+ 
+ ## 2026-11-17T17:01:09.566Z
+ 
+ - **description**: 1 line → updated (3 lines)
++
++## 2026-11-28T20:40:55.554Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW

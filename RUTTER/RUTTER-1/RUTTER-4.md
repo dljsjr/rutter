@@ -1,12 +1,13 @@
 ---
 title: "Author classifier sub-agent system prompts and briefs"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-09T17:48:40.729Z
-updated_at: 2026-11-10T15:02:00.743Z
+updated_at: 2026-11-28T20:40:55.821Z
 depends_on:
   - RUTTER-2
   - RUTTER-3
@@ -162,3 +163,8 @@ No compaction in any of these, so the window is not the cause. The tests do not 
 ## 2026-11-10T15:02:00.745Z
 
 - **description**: 95 lines → updated (103 lines)
+
+## 2026-11-28T20:40:55.821Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

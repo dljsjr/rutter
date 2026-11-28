@@ -1,12 +1,13 @@
 ---
 title: "Define classifier output JSON schema"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-09T17:48:40.690Z
-updated_at: 2026-11-10T01:58:10.755Z
+updated_at: 2026-11-28T20:40:55.821Z
 depends_on:
   - RUTTER-2
 ---
@@ -64,3 +65,8 @@ Define the JSON Schema that every classifier sub-agent output must satisfy.
 ## 2026-11-10T01:58:10.756Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-11-28T20:40:55.821Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

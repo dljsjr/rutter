@@ -1,12 +1,13 @@
 ---
 title: "Write session corpus census and classifier sample script"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-09T17:48:40.651Z
-updated_at: 2026-11-10T02:32:23.648Z
+updated_at: 2026-11-28T20:40:55.821Z
 ---
 
 # Write session corpus census and classifier sample script
@@ -143,3 +144,8 @@ Agreed 2026-11-09. Per RUTTER-1, classifiers judge raw data and nothing is pre-f
 ## 2026-11-10T02:32:23.649Z
 
 - **description**: 63 lines → updated (70 lines)
+
+## 2026-11-28T20:40:55.821Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
