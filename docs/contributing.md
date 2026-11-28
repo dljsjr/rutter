@@ -81,3 +81,7 @@ If you change a command, an option or an output, update all of these in the same
 - The agent skill in `skills/rutter/SKILL.md`.
 
 [How rutter works](design.md) explains the design decisions and the measurements behind them. Read it before you change how rutter reads, selects or ranks text.
+
+## License of contributions
+
+You keep the copyright of your contribution. You license it under the same terms as the file that it changes: code, tests, fixtures, packaging and scripts under the [GNU Affero General Public License, version 3 only](../LICENSE), and the documentation and the agent skill under [CC BY 4.0](../LICENSE-DOCS). The README gives the full split.
