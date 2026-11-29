@@ -88,7 +88,7 @@ To update rutter, install the archive of the new release in the same way. To rem
 cargo binstall rutter
 ```
 
-If no archive matches your platform, cargo-binstall tries its other sources, and then builds rutter from source. To update rutter, run the same command again. To remove rutter, run `cargo uninstall rutter`.
+If no archive matches your platform, cargo-binstall builds rutter from source. rutter turns off QuickInstall, the third-party binaries that cargo-binstall can also use. To update rutter, run the same command again. To remove rutter, run `cargo uninstall rutter`.
 
 ### Install from crates.io
 

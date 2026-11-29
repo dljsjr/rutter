@@ -39,6 +39,7 @@ tempfile = "3.27.0"
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }.tar.gz"
 bin-dir = "{ name }-{ version }-{ target }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
+disabled-strategies = ["quick-install"]
 
 [profile.dev.package.regex-automata]
 opt-level = 3
