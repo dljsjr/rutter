@@ -1,12 +1,12 @@
 ---
 title: "The skill inside the binary: rutter skill and rutter skill install"
-status: NOT STARTED
+status: IN PROGRESS
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: USER
 created_at: 2026-11-29T20:58:15.547Z
-updated_at: 2026-11-29T21:42:09.617Z
+updated_at: 2026-11-29T21:44:25.702Z
 ---
 
 # The skill inside the binary: rutter skill and rutter skill install
@@ -20,3 +20,8 @@ Sprint 18; see the sprint document, section The skill inside the binary. Embed s
 ## 2026-11-29T21:42:09.617Z
 
 - **description**: updated
+
+## 2026-11-29T21:44:25.702Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
