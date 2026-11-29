@@ -2,10 +2,20 @@
 name = "rutter"
 version = "0.8.0"
 edition = "2024"
+rust-version = "1.100"
 description = "Search and read the session history of coding agents"
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-only AND CC-BY-4.0"
 repository = "https://github.com/dljsjr/rutter"
 readme = "README.md"
+include = [
+    "/src/**",
+    "/skills/rutter/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/LICENSE",
+    "/LICENSE-DOCS",
+]
 
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
@@ -24,6 +34,11 @@ toon-format = { version = "0.7.0", default-features = false }
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 tempfile = "3.27.0"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }.tar.gz"
+bin-dir = "{ name }-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
 
 [profile.dev.package.regex-automata]
 opt-level = 3
