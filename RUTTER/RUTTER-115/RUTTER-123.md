@@ -6,9 +6,17 @@ priority: MEDIUM
 assignee: UNASSIGNED
 reporter: USER
 created_at: 2026-11-29T20:58:15.547Z
-updated_at: 2026-11-29T20:58:15.547Z
+updated_at: 2026-11-29T21:42:09.617Z
 ---
 
 # The skill inside the binary: rutter skill and rutter skill install
 
-Sprint 18; see the sprint document, section The skill inside the binary. Embed skills/rutter with include_str!; rutter skill [--reference NAME] prints it; rutter skill install [DIR] writes DIR/rutter/ (default: the harness skills folder); crate include gains skills/rutter and LICENSE-DOCS, license becomes AGPL-3.0-only AND CC-BY-4.0; docs and the skill updated.
+Sprint 18; see the sprint document, section The skill inside the binary. Embed skills/rutter with include_str!. rutter skill prints SKILL.md; --reference alone lists references, --reference NAME prints one. rutter skill install follows gh skill install / npx skills add / playwright-cli conventions: project scope by default (repository root), -g/--global for home; --agent agents|claude-code (repeatable; default from the caller); --dir DIR; copies; refuses different existing files without -f/--force, which replaces the folder. Crate include gains skills/rutter and LICENSE-DOCS; license AGPL-3.0-only AND CC-BY-4.0.
+
+---
+
+# Activity Log
+
+## 2026-11-29T21:42:09.617Z
+
+- **description**: updated
