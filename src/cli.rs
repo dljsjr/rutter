@@ -7,6 +7,7 @@ use crate::block::Kind;
 use crate::harness::{ActiveCaller, Environment, Harness};
 use crate::query::{Query, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
+use crate::skill::Agent;
 use crate::tools::ToolPattern;
 
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
@@ -65,7 +66,7 @@ impl Cli {
             Command::Search { scope, .. }
             | Command::Sessions { scope, .. }
             | Command::Tools { scope, .. } => Some(scope),
-            Command::Show { .. } => None,
+            Command::Show { .. } | Command::Skill { .. } => None,
         };
         if let (Location::SessionDir(_), Some(scope)) = (&location, scope) {
             if scope.project.is_some() {
@@ -197,6 +198,49 @@ pub enum Command {
         #[command(flatten)]
         scope: ScopeArgs,
     },
+    #[command(about = "Print the agent skill that matches this binary, or install it")]
+    Skill {
+        #[arg(
+            long,
+            value_name = "NAME",
+            value_parser = crate::skill::reference,
+            help = "Print the reference with this name. Without a name, list the references"
+        )]
+        reference: Option<Option<crate::skill::Reference>>,
+        #[command(subcommand)]
+        action: Option<SkillCommand>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SkillCommand {
+    #[command(about = "Copy the skill into a folder where agents read skills")]
+    Install(InstallArgs),
+}
+
+#[derive(Args)]
+pub struct InstallArgs {
+    #[arg(
+        long,
+        short = 'g',
+        help = "Install into the home directory instead of the project"
+    )]
+    pub global: bool,
+    #[arg(
+        long = "agent",
+        value_enum,
+        value_name = "AGENT",
+        help = "Layout to install for. Repeat for more agents. Default: claude-code under Claude Code, otherwise agents"
+    )]
+    pub agents: Vec<Agent>,
+    #[arg(long, value_name = "DIR", help = "Write the skill into <DIR>/rutter")]
+    pub dir: Option<std::path::PathBuf>,
+    #[arg(
+        long,
+        short = 'f',
+        help = "Replace a rutter folder that holds other files"
+    )]
+    pub force: bool,
 }
 
 #[derive(Args, Default)]
@@ -337,6 +381,39 @@ fn selected_kinds(
         .chain(Kind::OPT_IN)
         .filter(|kind| selected.contains(kind))
         .collect())
+}
+
+impl InstallArgs {
+    pub fn destinations(
+        &self,
+        cwd: &Path,
+        env: &Environment<'_>,
+    ) -> anyhow::Result<Vec<std::path::PathBuf>> {
+        if let Some(dir) = &self.dir {
+            return Ok(vec![dir.join(crate::skill::FOLDER)]);
+        }
+        let home = env("HOME").filter(|home| !home.is_empty());
+        let base = if self.global {
+            Path::new(home.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("--global needs the home directory, but HOME is not set")
+            })?)
+        } else {
+            crate::skill::project_root(cwd)
+        };
+        let agents = if self.agents.is_empty() {
+            vec![Agent::caller(env)]
+        } else {
+            self.agents.clone()
+        };
+        let mut destinations = Vec::new();
+        for agent in agents {
+            let destination = base.join(agent.skills_folder()).join(crate::skill::FOLDER);
+            if !destinations.contains(&destination) {
+                destinations.push(destination);
+            }
+        }
+        Ok(destinations)
+    }
 }
 
 impl ScopeArgs {

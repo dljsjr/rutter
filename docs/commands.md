@@ -10,6 +10,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 | `show`     | Print the complete conversation around one entry of a session                |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
 | `tools`    | List the tool calls in scope, newest first, with the outcome of each call    |
+| `skill`    | Print the agent skill that matches the binary, or install it                 |
 
 `rutter --help` and `rutter <COMMAND> --help` print a one-line description of every command and option.
 
@@ -216,6 +217,67 @@ The first line of a call gives its rank, timestamp, tool, outcome, session id, e
 With `--full`, the second line and the lines after it hold the complete arguments, and a `result <ENTRY>:` line comes before the complete text of the result. A result with more than one text block has a blank line between the blocks. Each line has an indent of four spaces. A result can be very long: write `--full` output to a file, or keep `--limit` small.
 
 After the calls come the count, the number of calls for each tool, and the [Scope line](#the-scope-line). Under `--errors`, the count names `failed calls`.
+
+## skill
+
+```text
+rutter skill [--reference [<NAME>]]
+rutter skill install [--global] [--agent <AGENT>]... [--dir <DIR>] [--force]
+```
+
+The build puts the agent skill into the binary: `skills/rutter/SKILL.md` and each file in `skills/rutter/references/`. Thus `skill` always shows the skill that matches the binary.
+
+| Option               | Effect                                                            |
+| -------------------- | ----------------------------------------------------------------- |
+| `--reference`        | List the names of the references, one name on each line           |
+| `--reference <NAME>` | Print the reference with this name, such as `pi` or `claude-code` |
+
+Without an option, `skill` prints `SKILL.md`. A name that is not a reference is a usage error. The message lists the valid names. The global options do not change the output of `skill`.
+
+### skill install
+
+`skill install` copies the skill into a folder where agents read skills. It writes a folder with the name `rutter`, which holds `SKILL.md` and the `references/` folder.
+
+| Option            | Effect                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `--global`, `-g`  | Install into the home directory, not into the project                                |
+| `--agent <AGENT>` | The layout to install: `agents` or `claude-code`. You can give it more than one time |
+| `--dir <DIR>`     | Write `<DIR>/rutter`. This option replaces the scope and the layout                  |
+| `--force`, `-f`   | Replace a `rutter` folder that holds other files                                     |
+
+The scope is the folder that holds the layout. By default, the scope is the project: the nearest folder that contains `.git` or `.jj`, starting at the current directory and going up. Outside a repository, the scope is the current directory. With `--global`, the scope is the home directory, from `HOME`.
+
+The layout is the path of the skill in the scope:
+
+| Layout        | Folder                   | Readers                                                                                                    |
+| ------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `agents`      | `.agents/skills/rutter/` | The shared folder of the Agent Skills convention. pi, Sandpiper, Codex, Cursor, Copilot and others read it |
+| `claude-code` | `.claude/skills/rutter/` | Claude Code, which reads only its own folder                                                               |
+
+Without `--agent`, the harness that runs rutter selects the layout. If `AI_AGENT` names Claude Code, the layout is `claude-code`. In all other cases, it is `agents`. `--harness` does not change the layout. If two options give the same folder, rutter writes the folder one time.
+
+The command copies the files. It does not make symbolic links, because the source of the files is the binary. For each folder, rutter does one of these:
+
+- If the folder does not exist, rutter writes it.
+- If the folder holds the same files, rutter changes nothing.
+- If the folder holds other files, rutter stops with an error that names the folder. It then writes none of the folders. A missing file, a changed file and an extra file are all other files.
+- If the folder holds other files and you give `--force`, rutter deletes the whole folder and writes it again. Thus no file of an older skill stays behind.
+
+A file in the place of the folder counts as other files. If a symbolic link is in the place of the folder, rutter compares the files in the folder that the link points to. `--force` then deletes the link, not that folder. rutter does not change the files and folders next to the `rutter` folder.
+
+rutter prints one line for each folder: the path of the folder and the result.
+
+```text
+$ rutter skill install --agent agents --agent claude-code
+/Users/me/proj/.agents/skills/rutter: installed
+/Users/me/proj/.claude/skills/rutter: unchanged
+```
+
+| Result      | Meaning                                                |
+| ----------- | ------------------------------------------------------ |
+| `installed` | The folder did not exist, and rutter wrote it          |
+| `replaced`  | The folder held other files, and `--force` replaced it |
+| `unchanged` | The folder held the same files already                 |
 
 ## Scope options
 

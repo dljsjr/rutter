@@ -4,7 +4,7 @@ rutter is a command-line tool that searches the session files of coding agents. 
 
 rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. rutter gets the text from the files and then ranks the matches with BM25, a standard ranking method for text search.
 
-rutter has four commands:
+rutter has five commands:
 
 | Command    | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
@@ -12,6 +12,7 @@ rutter has four commands:
 | `show`     | Shows all the messages around one entry of a session                  |
 | `sessions` | Shows the sessions, newest first, with the last entry of each session |
 | `tools`    | Shows the tool calls, newest first, and which of them failed          |
+| `skill`    | Shows the agent skill that matches the binary, or installs it         |
 
 The repository is also a pi package and a Claude Code plugin. Each one gives an agent the `rutter` command and a [skill](skills/rutter/SKILL.md). The skill tells the agent how to use rutter for prompts such as "what did we decide about X?" and "where did we leave off?", and how to find evidence in a session, such as the time that a message arrived.
 
@@ -69,7 +70,7 @@ cd rutter
 cargo install --path . --locked
 ```
 
-[Install rutter](docs/install.md) tells you how to update rutter, how to remove it, and what to do if rutter does not build.
+To give your agents the skill that matches this binary, run `rutter skill install` in your project. [Install rutter](docs/install.md) tells you how to update rutter, how to remove it, and what to do if rutter does not build.
 
 ## Quick start
 

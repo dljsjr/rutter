@@ -3,7 +3,7 @@
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 binary="$root/target/release/rutter"
 if [ -x "$binary" ] &&
-	[ -z "$(find "$root/src" "$root/Cargo.toml" "$root/Cargo.lock" -newer "$binary" | head -n 1)" ]; then
+	[ -z "$(find "$root/src" "$root/skills/rutter" "$root/Cargo.toml" "$root/Cargo.lock" -newer "$binary" | head -n 1)" ]; then
 	exit 0
 fi
 if ! command -v cargo >/dev/null 2>&1; then

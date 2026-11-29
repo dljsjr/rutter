@@ -14,6 +14,7 @@ pub mod sessions;
 pub mod sessions_output;
 pub mod show;
 pub mod show_output;
+pub mod skill;
 pub mod summary;
 pub mod time;
 pub mod tools;

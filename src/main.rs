@@ -2,7 +2,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Parser;
-use rutter::cli::{Cli, Command, ScopeArgs};
+use rutter::cli::{Cli, Command, ScopeArgs, SkillCommand};
 use rutter::harness::{Environment, Harness};
 use rutter::scope::Scope;
 use rutter::time::TimeRange;
@@ -108,6 +108,20 @@ fn run(cli: Cli) -> Result<String, Error> {
                 cli.format,
             )?
         }
+        Command::Skill { reference, action } => match (action, reference) {
+            (Some(SkillCommand::Install(_)), Some(_)) => {
+                return Err(Error::Usage(
+                    "the subcommand 'install' cannot be used with '--reference'".into(),
+                ));
+            }
+            (Some(SkillCommand::Install(args)), None) => {
+                let cwd = std::env::current_dir().map_err(anyhow::Error::from)?;
+                rutter::skill::install(&args.destinations(&cwd, &env)?, args.force)?
+            }
+            (None, None) => rutter::skill::SKILL.to_owned(),
+            (None, Some(None)) => rutter::skill::reference_names(),
+            (None, Some(Some(reference))) => reference.text.to_owned(),
+        },
     })
 }
 

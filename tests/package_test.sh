@@ -19,12 +19,14 @@ assert_eq() {
 # A package root with copies of the two scripts and stand-in sources.
 package() {
 	pkg="$work/$1"
-	mkdir -p "$pkg/scripts" "$pkg/bin" "$pkg/src"
+	mkdir -p "$pkg/scripts" "$pkg/bin" "$pkg/src" "$pkg/skills/rutter/references"
 	cp "$repo/scripts/setup.sh" "$pkg/scripts/setup.sh"
 	cp "$repo/bin/rutter" "$pkg/bin/rutter"
 	: >"$pkg/src/main.rs"
 	: >"$pkg/Cargo.toml"
 	: >"$pkg/Cargo.lock"
+	: >"$pkg/skills/rutter/SKILL.md"
+	: >"$pkg/skills/rutter/references/pi.md"
 }
 
 # A binary in the package that prints its arguments, one per line.
@@ -100,7 +102,8 @@ test_setup_builds_a_missing_binary() {
 
 test_setup_leaves_a_binary_newer_than_its_sources() {
 	package setup-fresh
-	touch -t 202601010000 "$pkg/src/main.rs" "$pkg/Cargo.toml" "$pkg/Cargo.lock"
+	touch -t 202601010000 "$pkg/src/main.rs" "$pkg/Cargo.toml" "$pkg/Cargo.lock" \
+		"$pkg/skills/rutter/SKILL.md" "$pkg/skills/rutter/references/pi.md"
 	built
 	tools setup-fresh
 	with_cargo setup-fresh 0
@@ -122,6 +125,22 @@ test_setup_rebuilds_when_a_source_is_newer() {
 	assert_eq "setup rebuilds when a source is newer" \
 		"0 1" \
 		"$status $(wc -l <"$work/setup-stale/cargo.log" | tr -d ' ')"
+}
+
+test_setup_rebuilds_when_a_skill_file_is_newer() {
+	package setup-skill
+	built
+	touch -t 202601010000 "$pkg/src" "$pkg/src/main.rs" "$pkg/Cargo.toml" "$pkg/Cargo.lock" \
+		"$pkg/skills/rutter" "$pkg/skills/rutter/references" "$pkg/skills/rutter/references/pi.md"
+	touch -t 202601020000 "$pkg/target/release/rutter"
+	touch -t 202601030000 "$pkg/skills/rutter/SKILL.md"
+	tools setup-skill
+	with_cargo setup-skill 0
+	PATH="$tools" /bin/sh "$pkg/scripts/setup.sh"
+	status=$?
+	assert_eq "setup rebuilds when a skill file is newer" \
+		"0 1" \
+		"$status $(wc -l <"$work/setup-skill/cargo.log" | tr -d ' ')"
 }
 
 test_setup_without_cargo_exits_2_with_a_message() {
@@ -179,6 +198,7 @@ test_wrapper_without_a_binary_says_it_is_not_built
 test_setup_builds_a_missing_binary
 test_setup_leaves_a_binary_newer_than_its_sources
 test_setup_rebuilds_when_a_source_is_newer
+test_setup_rebuilds_when_a_skill_file_is_newer
 test_setup_without_cargo_exits_2_with_a_message
 test_setup_with_a_failed_build_exits_2_with_a_message
 

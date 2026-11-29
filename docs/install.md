@@ -45,6 +45,31 @@ cargo install --path . --locked
 
 The installed copy does not change when the clone changes. After you pull changes, run `cargo install --path . --locked` again.
 
+## Install the skill for your agents
+
+The pi package and the Claude Code plugin install the skill for you. If you installed rutter yourself, for example with `cargo install`, rutter can install the skill. The binary holds a copy of the skill that matches it.
+
+In your project, run:
+
+```sh
+rutter skill install
+```
+
+The command writes the skill into the root of the repository that holds the current directory. Outside a repository, it writes into the current directory. It selects the folder for the agent that runs it:
+
+- `.claude/skills/rutter/` for Claude Code.
+- `.agents/skills/rutter/` for all other agents, such as pi, Codex and Cursor. This is the shared folder of the Agent Skills convention.
+
+In your own shell, rutter cannot know your agent, so it uses `.agents/skills/rutter/`. To select the folders yourself, give `--agent` one or more times:
+
+```sh
+rutter skill install --agent agents --agent claude-code
+```
+
+To install the skill for all your projects, add `--global`. The skill then goes into your home directory, for example `~/.claude/skills/rutter/`.
+
+After you update rutter, run the same command again with `--force`. If the skill changed, rutter stops without `--force`, because the folder holds the files of the older skill. With `--force`, rutter replaces the folder, so that the skill matches the new binary. The [command reference](commands.md#skill) gives each option.
+
 ## Make sure that the right rutter runs
 
 The two harnesses put the `bin/` directory of the package after the directories that are already on `PATH`. If you also installed rutter yourself, for example with `cargo install`, your copy runs first. Keep your copy current or remove it, so that it accepts each option that the skill shows. To see which copy runs, use:
@@ -55,7 +80,7 @@ command -v rutter
 
 ## Fix a failed build
 
-At the start of each session, `scripts/setup.sh` builds rutter again if a file in `src/`, `Cargo.toml` or `Cargo.lock` is newer than the binary. If no file is newer, it does nothing. If it cannot build, it prints one of these messages:
+At the start of each session, `scripts/setup.sh` builds rutter again if `Cargo.toml`, `Cargo.lock` or a file in `src/` or `skills/rutter/` is newer than the binary. The binary holds a copy of the skill, so a change to the skill also starts a build. If no file is newer, it does nothing. If it cannot build, it prints one of these messages:
 
 | Message                                      | Cause and fix                                                                                                       |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

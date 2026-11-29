@@ -5,7 +5,7 @@ description: Searches and reads coding-agent session transcripts (pi and Claude 
 
 # rutter
 
-rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, the `rutter` on `PATH` is older than this skill: tell the user, with the path that `command -v rutter` prints and the version that `rutter --version` prints, and do not work around it.
+rutter searches the session files of coding agents on every query and never changes them. The rutter package puts the `rutter` command on `PATH` and builds it at session start. If `rutter` says that it is not built yet, show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, this skill does not match the `rutter` on `PATH`: run `rutter skill` to read the skill that matches the installed binary, and follow it. If `rutter skill` fails too, tell the user, and do not work around it.
 
 rutter has two uses:
 
