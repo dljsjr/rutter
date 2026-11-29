@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache: false
+      - run: cargo fmt --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-nextest
+          fallback: none
+      - run: cargo nextest run --locked
+      - name: Run the tests again with caller variables that must not matter
+        env:
+          AI_AGENT: claude-code_test_agent
+          PI_SESSION_FILE: /nonexistent/file
+        run: cargo nextest run --locked
+
+  deny:
+    name: Dependency policy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-deny
+          fallback: none
+      - run: cargo deny --locked check licenses bans sources
+
+  package:
+    name: Package checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: shellcheck,shfmt
+          fallback: none
+      - run: sh tests/package_test.sh
+      - run: shellcheck -s sh scripts/setup.sh bin/rutter tests/package_test.sh
+      - run: shfmt -d scripts/setup.sh bin/rutter tests/package_test.sh
+
+  changes:
+    name: Find workflow changes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    outputs:
+      workflows: ${{ steps.diff.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A pull request checks out a merge commit, whose first parent is the
+      # base branch. If git cannot compare, for example after a force push,
+      # the lint runs.
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            base=$BEFORE
+          fi
+          if git diff --quiet "$base" HEAD -- .github; then
+            echo workflows=false >>"$GITHUB_OUTPUT"
+          else
+            echo workflows=true >>"$GITHUB_OUTPUT"
+          fi
+
+  workflow-lint:
+    name: Workflow lint
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      GH_ACTIONS_LOCK_VERSION: v0.5.1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: zizmor
+          fallback: none
+      - name: Install actionlint
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+      - name: Install gh actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh extension install github/gh-actions-lock --pin "$GH_ACTIONS_LOCK_VERSION"
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --pedantic .github/workflows
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint"'
+      - name: gh actions-lock --verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh actions-lock --verify

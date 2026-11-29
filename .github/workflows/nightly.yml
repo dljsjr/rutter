@@ -1,0 +1,106 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test ${{ matrix.target }}
+    # Keep this matrix equal to the one in release.yml.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: i686-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: aarch64-apple-darwin
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read # to check out the repository
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the 32-bit linker support
+        if: matrix.target == 'i686-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gcc-multilib
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          target: ${{ matrix.target }}
+          cache-key: ${{ matrix.target }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-nextest
+          fallback: none
+      - run: cargo build --locked --release --target "$TARGET"
+      - run: cargo nextest run --locked --target "$TARGET"
+
+  advisories:
+    name: Security advisories
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-deny
+          fallback: none
+      - run: cargo deny --locked check advisories
+
+  publish-dry-run:
+    name: Publish dry run
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+      - run: cargo publish --locked --dry-run
+
+  zizmor:
+    name: Workflow audit
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to check out the repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: zizmor
+          fallback: none
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --pedantic .github/workflows
