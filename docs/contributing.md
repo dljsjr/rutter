@@ -44,6 +44,8 @@ A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SES
 AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file cargo nextest run
 ```
 
+Some tests remove the read permission from a file or a folder and check the error. If you run the tests as root, for example in a container, root can still read the file, so those tests skip their check.
+
 ## Change the fixtures
 
 The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, and `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests. All their text is invented. Each set has a README with a table: of every searchable block in the first two, and of every tool call and result in `fixtures/tools/`. `tests/extract.rs`, `tests/claude_code_tables.rs` and `tests/tool_blocks.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.

@@ -311,7 +311,10 @@ fn commands_read_nested_directories_only_when_the_selection_needs_them() {
         let nested = parent.with_extension("");
         std::fs::create_dir(&nested).unwrap();
         std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let reason = std::fs::read_dir(&nested).unwrap_err();
+        let Err(reason) = std::fs::read_dir(&nested) else {
+            eprintln!("skipped: this user can read files without read permission, as root can");
+            return;
+        };
         let command = || {
             let mut command = scrubbed_command();
             command

@@ -417,7 +417,10 @@ fn unreadable_nested_files_report_the_path_and_reason_on_one_line() {
         touch(root.path(), "project/parent/locked.jsonl");
         let path = root.path().join("project/parent/locked.jsonl");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let reason = fs::File::open(&path).unwrap_err();
+        let Err(reason) = fs::File::open(&path) else {
+            eprintln!("skipped: this user can read files without read permission, as root can");
+            return;
+        };
         for location in [
             Location::Root(root.path().to_path_buf()),
             Location::SessionDir(root.path().join("project")),
@@ -446,7 +449,11 @@ fn unreadable_directories_report_the_path_and_reason() {
             root.path().join(relative)
         };
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let reason = fs::read_dir(&path).unwrap_err();
+        let Err(reason) = fs::read_dir(&path) else {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            eprintln!("skipped: this user can read files without read permission, as root can");
+            return;
+        };
         let error = rutter::scope::list_nested(&source(Location::Root(root.path().to_path_buf())))
             .unwrap_err();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
