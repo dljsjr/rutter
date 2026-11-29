@@ -11,7 +11,8 @@ rutter is a Rust CLI that searches and reads the session JSONL files of coding a
 | Every command, option and output                          | `docs/commands.md`       |
 | Session stores, harnesses, the active and nested sessions | `docs/harnesses.md`      |
 | How to answer common questions with rutter                | `docs/search-history.md` |
-| Building, testing, fixtures and the package checks        | `docs/contributing.md`   |
+| Building, testing, fixtures, the package checks and CI    | `docs/contributing.md`   |
+| Releases, the release workflow and crates.io              | `docs/releasing.md`      |
 | The agent skill                                           | `skills/rutter/SKILL.md` |
 
 Read `docs/design.md` before design or implementation work.
@@ -60,6 +61,35 @@ When you change any of these files, run the package checks in `docs/contributing
 
 When you change a command, an option or an output, update `skills/rutter/SKILL.md`, `README.md` and `docs/` in the same change.
 
+## Dependencies
+
+When you add, remove or update a dependency, run `cargo deny check`. `deny.toml` allows only licenses that the AGPL-3.0 accepts and only crates.io as a source. Before you add a license to it, make sure that the AGPL-3.0 accepts the license.
+
+## Workflows
+
+`.github/workflows/` holds `ci.yml` (each push and pull request), `nightly.yml` (each night, every release target) and `release.yml` (version tags). When you change a workflow:
+
+- Use only actions from `actions/*`, `github/*`, `rust-lang/*`, `actions-rust-lang/setup-rust-toolchain`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `taiki-e/install-action` and `zizmorcore/*`. Ask the maintainer before you add another source.
+- Install a tool with `taiki-e/install-action` and `fallback: none`, or download a release binary and check its pinned SHA-256. Never build a tool in CI.
+- Start each workflow with `permissions: {}`. Give each job only the permissions it needs, each with a comment that says why.
+- Check out with `persist-credentials: false`. Do not use `pull_request_target`. Pass values from the event to a `run:` script only through `env:`.
+- Use explicit runner labels, such as `ubuntu-24.04`, never `-latest`.
+- Save caches only from `main`. `release.yml` uses no cache. Give `id-token: write` only to a job that attests files or publishes the crate.
+- Keep the target matrices of `nightly.yml` and `release.yml` equal.
+
+Before you commit, run these from the repository root. Each must report no problems:
+
+```sh
+zizmor --pedantic .github/workflows
+actionlint
+gh actions-lock
+gh actions-lock --verify
+```
+
+`gh actions-lock` rewrites `.github/workflows/actions.lock` and can change `uses:` lines. Review the diff, and read the upstream changes for each new commit in the lockfile. Never edit the lockfile by hand, and never run `gh actions-lock --accept-moved`. If an `owner_id` or a `repo_id` changes, stop and tell the maintainer. Ask the maintainer before you add an ignore rule for zizmor.
+
 ## Version Control
 
 The repository is a Git repository, colocated with jj in the maintainer's checkout. When `jj root` succeeds, use jj: run one `jj` command at a time, and pass commit messages on standard input, never through an interactive editor.
+
+The first word of a commit summary selects its section in `CHANGELOG.md`. `docs/contributing.md` lists the words. Never edit `CHANGELOG.md` by hand. `docs/releasing.md` shows how to make it again.

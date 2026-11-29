@@ -1,0 +1,151 @@
+# Release rutter
+
+This page shows the maintainer how to release rutter. A release starts when you push a version tag, such as `v0.9.0`. The release workflow, `.github/workflows/release.yml`, then does these steps:
+
+1. It makes sure that the tag matches the version in `Cargo.toml`.
+2. It builds rutter with `cargo auditable` and tests it on each release target. `cargo auditable` records the dependencies in the binary.
+3. It packs an archive and a SHA-256 checksum file for each target.
+4. It attests the archives. An attestation is a signed record of the workflow run that built a file.
+5. It creates the GitHub release, with the changelog of the version as its notes.
+6. After you approve it, it publishes the crate on crates.io.
+
+## When to release
+
+- A minor release, such as 0.9.0, holds everything that a sprint changes. This includes the skill and the revisions after its field tests.
+- A patch release, such as 0.9.1, is only for a fix to something that is already released.
+- A change to the skill or to the documentation alone needs no release. The pi package and the Claude Code plugin install them from the default branch.
+
+## Release archives
+
+Each release has five archives. Each archive is built and tested on a GitHub runner of its own platform:
+
+| Target                       | Platform                      | Runner             |
+| ---------------------------- | ----------------------------- | ------------------ |
+| `x86_64-unknown-linux-musl`  | Linux on 64-bit Intel and AMD | `ubuntu-24.04`     |
+| `i686-unknown-linux-musl`    | Linux on 32-bit Intel and AMD | `ubuntu-24.04`     |
+| `aarch64-unknown-linux-musl` | Linux on 64-bit ARM           | `ubuntu-24.04-arm` |
+| `x86_64-apple-darwin`        | macOS on Intel                | `macos-15-intel`   |
+| `aarch64-apple-darwin`       | macOS on Apple silicon        | `macos-15`         |
+
+The Linux binaries are static. They link the musl C library into the binary, so that one archive operates on each Linux distribution.
+
+The archive `rutter-<VERSION>-<TARGET>.tar.gz` holds one folder, `rutter-<VERSION>-<TARGET>/`, with these files:
+
+- `rutter`, the binary.
+- `skills/rutter/`, the skill that matches the binary.
+- `README.md`.
+- `LICENSE` and `LICENSE-DOCS`.
+
+Next to each archive is `rutter-<VERSION>-<TARGET>.tar.gz.sha256`, its SHA-256 checksum. `cargo binstall rutter` finds the archives through `[package.metadata.binstall]` in `Cargo.toml`.
+
+## Make a release
+
+You need jj, [git-cliff](https://git-cliff.org), and the GitHub CLI, `gh`, signed in to an account that can approve the `release` environment.
+
+1. Start a new change on `main`:
+
+   ```sh
+   jj new main
+   ```
+
+2. In `Cargo.toml`, set `version` to the new version.
+
+3. Run the checks in [Contributing](contributing.md#run-the-checks). They must pass. The build also writes the new version into `Cargo.lock`.
+
+4. Make the changelog again, with the new version:
+
+   ```sh
+   git cliff --tag vX.Y.Z --output CHANGELOG.md
+   ```
+
+   The commits since the last tag go into a section for `X.Y.Z`. Read the section. If a commit is in the wrong section, see [Write the commit message](contributing.md#write-the-commit-message).
+
+5. Commit the change. The summary must start with `Release` or `Close sprint`, so that the changelog leaves the commit out:
+
+   ```sh
+   jj commit -m "Release X.Y.Z"
+   ```
+
+6. Move `main` and the tag to the release commit:
+
+   ```sh
+   jj bookmark set main -r @-
+   jj tag set vX.Y.Z -r @-
+   ```
+
+7. Push `main`, then the tag:
+
+   ```sh
+   jj git push --bookmark main
+   jj git push --tag vX.Y.Z
+   ```
+
+   The tag starts the release workflow. To follow it, run `gh run watch`.
+
+8. When the job "Publish to crates.io" waits, approve it. On the page of the workflow run, select "Review deployments", select `release`, and approve.
+
+## Make sure that the release is correct
+
+1. Look at the release:
+
+   ```sh
+   gh release view vX.Y.Z --repo dljsjr/rutter
+   ```
+
+   It must show the five archives and their five `.sha256` files.
+
+2. Download one archive and its checksum file, and check them:
+
+   ```sh
+   gh release download vX.Y.Z --repo dljsjr/rutter --pattern 'rutter-X.Y.Z-aarch64-apple-darwin.tar.gz*'
+   shasum -a 256 --check rutter-X.Y.Z-aarch64-apple-darwin.tar.gz.sha256
+   gh attestation verify rutter-X.Y.Z-aarch64-apple-darwin.tar.gz --repo dljsjr/rutter
+   ```
+
+   `gh attestation verify` makes sure that the release workflow of `dljsjr/rutter` built the archive.
+
+3. Make sure that crates.io shows the new version at <https://crates.io/crates/rutter>.
+
+## If a release fails
+
+- If a job failed for a reason outside the code, such as a runner problem, run the failed jobs again: `gh run rerun <RUN_ID> --failed`.
+- If the tag check, a build or a test failed, nothing is published. Do not move the tag. Fix the problem in a new commit, and release the next patch version.
+- If only the publication on crates.io failed, fix the cause, such as the trusted publisher on crates.io. Then run the failed job again.
+
+## Set up the repository once
+
+Do these steps once, before the first release:
+
+1. In the settings of the repository, create the environment `release`. Add yourself as a required reviewer. Under the deployment rules, allow only tags that match `v*`.
+2. Turn on the Actions policy that requires the workflow lockfile, `.github/workflows/actions.lock`.
+3. Add a ruleset that stops changes to and deletions of the tags that match `v*`.
+4. Turn on immutable releases. GitHub then does not let anyone change the files of a published release.
+
+## Publish on crates.io for the first time
+
+crates.io trusted publishing lets the workflow publish without a stored token. crates.io gives the workflow a token that is valid for a short time. Trusted publishing operates only for a crate that already exists. Thus you publish the first version yourself, with a token:
+
+1. Push the tag of the first version, as in [Make a release](#make-a-release). When the job "Publish to crates.io" waits for approval, reject it. The GitHub release stays.
+2. On crates.io, create an API token with the scope `publish-new` and a short expiry date.
+3. Publish from a clean working copy at the tag:
+
+   ```sh
+   jj new vX.Y.Z
+   cargo login
+   cargo publish --locked
+   cargo logout
+   ```
+
+   `cargo login` reads the token from standard input.
+
+4. On crates.io, revoke the token.
+5. In the settings of the crate on crates.io, add a trusted publisher for GitHub with these values:
+
+   | Field             | Value         |
+   | ----------------- | ------------- |
+   | Repository owner  | `dljsjr`      |
+   | Repository name   | `rutter`      |
+   | Workflow filename | `release.yml` |
+   | Environment       | `release`     |
+
+From the next release, the workflow publishes the crate through trusted publishing.

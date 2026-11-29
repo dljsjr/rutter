@@ -6,10 +6,12 @@ This page shows you how to build rutter, run its checks, and try a change in an 
 
 You need:
 
-- A stable Rust toolchain with `rustfmt` and `clippy`. If you use rustup, `rust-toolchain.toml` selects it.
+- Rust 1.100.0 with `rustfmt` and `clippy`. `rust-toolchain.toml` pins this version, and rustup installs it when you first run `cargo` in the repository. 1.100 is also the minimum version that `Cargo.toml` declares.
 - [cargo-nextest](https://nexte.st), which runs the tests.
 
 For the package checks, you also need `shellcheck`, `shfmt` and the `claude` command. If `bun` is installed, `tests/package_test.sh` also uses it to load the pi extension.
+
+To check the dependencies, you need [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). To check a change to a workflow, you need [zizmor](https://docs.zizmor.sh), [actionlint](https://github.com/rhysd/actionlint) and the GitHub CLI extension [gh-actions-lock](https://github.com/github/gh-actions-lock).
 
 ## Build
 
@@ -72,6 +74,25 @@ claude plugin validate .
 
 `claude plugin validate .` warns that `version` is missing from the plugin manifest. The manifest leaves it out on purpose. Without it, Claude Code takes the commit as the version, and installations follow new commits.
 
+## Check the dependencies
+
+`deny.toml` holds the rules for the dependencies. If you add, remove or update a dependency, run:
+
+```sh
+cargo deny check
+```
+
+cargo-deny makes these checks:
+
+| Check        | Rule                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `licenses`   | Each dependency uses a license that `deny.toml` allows. The list holds only licenses that the AGPL-3.0 accepts |
+| `sources`    | Each dependency comes from crates.io. A git dependency or another registry fails the check                     |
+| `bans`       | Two versions of one crate give a warning                                                                       |
+| `advisories` | No dependency has a security advisory in the RustSec database                                                  |
+
+If a new dependency uses a license that is not in the list, make sure that the AGPL-3.0 accepts the license before you add it to `deny.toml`.
+
 ## Update the documentation
 
 If you change a command, an option or an output, update all of these in the same change:
@@ -81,6 +102,87 @@ If you change a command, an option or an output, update all of these in the same
 - The agent skill in `skills/rutter/SKILL.md`.
 
 [How rutter works](design.md) explains the design decisions and the measurements behind them. Read it before you change how rutter reads, selects or ranks text.
+
+## Write the commit message
+
+[git-cliff](https://git-cliff.org) makes `CHANGELOG.md` from the commit messages. Write the summary line as an imperative sentence, such as "Add project patterns and exclusions". The first word of the summary selects the section of the changelog:
+
+| First word                                    | Section       |
+| --------------------------------------------- | ------------- |
+| `Add`, `Support`                              | Added         |
+| `Rename`, `Change`, `Replace`, `Make`, `Move` | Changed       |
+| `Remove`, `Drop`                              | Removed       |
+| `Fix`                                         | Fixed         |
+| `Document`, `Explain`, `Say`, `Describe`      | Documentation |
+
+A summary that starts with "Revise the skill", or that names "the documentation", also goes into Documentation. All other summaries go into Changed. The changelog leaves out the commits whose summary starts with `Release`, `Close sprint` or `Plan sprint`. `cliff.toml` holds these rules. To see the sections of the commits since the last release, run `git cliff --unreleased --tag vX.Y.Z` with the next version.
+
+## What CI checks
+
+GitHub Actions runs three workflows from `.github/workflows/`:
+
+| Workflow      | When it runs                                  | What it does                                                                                                                                                                                            |
+| ------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | For each push to `main` and each pull request | It checks the format, runs clippy and the tests, checks the licenses, bans and sources of the dependencies, and runs the package checks. If the change touches `.github/`, it also checks the workflows |
+| `nightly.yml` | Each night, and when you start it by hand     | It builds and tests rutter on each release target, checks the security advisories of the dependencies, runs `cargo publish --dry-run`, and runs zizmor                                                  |
+| `release.yml` | When you push a tag that starts with `v`      | It builds, tests and publishes a release. [Release rutter](releasing.md) describes it                                                                                                                   |
+
+`ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT` and `PI_SESSION_FILE` have the values that must not matter. It runs the package checks without `claude plugin validate .`, because that command needs Claude Code. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
+
+`nightly.yml` runs on Linux and on macOS, for each target in [Release archives](releasing.md#release-archives). To start it by hand, run `gh workflow run nightly.yml`. It checks the security advisories each night, and not for each commit, because the advisory database changes independently of the code.
+
+`ci.yml` and `nightly.yml` cache the Rust build. Only the runs on `main` save the cache. Pull requests only read it. `release.yml` uses no cache.
+
+## Change a workflow
+
+Before you commit a change to `.github/`, run these commands from the root of the repository. Each must report no problems:
+
+```sh
+zizmor --pedantic .github/workflows
+actionlint
+gh actions-lock
+gh actions-lock --verify
+```
+
+- zizmor finds security problems, such as script injection, permissions that are too wide and credentials that stay on the runner.
+- actionlint finds errors in the workflow syntax and in the expressions. If `shellcheck` is installed, actionlint also checks the scripts of the `run:` steps.
+- `gh actions-lock` pins each action and the actions that it uses to a commit in `.github/workflows/actions.lock`. It can also change a `uses:` line to the exact version that it pinned. Review that change. For each commit that is new in the lockfile, read the upstream changes. Do not edit the lockfile by hand.
+- `gh actions-lock --verify` makes sure that the lockfile is complete and current, and changes nothing.
+
+If `gh actions-lock` reports that the owner or the repository of an action changed, stop. Another repository now uses that name. Tell the maintainer.
+
+The `workflow-lint` job of `ci.yml` runs the same commands when a change touches `.github/`. `AGENTS.md` lists the rules for the workflows.
+
+### Test the Linux jobs with act
+
+[act](https://github.com/nektos/act) runs the jobs of a workflow in Docker containers on your computer. Use it to test the logic of the Linux jobs before you push. You need Docker and act.
+
+act needs an image for each runner label. To run one job of `ci.yml`, give its job ID:
+
+```sh
+act pull_request -W .github/workflows/ci.yml -j test \
+  -P ubuntu-24.04=ghcr.io/catthehacker/ubuntu:act-24.04
+```
+
+The job IDs of `ci.yml` are `format`, `clippy`, `test`, `deny`, `package`, `changes` and `workflow-lint`. The act image does not hold the GitHub CLI, so `workflow-lint` fails in act. The commands in [Change a workflow](#change-a-workflow) make the same checks on your computer.
+
+To run one Linux target of `nightly.yml`, select the job and the target:
+
+```sh
+GITHUB_TOKEN="$(gh auth token)" act workflow_dispatch -W .github/workflows/nightly.yml \
+  -j test --matrix target:x86_64-unknown-linux-musl \
+  -P ubuntu-24.04=ghcr.io/catthehacker/ubuntu:act-24.04 -s GITHUB_TOKEN
+```
+
+The other Linux jobs of `nightly.yml` are `advisories`, `publish-dry-run` and `zizmor`. `-s GITHUB_TOKEN` gives your token to the jobs that call GitHub, such as `zizmor`.
+
+On a Mac with Apple silicon, add `--container-architecture linux/amd64` for the jobs that run on `ubuntu-24.04`. For the `aarch64-unknown-linux-musl` target, map `ubuntu-24.04-arm` to the same image, without that option.
+
+act has these limits:
+
+- It cannot get OIDC tokens. Thus it cannot attest files or publish on crates.io.
+- It gets the actions itself from the `uses:` lines, not from `actions.lock`. A passing act run shows that the logic is correct, not that the locked actions are.
+- Do not run the macOS jobs with act. act runs them directly on your computer, with no isolation, so their steps can change your system. Test the macOS jobs on GitHub with `gh workflow run nightly.yml`.
 
 ## License of contributions
 

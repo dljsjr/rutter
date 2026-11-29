@@ -2,7 +2,7 @@
 
 This page shows you how to install rutter for an agent harness or for your own shell. A harness is the agent program that writes the session files, such as pi or Claude Code. The page also shows you how to keep rutter current and how to correct a build problem.
 
-Each installation builds rutter from source. Before you start, install a Rust toolchain, for example from [rustup](https://rustup.rs).
+The pi package and the Claude Code plugin build rutter from source. Before you install them, install a Rust toolchain, for example from [rustup](https://rustup.rs). For your own shell, you can also install a prebuilt binary.
 
 ## Install for pi
 
@@ -35,7 +35,74 @@ To update the plugin, run `claude plugin update rutter@rutter`. Claude Code does
 
 ## Install for your own shell
 
-Build rutter from a clone and install it into `~/.cargo/bin`:
+Use one of these methods. Each one installs the `rutter` command for your shell.
+
+### Install a release archive
+
+Each [release](https://github.com/dljsjr/rutter/releases) has an archive for each platform:
+
+| Platform                      | Archive                                              |
+| ----------------------------- | ---------------------------------------------------- |
+| Linux on 64-bit Intel and AMD | `rutter-<VERSION>-x86_64-unknown-linux-musl.tar.gz`  |
+| Linux on 32-bit Intel and AMD | `rutter-<VERSION>-i686-unknown-linux-musl.tar.gz`    |
+| Linux on 64-bit ARM           | `rutter-<VERSION>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS on Intel                | `rutter-<VERSION>-x86_64-apple-darwin.tar.gz`        |
+| macOS on Apple silicon        | `rutter-<VERSION>-aarch64-apple-darwin.tar.gz`       |
+
+The Linux binaries are static, so they operate on each Linux distribution. Each archive holds the `rutter` binary, the skill in `skills/rutter/`, the README and the licenses. In the commands below, replace `<VERSION>` with the version, such as `0.9.0`, and `<TARGET>` with the target of your archive, such as `aarch64-apple-darwin`.
+
+1. Download the archive for your platform and its `.sha256` file. To download them from the latest release with the GitHub CLI, run:
+
+   ```sh
+   gh release download --repo dljsjr/rutter --pattern 'rutter-*-<TARGET>.tar.gz*'
+   ```
+
+   You can also download them from the release page. On macOS, use `gh` or `curl`, not a web browser. If a web browser downloads the archive, macOS can stop rutter from starting, because Apple did not sign the binary.
+
+2. Make sure that the archive is not damaged:
+
+   ```sh
+   shasum -a 256 --check rutter-<VERSION>-<TARGET>.tar.gz.sha256
+   ```
+
+3. If you have the GitHub CLI, make sure that the release workflow of rutter built the archive:
+
+   ```sh
+   gh attestation verify rutter-<VERSION>-<TARGET>.tar.gz --repo dljsjr/rutter
+   ```
+
+4. Extract the archive, and copy the binary into a directory on your `PATH`, for example `~/.local/bin`:
+
+   ```sh
+   tar -xzf rutter-<VERSION>-<TARGET>.tar.gz
+   cp rutter-<VERSION>-<TARGET>/rutter ~/.local/bin/
+   ```
+
+To update rutter, install the archive of the new release in the same way. To remove rutter, delete the binary.
+
+### Install with cargo-binstall
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the release archive for your platform and installs the binary into `~/.cargo/bin`:
+
+```sh
+cargo binstall rutter
+```
+
+If no archive matches your platform, cargo-binstall tries its other sources, and then builds rutter from source. To update rutter, run the same command again. To remove rutter, run `cargo uninstall rutter`.
+
+### Install from crates.io
+
+To build rutter from source, you need Rust 1.100 or later. cargo builds rutter and installs it into `~/.cargo/bin`:
+
+```sh
+cargo install rutter --locked
+```
+
+`--locked` builds with the dependency versions that the release was tested with. To update rutter, run the same command again. To remove rutter, run `cargo uninstall rutter`.
+
+### Install from a clone
+
+To install the code of the default branch, build rutter from a clone:
 
 ```sh
 git clone https://github.com/dljsjr/rutter

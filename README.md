@@ -49,7 +49,7 @@ You can use rutter to:
 
 rutter operates on macOS and on Linux. It does not operate on Windows, because the package scripts use `sh`.
 
-To build rutter, you must have a Rust toolchain, for example from [rustup](https://rustup.rs). rutter builds from source.
+The pi package and the Claude Code plugin build rutter from source. For them, you must have a Rust toolchain, for example from [rustup](https://rustup.rs). To build rutter yourself, you need Rust 1.100 or later. The release archives need no Rust toolchain.
 
 ## Install
 
@@ -62,13 +62,16 @@ To give rutter to your agents, install the package for your harness. A harness i
 
 Each harness builds its own copy of rutter. pi builds rutter during the installation. Claude Code builds rutter in the background, when the first session after the installation starts. Until rutter is built, the `rutter` command shows a message that it is not built.
 
-To use rutter in your own shell, build it from a clone and install it in `~/.cargo/bin`:
+To use rutter in your own shell, install it in one of these ways:
 
-```sh
-git clone https://github.com/dljsjr/rutter
-cd rutter
-cargo install --path . --locked
-```
+| Method                                                         | Install                                                                |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A release archive for Linux or macOS, with no build            | Download it from [Releases](https://github.com/dljsjr/rutter/releases) |
+| [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) | `cargo binstall rutter`                                                |
+| A build from crates.io                                         | `cargo install rutter --locked`                                        |
+| A build from a clone of the default branch                     | `cargo install --path . --locked` in the clone                         |
+
+A release archive holds the `rutter` binary and the skill. `cargo binstall` installs the binary from the release archive for your platform.
 
 To give your agents the skill that matches this binary, run `rutter skill install` in your project. [Install rutter](docs/install.md) tells you how to update rutter, how to remove it, and what to do if rutter does not build.
 
@@ -207,16 +210,17 @@ At this time, rutter has these limits:
 
 | Page                                           | Use it to                                                                           |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| [Install rutter](docs/install.md)              | Install, update or remove the package, and correct a build problem                  |
+| [Install rutter](docs/install.md)              | Install, update or remove rutter, and correct a build problem                       |
 | [Search past sessions](docs/search-history.md) | Find a previous discussion, find the end of a session, and search other stores      |
 | [Command reference](docs/commands.md)          | Find each command, option, kind of text and output format                           |
 | [Session stores](docs/harnesses.md)            | Find how rutter finds and reads the sessions of each harness                        |
 | [How rutter works](docs/design.md)             | Find how rutter reads the files directly, keeps no cache and filters for each query |
-| [Contributing](docs/contributing.md)           | Build rutter, and do the checks for a change                                        |
+| [Contributing](docs/contributing.md)           | Build rutter, do the checks for a change, and find what CI checks                   |
+| [Release rutter](docs/releasing.md)            | Make a release, as the maintainer                                                   |
 
 ## Contributing
 
-To build rutter, use `cargo build`. To examine a change, use `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run`. The tests do not read your session files. To try the pi package or the Claude Code plugin from a clone, use `pi -e .` or `claude --plugin-dir .` in the root of the repository. [Contributing](docs/contributing.md) gives more instructions.
+To build rutter, use `cargo build`. To examine a change, use `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run`. GitHub Actions runs the same checks for each push and pull request. The tests do not read your session files. To try the pi package or the Claude Code plugin from a clone, use `pi -e .` or `claude --plugin-dir .` in the root of the repository. [Contributing](docs/contributing.md) gives more instructions.
 
 ## License
 
