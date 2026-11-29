@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-114.md
++++ b/RUTTER-114.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Choose the public name rutter"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: TASK
+ priority: HIGH
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-29T16:30:15.144Z
+-updated_at: 2026-11-29T16:30:15.144Z
++updated_at: 2026-11-29T16:30:21.398Z
+ ---
+ 
+ # Choose the public name rutter
+ 
+ Doug (2026-11-29): publish the project as rutter, a name that is free on crates.io, Homebrew and GitHub, across the crate, binary, pi package, Claude Code plugin, skill, docs, repository URL and task board.
++
++---
++
++# Activity Log
++
++## 2026-11-29T16:30:21.398Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

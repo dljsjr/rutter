@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-114.md
++++ b/RUTTER-114.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Choose the public name rutter"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-11-29T16:30:15.144Z
+-updated_at: 2026-11-29T16:30:21.398Z
++updated_at: 2026-11-29T16:32:27.602Z
+ ---
+ 
+ # Choose the public name rutter
+ 
+@@ -20,4 +20,8 @@
+ ## 2026-11-29T16:30:21.398Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-11-29T16:32:27.602Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
