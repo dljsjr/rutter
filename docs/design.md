@@ -66,6 +66,14 @@ The document and the text come from the same value inside rutter, so they cannot
 
 Each harness writes its own file format. All knowledge of a format is in one place in the code. There, a harness reader turns each file into rows of three shared kinds: entries, text blocks and the session. The commands read only those rows. A new harness therefore needs a new reader and no change to the commands.
 
+## The skill inside the binary
+
+The agent skill tells an agent which commands answer which questions. A skill that does not match the binary misleads the agent. It can show an option that the binary does not have, or leave out an option that the binary has. Thus the build puts the skill into the binary, and `rutter skill` prints it. Each copy of the binary carries the skill that matches it, also a copy from `cargo install` or from a release archive. `rutter skill install` copies that skill into the folder where an agent reads skills.
+
+The pi package and the Claude Code plugin still install the skill from the repository on their own. They build the binary from the same checkout, so the skill and the binary match. When the skill changes, `scripts/setup.sh` builds the binary again, so the copy inside the binary stays current.
+
+`rutter skill install` copies the files and does not make symbolic links, because the source of the files is the binary. It replaces a folder with other files only with `--force`, because that folder can hold changes that the user made.
+
 ## How the measurements were made
 
 The measurements on this page come from one computer with macOS and 10 processor cores, in November 2026. They read one history of about 700 MB in about 600 session files. Other programs were running, and the times changed by 20% to 30% from one run to the next. The memory of a process is the largest amount of physical memory that it used.
