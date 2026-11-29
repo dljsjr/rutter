@@ -1,0 +1,64 @@
+# git-cliff configuration for CHANGELOG.md and the release notes.
+# docs/releasing.md shows how to use it.
+#
+# Commit summaries are imperative sentences, not Conventional Commits. The
+# parsers below put each commit in a section by the first word of its
+# summary. docs/contributing.md lists the words.
+
+[changelog]
+header = """
+# Changelog
+
+This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand."""
+# The changelog holds only released versions. Commits after the last tag
+# appear only when --tag names their version. The date of a release is the
+# author date of its release commit, because jj keeps the author date when it
+# rewrites a commit but changes the committer date. Before the tag exists,
+# the date is the time of the run.
+body = """
+{% if version -%}
+{% set release = commits | filter(attribute="id", value=commit_id) | filter(attribute="group", value="<!-- 9 -->Release") -%}
+{% if release | length > 0 %}{% set date = release[0].author.timestamp %}{% else %}{% set date = timestamp %}{% endif %}
+## [{{ version | trim_start_matches(pat="v") }}] - {{ date | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") -%}
+{% if group != "<!-- 9 -->Release" %}
+### {{ group | striptags | trim }}
+
+{% for commit in commits -%}
+- {{ commit.message | split(pat="\n") | first | trim }}
+{% endfor -%}
+{% endif -%}
+{% endfor -%}
+{% endif -%}
+"""
+footer = """
+{% for release in releases | filter(attribute="version") %}
+{% if release.previous and release.previous.version -%}
+[{{ release.version | trim_start_matches(pat="v") }}]: https://github.com/dljsjr/rutter/compare/{{ release.previous.version }}...{{ release.version }}
+{%- else -%}
+[{{ release.version | trim_start_matches(pat="v") }}]: https://github.com/dljsjr/rutter/tree/{{ release.version }}
+{%- endif -%}
+{% endfor -%}"""
+trim = false
+
+[git]
+conventional_commits = false
+filter_unconventional = false
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+sort_commits = "oldest"
+# The first parser that matches a summary decides its section. The HTML
+# comment orders the sections, and the template removes it. The template
+# does not list the release and close-out commits. It uses them only for the
+# date of the release.
+commit_parsers = [
+  { message = "^Plan sprint\\b", skip = true },
+  { message = "^(Release|Close sprint)\\b", group = "<!-- 9 -->Release" },
+  { message = "^(Add|Support)\\b", group = "<!-- 0 -->Added" },
+  { message = "^Fix\\b", group = "<!-- 3 -->Fixed" },
+  { message = "^(Remove|Drop)\\b", group = "<!-- 2 -->Removed" },
+  { message = "^(Rename|Change|Replace|Make|Move)\\b", group = "<!-- 1 -->Changed" },
+  { message = "^(Document|Explain|Say|Describe)\\b", group = "<!-- 4 -->Documentation" },
+  { message = "^Revise the skill\\b", group = "<!-- 4 -->Documentation" },
+  { message = "^[^\\n]*\\bthe documentation\\b", group = "<!-- 4 -->Documentation" },
+  { message = ".*", group = "<!-- 1 -->Changed" },
+]

@@ -1,0 +1,22 @@
+# cargo-deny configuration. CI runs `cargo deny check licenses bans sources`
+# on each commit and `cargo deny check advisories` each night and for each
+# release. See docs/contributing.md.
+
+[licenses]
+# Only licenses that the AGPL-3.0 accepts, and only those that the
+# dependencies use today. Add a license here only after you check that it
+# is compatible with the AGPL-3.0.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Unlicense", "Zlib"]
+exceptions = [
+    # rutter itself: the program under the AGPL-3.0, the documentation and
+    # the skill that the crate includes under CC BY 4.0.
+    { crate = "rutter", allow = ["AGPL-3.0-only", "CC-BY-4.0"] },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

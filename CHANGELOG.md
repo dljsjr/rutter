@@ -1,0 +1,191 @@
+# Changelog
+
+This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
+
+## [0.8.0] - 2026-11-29
+
+### Documentation
+
+- Say how contributions are licensed
+
+## [0.7.2] - 2026-11-28
+
+### Changed
+
+- Ignore .sandpiper and point AGENTS.md at the public docs
+
+### Removed
+
+- Remove the rule for a private provider's Claude Code copies
+
+### Documentation
+
+- Describe sub-agent transcripts without naming an extension
+- Explain the remaining design rationale in docs/design.md
+
+## [0.7.1] - 2026-11-24
+
+### Changed
+
+- Name the matching files of an ambiguous session, and fix the sub-agent advice
+
+## [0.7.0] - 2026-11-24
+
+### Changed
+
+- Read failed requests that stopped the agent as the kind error
+- Count nothing as not searched in a search of opt-in kinds alone
+
+### Documentation
+
+- Document the error kind
+
+## [0.6.1] - 2026-11-24
+
+### Documentation
+
+- Document context_edit entries in the pi skill reference
+
+## [0.6.0] - 2026-11-24
+
+### Changed
+
+- Mark compaction and branch summary entries in the readers
+- Print compaction and branch summary marks in show
+
+### Documentation
+
+- Document the show marks
+
+## [0.5.1] - 2026-11-20
+
+### Changed
+
+- Consolidate the skill and move harness guidance to references
+
+### Documentation
+
+- Revise the skill from the sprint 15 field test
+
+## [0.5.0] - 2026-11-20
+
+### Added
+
+- Add project patterns and exclusions
+
+### Changed
+
+- Include call IDs in tools rows
+
+## [0.4.1] - 2026-11-20
+
+### Documentation
+
+- Revise the skill from the sprint 14 field test
+
+## [0.4.0] - 2026-11-20
+
+### Changed
+
+- Migrate the Trail configuration to version 3
+- Filter tool calls and results separately, and print them in full
+
+## [0.3.1] - 2026-11-20
+
+### Documentation
+
+- Revise the skill from the sprint 13 field test
+
+## [0.3.0] - 2026-11-20
+
+### Changed
+
+- Mark tool calls and results in the harness readers
+- List tool calls and their failures with rutter tools
+
+## [0.2.1] - 2026-11-19
+
+### Changed
+
+- Teach the skill to inspect sessions, not only recall them
+
+### Documentation
+
+- Revise the skill from the sprint 12 field test
+
+## [0.2.0] - 2026-11-19
+
+### Added
+
+- Add the rutter companion skill
+
+### Changed
+
+- Start rutter with a README and agent guidelines
+- Search session text by keyword with BM25 ranking
+- Filter searches by conversation kind
+- Show the linked context around a search hit
+- Scope searches by project, session and time
+- Read a flat session directory with --session-dir
+- List sessions and where each one ends
+- Read Claude Code sessions through a harness seam
+- Detect the harness and the active sessions from the caller
+- Print every command as versioned JSON or TOON
+- Package rutter for pi and Claude Code
+- Rename --include to --kinds and describe every option in the help text
+- Search nested session files such as sub-agent transcripts
+- Separate the install and develop paths for the package
+- Prepare the repository for GitHub
+- Follow pi session source precedence from the caller environment
+- Share one scrubbed test command and harden the test tooling
+- Build one report row for search and sessions
+- Resolve default sources and active callers in the harness
+- Prepare session file queries at the DuckDB boundary
+- Read pi session rows with Rust
+- Rank in two steps: per-block counts, merged statistics, score
+- Read Claude Code string and list text blocks in Rust
+- Group Claude Code reply and result rows in file order
+- Finish Claude Code session rows and port table checks to Rust
+- Resolve Claude Code entry parents after reading the file
+- Read sessions and show context with the Rust readers
+- Stream search blocks and read snippets after ranking
+- Read summaries and search snippets across files in parallel
+- Search session blocks with regular expressions
+- Give regex search its own workflow in the skill
+- Keep the skill free of local setup names
+- Move the Trail configuration to .trail/config.json
+- Print the package version with --version and -V
+- Select block kinds in show and count only matching entries
+
+### Removed
+
+- Remove unreachable defensive code
+- Remove the SQL readers and runtime dependency
+
+### Fixed
+
+- Fix the defects found in the sprint 9 review
+
+### Documentation
+
+- Correct the documentation to the no-cache design
+- Reorganize and rewrite the documentation for a public repository
+- Revise the skill from the field tests
+- Revise the skill from the second round of field tests
+- Revise the skill from the third round of field tests
+- Say in the skill that a cwd is not always the project
+
+[0.8.0]: https://github.com/dljsjr/rutter/compare/v0.7.2...v0.8.0
+[0.7.2]: https://github.com/dljsjr/rutter/compare/v0.7.1...v0.7.2
+[0.7.1]: https://github.com/dljsjr/rutter/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/dljsjr/rutter/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/dljsjr/rutter/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/dljsjr/rutter/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/dljsjr/rutter/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/dljsjr/rutter/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/dljsjr/rutter/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/dljsjr/rutter/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/dljsjr/rutter/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/dljsjr/rutter/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/dljsjr/rutter/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/dljsjr/rutter/tree/v0.2.0
