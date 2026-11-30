@@ -39,17 +39,25 @@ Use one of these methods. Each one installs the `rutter` command for your shell.
 
 ### Install a release archive
 
-Each [release](https://github.com/dljsjr/rutter/releases) has an archive for each platform:
+Each [release](https://github.com/dljsjr/rutter/releases) has an archive for each platform. For Linux, it has two archives for each processor, a glibc build and a musl build:
 
-| Platform                      | Archive                                              |
-| ----------------------------- | ---------------------------------------------------- |
-| Linux on 64-bit Intel and AMD | `rutter-<VERSION>-x86_64-unknown-linux-musl.tar.gz`  |
-| Linux on 32-bit Intel and AMD | `rutter-<VERSION>-i686-unknown-linux-musl.tar.gz`    |
-| Linux on 64-bit ARM           | `rutter-<VERSION>-aarch64-unknown-linux-musl.tar.gz` |
-| macOS on Intel                | `rutter-<VERSION>-x86_64-apple-darwin.tar.gz`        |
-| macOS on Apple silicon        | `rutter-<VERSION>-aarch64-apple-darwin.tar.gz`       |
+| Platform                             | Archive                                              |
+| ------------------------------------ | ---------------------------------------------------- |
+| Linux on 64-bit Intel and AMD, glibc | `rutter-<VERSION>-x86_64-unknown-linux-gnu.tar.gz`   |
+| Linux on 64-bit Intel and AMD, musl  | `rutter-<VERSION>-x86_64-unknown-linux-musl.tar.gz`  |
+| Linux on 32-bit Intel and AMD, glibc | `rutter-<VERSION>-i686-unknown-linux-gnu.tar.gz`     |
+| Linux on 32-bit Intel and AMD, musl  | `rutter-<VERSION>-i686-unknown-linux-musl.tar.gz`    |
+| Linux on 64-bit ARM, glibc           | `rutter-<VERSION>-aarch64-unknown-linux-gnu.tar.gz`  |
+| Linux on 64-bit ARM, musl            | `rutter-<VERSION>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS on Intel                       | `rutter-<VERSION>-x86_64-apple-darwin.tar.gz`        |
+| macOS on Apple silicon               | `rutter-<VERSION>-aarch64-apple-darwin.tar.gz`       |
 
-The Linux binaries are static, so they operate on each Linux distribution. Each archive holds the `rutter` binary, the skill in `skills/rutter/`, the README and the licenses. In the commands below, replace `<VERSION>` with the version, such as `0.9.0`, and `<TARGET>` with the target of your archive, such as `aarch64-apple-darwin`.
+The two Linux builds hold the same rutter. They use a different C library, the system library that a program uses to read files and to get memory. Select the build for your system:
+
+- The glibc build is for most distributions. It needs glibc 2.35 or later. Ubuntu 22.04, Debian 12, Fedora 36 and their later versions have it. To see the version of glibc on your system, run `ldd --version`.
+- The musl build is static. A static binary holds its C library, so it operates on each Linux distribution. Use it on Alpine Linux and on systems with a glibc older than 2.35. At this time, the musl build is slower. A command takes up to three times as long as with the glibc build.
+
+Each archive holds the `rutter` binary, the skill in `skills/rutter/`, the README and the licenses. In the commands below, replace `<VERSION>` with the version, such as `0.9.0`, and `<TARGET>` with the target of your archive, such as `aarch64-apple-darwin`.
 
 1. Download the archive for your platform and its `.sha256` file. To download them from the latest release with the GitHub CLI, run:
 
@@ -87,6 +95,14 @@ To update rutter, install the archive of the new release in the same way. To rem
 ```sh
 cargo binstall rutter
 ```
+
+On Linux, cargo-binstall installs the glibc build if your system has glibc, and the musl build if it does not. It does not compare the version of glibc. If your glibc is older than 2.35, select the musl build with `--targets`:
+
+```sh
+cargo binstall rutter --targets x86_64-unknown-linux-musl
+```
+
+For another processor, use the target name of its musl archive from the table in [Install a release archive](#install-a-release-archive), such as `aarch64-unknown-linux-musl`.
 
 If no archive matches your platform, cargo-binstall builds rutter from source. rutter turns off QuickInstall, the third-party binaries that cargo-binstall can also use. To update rutter, run the same command again. To remove rutter, run `cargo uninstall rutter`.
 

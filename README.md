@@ -71,7 +71,7 @@ To use rutter in your own shell, install it in one of these ways:
 | A build from crates.io                                         | `cargo install rutter --locked`                                        |
 | A build from a clone of the default branch                     | `cargo install --path . --locked` in the clone                         |
 
-A release archive holds the `rutter` binary and the skill. `cargo binstall` installs the binary from the release archive for your platform.
+A release archive holds the `rutter` binary and the skill. For Linux, each release has a glibc build, which needs glibc 2.35 or later, and a slower musl build, which operates on each distribution. `cargo binstall` installs the binary from the release archive for your platform.
 
 To give your agents the skill that matches this binary, run `rutter skill install` in your project. [Install rutter](docs/install.md) tells you how to update rutter, how to remove it, and what to do if rutter does not build.
 

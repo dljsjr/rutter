@@ -178,7 +178,7 @@ GITHUB_TOKEN="$(gh auth token)" act workflow_dispatch -W .github/workflows/night
 
 The other Linux jobs of `nightly.yml` are `advisories`, `publish-dry-run` and `zizmor`. `-s GITHUB_TOKEN` gives your token to the jobs that call GitHub, such as `zizmor`.
 
-On a Mac with Apple silicon, add `--container-architecture linux/amd64` for the jobs that run on `ubuntu-24.04`. For the `aarch64-unknown-linux-musl` target, map `ubuntu-24.04-arm` to the same image, without that option.
+The `test` job builds the glibc targets on `ubuntu-22.04` and `ubuntu-22.04-arm`, and the musl targets on `ubuntu-24.04` and `ubuntu-24.04-arm`. Map each label to the act image of the same Ubuntu version, for example `-P ubuntu-22.04-arm=ghcr.io/catthehacker/ubuntu:act-22.04`. On a Mac with Apple silicon, add `--container-architecture linux/amd64` for the jobs that run on `ubuntu-22.04` or `ubuntu-24.04`. Do not add it for the `aarch64` targets.
 
 act has these limits:
 

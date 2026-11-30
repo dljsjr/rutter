@@ -41,10 +41,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
+          - target: i686-unknown-linux-gnu
+            runner: ubuntu-22.04
           - target: i686-unknown-linux-musl
             runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
           - target: x86_64-apple-darwin
@@ -62,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the 32-bit linker support
-        if: matrix.target == 'i686-unknown-linux-musl'
+        if: startsWith(matrix.target, 'i686-')
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gcc-multilib
       - name: Install the toolchain from rust-toolchain.toml
         run: |
@@ -83,6 +89,18 @@ jobs:
             exit 1
           fi
           "$binary" --root fixtures/sessions search --keyword harbor
+      - name: Check the glibc version that the binary needs
+        if: endsWith(matrix.target, '-linux-gnu')
+        shell: bash # sets pipefail, so that a failed objdump or grep fails the step
+        env:
+          NEWEST_GLIBC: GLIBC_2.35 # the glibc of ubuntu-22.04, the oldest runner
+        run: |
+          needed=$(objdump -T "target/$TARGET/release/rutter" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -u -V | tail -n 1)
+          echo "The binary needs $needed."
+          if [ "$(printf '%s\n' "$needed" "$NEWEST_GLIBC" | sort -V | tail -n 1)" != "$NEWEST_GLIBC" ]; then
+            echo "::error::The binary needs $needed, which is newer than $NEWEST_GLIBC."
+            exit 1
+          fi
       - name: Package the archive and its checksum
         env:
           COPYFILE_DISABLE: "1"
