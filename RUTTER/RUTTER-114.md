@@ -1,12 +1,13 @@
 ---
 title: "Choose the public name rutter"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: HIGH
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-29T16:30:15.144Z
-updated_at: 2026-11-29T18:49:08.098Z
+updated_at: 2026-12-01T21:51:47.296Z
 ---
 
 # Choose the public name rutter
@@ -31,3 +32,8 @@ Done 2026-11-29: the name and the RUTTER project key hold in every commit of mai
 ## 2026-11-29T18:49:08.098Z
 
 - **description**: 1 line → updated (3 lines)
+
+## 2026-12-01T21:51:47.296Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

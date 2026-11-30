@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-120.md
++++ b/RUTTER-120.md
+@@ -1,13 +1,14 @@
+ ---
+ title: "git-cliff: cliff.toml, tags on earlier releases, CHANGELOG.md"
+-status: NEEDS REVIEW
++status: COMPLETE
++resolution: DONE
+ kind: SUBTASK
+ priority: MEDIUM
+ assignee: UNASSIGNED
+ reporter: AGENT
+ created_at: 2026-11-29T20:36:07.631Z
+-updated_at: 2026-11-29T22:18:13.703Z
++updated_at: 2026-12-01T21:51:47.296Z
+ ---
+ 
+ # git-cliff: cliff.toml, tags on earlier releases, CHANGELOG.md
+ 
+@@ -19,4 +20,9 @@
+ 
+ ## 2026-11-29T22:18:13.703Z
+ 
+ - **status**: NOT STARTED → NEEDS REVIEW
++
++## 2026-12-01T21:51:47.296Z
++
++- **status**: NEEDS REVIEW → COMPLETE
++- **resolution**: UNRESOLVED → DONE

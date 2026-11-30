@@ -1,12 +1,13 @@
 ---
 title: "Supply-chain configuration: toolchain pin, rust-version, deny.toml, include, binstall metadata"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-11-29T20:36:07.284Z
-updated_at: 2026-11-29T22:18:13.703Z
+updated_at: 2026-12-01T21:51:47.296Z
 ---
 
 # Supply-chain configuration: toolchain pin, rust-version, deny.toml, include, binstall metadata
@@ -29,3 +30,8 @@ Sprint 18; see the sprint document. Pin Rust 1.100.0 in rust-toolchain.toml; rus
 ## 2026-11-29T22:18:13.703Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-12-01T21:51:47.296Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

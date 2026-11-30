@@ -1,12 +1,13 @@
 ---
 title: "The skill inside the binary: rutter skill and rutter skill install"
-status: NEEDS REVIEW
+status: COMPLETE
+resolution: DONE
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-29T20:58:15.547Z
-updated_at: 2026-11-29T22:18:13.703Z
+updated_at: 2026-12-01T21:51:47.296Z
 ---
 
 # The skill inside the binary: rutter skill and rutter skill install
@@ -29,3 +30,8 @@ Sprint 18; see the sprint document, section The skill inside the binary. Embed s
 ## 2026-11-29T22:18:13.703Z
 
 - **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-12-01T21:51:47.296Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
