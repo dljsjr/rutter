@@ -28,7 +28,7 @@ Each release has eight archives. Each archive is built and tested on a GitHub ru
 | `aarch64-unknown-linux-gnu`  | Linux on 64-bit ARM, glibc           | `ubuntu-22.04-arm` |
 | `aarch64-unknown-linux-musl` | Linux on 64-bit ARM, musl            | `ubuntu-24.04-arm` |
 | `x86_64-apple-darwin`        | macOS on Intel                       | `macos-15-intel`   |
-| `aarch64-apple-darwin`       | macOS on Apple silicon               | `macos-15`         |
+| `aarch64-apple-darwin`       | macOS on Apple silicon               | `macos-26`         |
 
 For each Linux processor, a release has two builds:
 
