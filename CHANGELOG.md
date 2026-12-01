@@ -2,6 +2,26 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.9.0] - 2026-12-01
+
+### Added
+
+- Add the skill command and embed the skill in the binary
+- Add the dependency policy and the changelog configuration
+- Add the CI, nightly and release workflows
+
+### Changed
+
+- Pin the toolchain and describe the published crate
+- Keep cargo-binstall off QuickInstall
+- Skip the unreadable-file checks when the tests run as root
+- Ship glibc and musl archives for each Linux architecture
+
+### Documentation
+
+- Describe the embedded skill
+- Document CI, releases and the new ways to install
+
 ## [0.8.0] - 2026-11-29
 
 ### Documentation
@@ -175,6 +195,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.9.0]: https://github.com/dljsjr/rutter/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dljsjr/rutter/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/dljsjr/rutter/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/dljsjr/rutter/compare/v0.7.0...v0.7.1
