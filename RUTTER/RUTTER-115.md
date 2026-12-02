@@ -1,12 +1,13 @@
 ---
 title: "Sprint 18: CI, releases and supply chain"
-status: IN PROGRESS
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: HIGH
 assignee: AGENT
 reporter: USER
 created_at: 2026-11-29T20:36:07.209Z
-updated_at: 2026-12-01T21:51:47.388Z
+updated_at: 2026-12-02T23:23:25.781Z
 ---
 
 # Sprint 18: CI, releases and supply chain
@@ -25,3 +26,12 @@ Sprint document: .sandpiper/archive/sprints/sprint-18.md. GitHub Actions for eve
 ## 2026-12-01T21:51:47.388Z
 
 - **description**: updated
+
+## 2026-12-02T23:23:25.638Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-12-02T23:23:25.781Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE
