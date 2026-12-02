@@ -158,4 +158,6 @@ crates.io trusted publishing lets the workflow publish without a stored token. c
    | Workflow filename | `release.yml` |
    | Environment       | `release`     |
 
-From the next release, the workflow publishes the crate through trusted publishing.
+6. Under the trusted publisher, select "Require trusted publishing for all new versions". crates.io then refuses a version that is published with an API token.
+
+From the next release, the workflow publishes the crate through trusted publishing. To publish a version yourself again, you must first clear the setting of step 6.
