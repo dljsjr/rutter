@@ -18,4 +18,4 @@ pub mod skill;
 pub mod summary;
 pub mod time;
 pub mod tools;
-mod tools_output;
+pub mod tools_output;

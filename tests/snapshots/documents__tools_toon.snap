@@ -1,0 +1,24 @@
+---
+source: tests/documents.rs
+description: rutter --harness pi --root fixtures/tools/pi tools --limit 2 --format toon
+expression: "document(args, format)"
+---
+schema_version: 2
+calls[2]{session_id,entry_id,call_id,timestamp,tool,outcome,result_entry_id,arguments,result}:
+  aaaaaaaa-0000-4000-8000-000000000093,p06,toolu_pi_pending,"2026-01-03T09:00:06.000Z",read,none,null,"{\"path\":\"tide-table.txt\"}",null
+  aaaaaaaa-0000-4000-8000-000000000093,p02,toolu_pi_bash,"2026-01-03T09:00:02.000Z",bash,error,p04,"{\"command\":\"grep -f bearings.txt chart.txt\"}","Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2"
+total: 3
+by_tool[2]{tool,count}:
+  read,2
+  bash,1
+scope:
+  sessions: 1
+  harness: pi
+  project: null
+  exclude_projects: []
+  session: null
+  since: null
+  until: null
+  nested: false
+  active_excluded: false
+<end>

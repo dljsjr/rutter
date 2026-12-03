@@ -1,0 +1,63 @@
+---
+source: tests/documents.rs
+description: rutter --root fixtures/sessions show aaaaaaaa-0000-4000-8000-000000000001 --around a13 --before 1 --after 0 --format json
+expression: "document(args, format)"
+---
+{
+  "schema_version": 1,
+  "session_id": "aaaaaaaa-0000-4000-8000-000000000001",
+  "anchor_id": "a13",
+  "kinds": [
+    "user",
+    "assistant",
+    "thinking",
+    "tool_call",
+    "tool_result",
+    "custom_message",
+    "error"
+  ],
+  "entries": [
+    {
+      "id": "a9",
+      "timestamp": "2026-01-01T09:00:09.000Z",
+      "boundary": null,
+      "blocks": [
+        {
+          "kind": "custom_message",
+          "text": "markercustommessage"
+        }
+      ]
+    },
+    {
+      "id": "a11",
+      "timestamp": "2026-01-01T09:00:11.000Z",
+      "boundary": {
+        "kind": "compaction",
+        "entry_id": "a1"
+      },
+      "blocks": []
+    },
+    {
+      "id": "a12",
+      "timestamp": "2026-01-01T09:00:12.000Z",
+      "boundary": {
+        "kind": "branch_summary",
+        "entry_id": null
+      },
+      "blocks": []
+    },
+    {
+      "id": "a13",
+      "timestamp": "2026-01-02T09:00:03.000Z",
+      "boundary": null,
+      "blocks": [
+        {
+          "kind": "user",
+          "text": "Twin harbor signal."
+        }
+      ]
+    }
+  ],
+  "fork": null
+}
+<end>

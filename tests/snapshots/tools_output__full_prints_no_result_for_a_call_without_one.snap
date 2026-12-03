@@ -1,0 +1,12 @@
+---
+source: tests/tools_output.rs
+expression: "marked_end(render(&report(vec![pending_read()], 3,\n&[(\"read\", 2), (\"bash\", 1)], pi_scope()), false, true))"
+---
+1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06  call toolu_pi_pending
+    {"path":"tide-table.txt"}
+    no result
+
+Showing 1 of 3 calls.
+By tool: read 2, bash 1.
+Scope: 1 session; harness pi.
+<end>

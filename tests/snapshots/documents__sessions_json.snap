@@ -1,0 +1,34 @@
+---
+source: tests/documents.rs
+description: rutter --root fixtures/sessions sessions --limit 1 --format json
+expression: "document(args, format)"
+---
+{
+  "schema_version": 1,
+  "sessions": [
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "last_activity": "2026-01-02T09:01:05.000Z",
+      "last_entry_id": "a15",
+      "started": "2026-01-01T09:00:00.000Z",
+      "cwd": "/Users/me/proj/a",
+      "name": null,
+      "user_messages": 5,
+      "assistant_messages": 3,
+      "first_user_snippet": "Amber garden plans grow."
+    }
+  ],
+  "total": 2,
+  "scope": {
+    "sessions": 2,
+    "harness": "pi",
+    "project": null,
+    "exclude_projects": [],
+    "session": null,
+    "since": null,
+    "until": null,
+    "nested": false,
+    "active_excluded": false
+  }
+}
+<end>

@@ -1,0 +1,7 @@
+---
+source: tests/tools_output.rs
+expression: "marked_end(render(&empty, true, false))"
+---
+No failed calls.
+Scope: 1 session; harness pi.
+<end>

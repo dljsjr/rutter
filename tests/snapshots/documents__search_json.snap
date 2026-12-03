@@ -1,0 +1,61 @@
+---
+source: tests/documents.rs
+description: rutter --root fixtures/sessions search --keyword harbor --limit 2 --format json
+expression: "document(args, format)"
+---
+{
+  "schema_version": 1,
+  "hits": [
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "entry_id": "a13",
+      "timestamp": "2026-01-02T09:00:03.000Z",
+      "kind": "user",
+      "score": 2.08,
+      "snippet": "Twin harbor signal."
+    },
+    {
+      "session_id": "bbbbbbbb-0000-4000-8000-000000000002",
+      "entry_id": "b3",
+      "timestamp": "2026-01-02T09:00:03.000Z",
+      "kind": "user",
+      "score": 2.08,
+      "snippet": "Twin harbor signal."
+    }
+  ],
+  "total": 3,
+  "searched": [
+    "user",
+    "assistant"
+  ],
+  "not_searched": [
+    {
+      "kind": "thinking",
+      "count": 1
+    },
+    {
+      "kind": "tool_call",
+      "count": 1
+    },
+    {
+      "kind": "tool_result",
+      "count": 1
+    },
+    {
+      "kind": "custom_message",
+      "count": 1
+    }
+  ],
+  "scope": {
+    "sessions": 2,
+    "harness": "pi",
+    "project": null,
+    "exclude_projects": [],
+    "session": null,
+    "since": null,
+    "until": null,
+    "nested": false,
+    "active_excluded": false
+  }
+}
+<end>

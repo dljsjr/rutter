@@ -1,0 +1,12 @@
+---
+source: tests/tools_output.rs
+expression: "marked_end(render(&failed, true, false))"
+---
+1. 2026-01-03T09:00:32.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093/subagents/worker-93a1b2c3d4e5  entry pn02  call toolu_pi_nested
+    {"command":"ls light-schedule.txt"}
+    result pn03: ls: light-schedule.txt: No such file or directory Command exited with code 1
+
+Showing 1 of 2 failed calls.
+By tool: bash 2.
+Scope: 2 sessions; harness pi; nested sessions included.
+<end>

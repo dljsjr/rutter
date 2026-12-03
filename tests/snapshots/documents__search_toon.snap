@@ -1,0 +1,27 @@
+---
+source: tests/documents.rs
+description: rutter --root fixtures/sessions search --keyword harbor --limit 2 --format toon
+expression: "document(args, format)"
+---
+schema_version: 1
+hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:
+  aaaaaaaa-0000-4000-8000-000000000001,a13,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+  bbbbbbbb-0000-4000-8000-000000000002,b3,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
+total: 3
+searched[2]: user,assistant
+not_searched[4]{kind,count}:
+  thinking,1
+  tool_call,1
+  tool_result,1
+  custom_message,1
+scope:
+  sessions: 2
+  harness: pi
+  project: null
+  exclude_projects: []
+  session: null
+  since: null
+  until: null
+  nested: false
+  active_excluded: false
+<end>

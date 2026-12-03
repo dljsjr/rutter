@@ -6,14 +6,14 @@ use crate::output::ScopeLine;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Outcome {
+pub enum Outcome {
     Error,
     Ok,
     None,
 }
 
 #[derive(Serialize)]
-pub(crate) struct CallRow {
+pub struct CallRow {
     pub session_id: String,
     pub entry_id: String,
     pub call_id: String,
@@ -26,7 +26,7 @@ pub(crate) struct CallRow {
 }
 
 #[derive(Serialize)]
-pub(crate) struct Report {
+pub struct Report {
     pub calls: Vec<CallRow>,
     pub total: usize,
     pub by_tool: Vec<ToolCount>,
@@ -34,7 +34,7 @@ pub(crate) struct Report {
 }
 
 #[derive(Serialize)]
-pub(crate) struct ToolCount {
+pub struct ToolCount {
     pub tool: String,
     pub count: usize,
 }
@@ -49,7 +49,7 @@ impl fmt::Display for Outcome {
     }
 }
 
-pub(crate) fn ends_snippet(text: &str) -> String {
+pub fn ends_snippet(text: &str) -> String {
     let (collapsed, _) = crate::output::collapse_whitespace(text, None);
     let count = collapsed.chars().count();
     if count <= 160 {
@@ -77,7 +77,7 @@ fn write_indented(output: &mut String, text: &str) {
     }
 }
 
-pub(crate) fn render(report: &Report, errors: bool, full: bool) -> String {
+pub fn render(report: &Report, errors: bool, full: bool) -> String {
     let mut output = String::new();
     for (index, call) in report.calls.iter().enumerate() {
         let _ = writeln!(

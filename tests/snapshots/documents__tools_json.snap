@@ -1,0 +1,55 @@
+---
+source: tests/documents.rs
+description: rutter --harness pi --root fixtures/tools/pi tools --limit 2 --format json
+expression: "document(args, format)"
+---
+{
+  "schema_version": 2,
+  "calls": [
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000093",
+      "entry_id": "p06",
+      "call_id": "toolu_pi_pending",
+      "timestamp": "2026-01-03T09:00:06.000Z",
+      "tool": "read",
+      "outcome": "none",
+      "result_entry_id": null,
+      "arguments": "{\"path\":\"tide-table.txt\"}",
+      "result": null
+    },
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000093",
+      "entry_id": "p02",
+      "call_id": "toolu_pi_bash",
+      "timestamp": "2026-01-03T09:00:02.000Z",
+      "tool": "bash",
+      "outcome": "error",
+      "result_entry_id": "p04",
+      "arguments": "{\"command\":\"grep -f bearings.txt chart.txt\"}",
+      "result": "Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2"
+    }
+  ],
+  "total": 3,
+  "by_tool": [
+    {
+      "tool": "read",
+      "count": 2
+    },
+    {
+      "tool": "bash",
+      "count": 1
+    }
+  ],
+  "scope": {
+    "sessions": 1,
+    "harness": "pi",
+    "project": null,
+    "exclude_projects": [],
+    "session": null,
+    "since": null,
+    "until": null,
+    "nested": false,
+    "active_excluded": false
+  }
+}
+<end>

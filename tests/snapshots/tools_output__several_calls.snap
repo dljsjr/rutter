@@ -1,0 +1,20 @@
+---
+source: tests/tools_output.rs
+expression: "marked_end(render(&several, false, false))"
+---
+1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06  call toolu_pi_pending
+    {"path":"tide-table.txt"}
+    no result
+
+2. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash
+    {"command":"grep -f bearings.txt chart.txt"}
+    result p04: Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2
+
+3. 2026-01-03T09:00:02.000Z  read  ok  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_read
+    {"path":"harbor.txt"}
+    result p03: Harbor log: the east light is green.
+
+3 calls.
+By tool: read 2, bash 1.
+Scope: 1 session; harness pi.
+<end>

@@ -1,7 +1,226 @@
 use assert_cmd::Command;
-use serde_json::Value;
+use rutter::harness::Harness;
+use rutter::output::ScopeLine;
+use rutter::tools_output::{CallRow, Outcome, Report, ToolCount, render};
+use serde_json::{Value, json};
 
 mod common;
+
+use common::json_document;
+
+const SESSION: &str = "aaaaaaaa-0000-4000-8000-000000000093";
+const BASH_ARGUMENTS: &str = r#"{"command":"grep -f bearings.txt chart.txt"}"#;
+const BASH_RESULT_BODY: &str = "Chart check began at the east light. The route crossed the harbor, turned past the old tower, and reached the channel. The bearing list was stale. The south light was still on, but the last buoy had drifted beyond the edge of the printed chart. Inspect the next tide table before departure.";
+
+// insta ignores whitespace at the end of a snapshot, so the snapshot marks
+// where the text ends.
+fn marked_end(text: String) -> String {
+    text + "<end>"
+}
+
+fn scope(sessions: usize, harness: Harness, nested: bool) -> ScopeLine {
+    ScopeLine {
+        sessions,
+        harness,
+        project: None,
+        exclude_projects: vec![],
+        session: None,
+        since: None,
+        until: None,
+        nested,
+        active_excluded: false,
+    }
+}
+
+fn pi_scope() -> ScopeLine {
+    scope(1, Harness::Pi, false)
+}
+
+fn nested_scope() -> ScopeLine {
+    scope(2, Harness::Pi, true)
+}
+
+fn by_tool(counts: &[(&str, usize)]) -> Vec<ToolCount> {
+    counts
+        .iter()
+        .map(|(tool, count)| ToolCount {
+            tool: (*tool).to_owned(),
+            count: *count,
+        })
+        .collect()
+}
+
+fn report(calls: Vec<CallRow>, total: usize, counts: &[(&str, usize)], scope: ScopeLine) -> Report {
+    Report {
+        calls,
+        total,
+        by_tool: by_tool(counts),
+        scope,
+    }
+}
+
+fn pending_read() -> CallRow {
+    CallRow {
+        session_id: SESSION.into(),
+        entry_id: "p06".into(),
+        call_id: "toolu_pi_pending".into(),
+        timestamp: "2026-01-03T09:00:06.000Z".into(),
+        tool: "read".into(),
+        outcome: Outcome::None,
+        result_entry_id: None,
+        arguments: r#"{"path":"tide-table.txt"}"#.into(),
+        result: None,
+    }
+}
+
+fn failed_bash(result: &str) -> CallRow {
+    CallRow {
+        session_id: SESSION.into(),
+        entry_id: "p02".into(),
+        call_id: "toolu_pi_bash".into(),
+        timestamp: "2026-01-03T09:00:02.000Z".into(),
+        tool: "bash".into(),
+        outcome: Outcome::Error,
+        result_entry_id: Some("p04".into()),
+        arguments: BASH_ARGUMENTS.into(),
+        result: Some(result.into()),
+    }
+}
+
+fn failed_bash_snippet() -> CallRow {
+    failed_bash(concat!(
+        "Chart check began at the east light. The route crossed the harbor, turned past t",
+        "…",
+        " chart. Inspect the next tide table before departure. Command exited with code 2",
+    ))
+}
+
+fn successful_read() -> CallRow {
+    CallRow {
+        session_id: SESSION.into(),
+        entry_id: "p02".into(),
+        call_id: "toolu_pi_read".into(),
+        timestamp: "2026-01-03T09:00:02.000Z".into(),
+        tool: "read".into(),
+        outcome: Outcome::Ok,
+        result_entry_id: Some("p03".into()),
+        arguments: r#"{"path":"harbor.txt"}"#.into(),
+        result: Some("Harbor log: the east light is green.".into()),
+    }
+}
+
+fn nested_bash() -> CallRow {
+    CallRow {
+        session_id: format!("{SESSION}/subagents/worker-93a1b2c3d4e5"),
+        entry_id: "pn02".into(),
+        call_id: "toolu_pi_nested".into(),
+        timestamp: "2026-01-03T09:00:32.000Z".into(),
+        tool: "bash".into(),
+        outcome: Outcome::Error,
+        result_entry_id: Some("pn03".into()),
+        arguments: r#"{"command":"ls light-schedule.txt"}"#.into(),
+        result: Some(
+            "ls: light-schedule.txt: No such file or directory Command exited with code 1".into(),
+        ),
+    }
+}
+
+#[test]
+fn no_calls_print_only_the_count_and_the_scope() {
+    let empty = report(vec![], 0, &[], pi_scope());
+    insta::assert_snapshot!("no_calls", marked_end(render(&empty, false, false)));
+    insta::assert_snapshot!("no_failed_calls", marked_end(render(&empty, true, false)));
+}
+
+#[test]
+fn one_call_prints_its_row_the_singular_count_and_the_tool_counts() {
+    let one = report(vec![failed_bash_snippet()], 1, &[("bash", 1)], pi_scope());
+    insta::assert_snapshot!("one_call", marked_end(render(&one, false, false)));
+    insta::assert_snapshot!("one_failed_call", marked_end(render(&one, true, false)));
+}
+
+#[test]
+fn several_calls_are_numbered_with_a_blank_line_after_each_and_a_missing_result_says_so() {
+    let several = report(
+        vec![pending_read(), failed_bash_snippet(), successful_read()],
+        3,
+        &[("read", 2), ("bash", 1)],
+        pi_scope(),
+    );
+    insta::assert_snapshot!("several_calls", marked_end(render(&several, false, false)));
+    let failed = report(
+        vec![nested_bash(), failed_bash_snippet()],
+        2,
+        &[("bash", 2)],
+        nested_scope(),
+    );
+    insta::assert_snapshot!(
+        "several_failed_calls",
+        marked_end(render(&failed, true, false))
+    );
+}
+
+#[test]
+fn fewer_rows_than_calls_print_the_limited_count() {
+    let limited = report(
+        vec![pending_read()],
+        3,
+        &[("read", 2), ("bash", 1)],
+        pi_scope(),
+    );
+    insta::assert_snapshot!("limited_calls", marked_end(render(&limited, false, false)));
+    let failed = report(vec![nested_bash()], 2, &[("bash", 2)], nested_scope());
+    insta::assert_snapshot!(
+        "limited_failed_calls",
+        marked_end(render(&failed, true, false))
+    );
+}
+
+#[test]
+fn an_empty_tool_name_is_quoted_in_the_row_and_the_tool_counts() {
+    let call = CallRow {
+        session_id: "sample".into(),
+        entry_id: "call".into(),
+        call_id: "tool1".into(),
+        timestamp: "2026-01-03T09:00:02.000Z".into(),
+        tool: String::new(),
+        outcome: Outcome::Error,
+        result_entry_id: Some("result".into()),
+        arguments: "{}".into(),
+        result: Some("Tool not found".into()),
+    };
+    insta::assert_snapshot!(marked_end(render(
+        &report(vec![call], 1, &[("", 1)], pi_scope()),
+        false,
+        false
+    )));
+}
+
+#[test]
+fn full_indents_each_line_of_the_result_and_leaves_blank_lines_empty() {
+    let call = failed_bash(&format!(
+        "{BASH_RESULT_BODY}\n\n\nCommand exited with code 2"
+    ));
+    insta::assert_snapshot!(marked_end(render(
+        &report(vec![call], 1, &[("bash", 1)], pi_scope()),
+        true,
+        true
+    )));
+}
+
+#[test]
+fn full_prints_no_result_for_a_call_without_one() {
+    insta::assert_snapshot!(marked_end(render(
+        &report(
+            vec![pending_read()],
+            3,
+            &[("read", 2), ("bash", 1)],
+            pi_scope()
+        ),
+        false,
+        true
+    )));
+}
 
 fn tools(harness: &str) -> Command {
     let mut command = common::scrubbed_command();
@@ -15,36 +234,40 @@ fn tools(harness: &str) -> Command {
     command
 }
 
-fn run(command: &mut Command) -> String {
-    let result = command.assert().success().stderr("");
-    String::from_utf8(result.get_output().stdout.clone()).unwrap()
+fn toon_document(command: &mut Command) -> Value {
+    let output = command
+        .args(["--format", "toon"])
+        .assert()
+        .success()
+        .stderr("");
+    toon_format::decode_default(std::str::from_utf8(&output.get_output().stdout).unwrap()).unwrap()
+}
+
+fn rows(document: &Value) -> Vec<Value> {
+    document["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| json!([call["entry_id"], call["tool"], call["outcome"]]))
+        .collect()
 }
 
 #[test]
-fn text_quotes_an_empty_tool_name_but_documents_keep_it_empty() {
+fn documents_keep_an_empty_tool_name_empty() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("sample.jsonl"), concat!(
         "{\"type\":\"message\",\"id\":\"call\",\"timestamp\":\"2026-01-03T09:00:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"tool1\",\"name\":\"\",\"arguments\":{}}]}}\n",
         "{\"type\":\"message\",\"id\":\"result\",\"timestamp\":\"2026-01-03T09:00:03.000Z\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"tool1\",\"toolName\":\"\",\"isError\":true,\"content\":\"Tool not found\"}}\n",
     )).unwrap();
-    let render = |format| {
-        run(common::scrubbed_command()
+    let command = || {
+        let mut command = common::scrubbed_command();
+        command
             .arg("--session-dir")
             .arg(directory.path())
-            .args(["tools", "--format", format]))
+            .arg("tools");
+        command
     };
-    assert_eq!(
-        render("text"),
-        concat!(
-            "1. 2026-01-03T09:00:02.000Z  \"\"  error  session sample  entry call  call tool1\n",
-            "    {}\n",
-            "    result result: Tool not found\n\n",
-            "1 call.\nBy tool: \"\" 1.\nScope: 1 session; harness pi.\n",
-        )
-    );
-    let json: Value = serde_json::from_str(&render("json")).unwrap();
-    let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
-    for document in [json, toon] {
+    for document in [json_document(&mut command()), toon_document(&mut command())] {
         assert_eq!(document["calls"][0]["tool"], "");
         assert_eq!(document["by_tool"][0]["tool"], "");
     }
@@ -52,24 +275,16 @@ fn text_quotes_an_empty_tool_name_but_documents_keep_it_empty() {
 
 #[test]
 fn unmatched_result_joins_its_first_and_last_eighty_collapsed_characters() {
-    let report: Value = serde_json::from_str(&run(tools("pi").arg("--format=json"))).unwrap();
+    let report = json_document(&mut tools("pi"));
     let result = report["calls"][1]["result"].as_str().unwrap();
-    assert_eq!(
-        result,
-        concat!(
-            "Chart check began at the east light. The route crossed the harbor, turned past t",
-            "…",
-            " chart. Inspect the next tide table before departure. Command exited with code 2",
-        )
-    );
+    assert_eq!(result, failed_bash_snippet().result.unwrap());
     assert_eq!(result.chars().count(), 161);
 }
 
 #[test]
 fn result_snippets_center_on_the_first_match_and_call_filters_leave_them_unanchored() {
     let row = |flag, regex| {
-        let report: Value =
-            serde_json::from_str(&run(tools("pi").args(["--format=json", flag, regex]))).unwrap();
+        let report = json_document(tools("pi").args([flag, regex]));
         assert_eq!(report["total"], 1);
         assert_eq!(report["calls"][0]["entry_id"], "p02");
         assert_eq!(report["calls"][0]["tool"], "bash");
@@ -87,226 +302,121 @@ fn result_snippets_center_on_the_first_match_and_call_filters_leave_them_unancho
             )
         );
         let arguments = row("--call", bearings);
-        assert_eq!(
-            arguments["arguments"],
-            r#"{"command":"grep -f bearings.txt chart.txt"}"#
-        );
-        assert!(
-            arguments["result"]
-                .as_str()
-                .unwrap()
-                .starts_with("Chart check began at the east light.")
-        );
-        assert!(
-            arguments["result"]
-                .as_str()
-                .unwrap()
-                .ends_with("Command exited with code 2")
-        );
+        assert_eq!(arguments["arguments"], BASH_ARGUMENTS);
+        assert_eq!(arguments["result"], failed_bash_snippet().result.unwrap());
     }
 }
 
 #[test]
-fn text_prints_all_count_forms_and_only_lists_tools_when_calls_match() {
-    for (options, counts) in [
-        (vec!["--tool", "missing"], "No calls.\n"),
-        (vec!["--errors", "--tool", "read"], "No failed calls.\n"),
-        (vec!["--tool", "bash"], "1 call.\nBy tool: bash 1.\n"),
-        (vec![], "3 calls.\nBy tool: read 2, bash 1.\n"),
+fn counts_and_tool_counts_follow_the_filters_and_the_limit() {
+    for (options, entries, total, counts, sessions) in [
+        (vec!["--tool", "missing"], vec![], 0, json!([]), 1),
+        (vec!["--errors", "--tool", "read"], vec![], 0, json!([]), 1),
+        (
+            vec!["--tool", "bash"],
+            vec!["p02"],
+            1,
+            json!([{"tool": "bash", "count": 1}]),
+            1,
+        ),
+        (
+            vec![],
+            vec!["p06", "p02", "p02"],
+            3,
+            json!([{"tool": "read", "count": 2}, {"tool": "bash", "count": 1}]),
+            1,
+        ),
         (
             vec!["--limit", "1"],
-            "Showing 1 of 3 calls.\nBy tool: read 2, bash 1.\n",
+            vec!["p06"],
+            3,
+            json!([{"tool": "read", "count": 2}, {"tool": "bash", "count": 1}]),
+            1,
         ),
         (
             vec!["--nested", "--errors"],
-            "2 failed calls.\nBy tool: bash 2.\n",
+            vec!["pn02", "p02"],
+            2,
+            json!([{"tool": "bash", "count": 2}]),
+            2,
         ),
         (
             vec!["--nested", "--errors", "--limit", "1"],
-            "Showing 1 of 2 failed calls.\nBy tool: bash 2.\n",
+            vec!["pn02"],
+            2,
+            json!([{"tool": "bash", "count": 2}]),
+            2,
         ),
     ] {
-        let nested = options.contains(&"--nested");
-        let no_calls = counts.starts_with("No ");
-        let scope = if nested {
-            "Scope: 2 sessions; harness pi; nested sessions included.\n"
-        } else {
-            "Scope: 1 session; harness pi.\n"
-        };
-        let output = run(tools("pi").args(&options));
-        let expected = format!("{counts}{scope}");
-        if options == ["--limit", "1"] {
-            assert_eq!(
-                output,
-                format!(
-                    concat!(
-                        "1. 2026-01-03T09:00:06.000Z  read  none  session aaaaaaaa-0000-4000-8000-000000000093  entry p06  call toolu_pi_pending\n",
-                        "    {{\"path\":\"tide-table.txt\"}}\n",
-                        "    no result\n\n",
-                        "{}",
-                    ),
-                    expected
-                )
-            );
-        } else if no_calls {
-            assert_eq!(output, expected, "{options:?}");
-        } else {
-            assert!(
-                output.ends_with(&format!("\n\n{expected}")),
-                "{options:?}: {output}"
-            );
-        }
+        let document = json_document(tools("pi").args(&options));
+        let ids: Vec<_> = document["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|call| call["entry_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, entries, "{options:?}");
+        assert_eq!(document["total"], total, "{options:?}");
+        assert_eq!(document["by_tool"], counts, "{options:?}");
+        assert_eq!(document["scope"]["sessions"], sessions, "{options:?}");
+        assert_eq!(document["scope"]["nested"], sessions == 2, "{options:?}");
     }
 }
 
 #[test]
-fn json_lists_every_key_in_order_and_keeps_null_for_a_missing_result() {
-    let output = run(tools("pi").args(["--format=json", "--limit", "1"]));
+fn documents_keep_null_for_a_missing_result() {
+    let document = json_document(tools("pi").args(["--limit", "1"]));
     assert_eq!(
-        output,
-        concat!(
-            "{\n",
-            "  \"schema_version\": 2,\n",
-            "  \"calls\": [\n",
-            "    {\n",
-            "      \"session_id\": \"aaaaaaaa-0000-4000-8000-000000000093\",\n",
-            "      \"entry_id\": \"p06\",\n",
-            "      \"call_id\": \"toolu_pi_pending\",\n",
-            "      \"timestamp\": \"2026-01-03T09:00:06.000Z\",\n",
-            "      \"tool\": \"read\",\n",
-            "      \"outcome\": \"none\",\n",
-            "      \"result_entry_id\": null,\n",
-            "      \"arguments\": \"{\\\"path\\\":\\\"tide-table.txt\\\"}\",\n",
-            "      \"result\": null\n",
-            "    }\n",
-            "  ],\n",
-            "  \"total\": 3,\n",
-            "  \"by_tool\": [\n",
-            "    {\n",
-            "      \"tool\": \"read\",\n",
-            "      \"count\": 2\n",
-            "    },\n",
-            "    {\n",
-            "      \"tool\": \"bash\",\n",
-            "      \"count\": 1\n",
-            "    }\n",
-            "  ],\n",
-            "  \"scope\": {\n",
-            "    \"sessions\": 1,\n",
-            "    \"harness\": \"pi\",\n",
-            "    \"project\": null,\n",
-            "    \"exclude_projects\": [],\n",
-            "    \"session\": null,\n",
-            "    \"since\": null,\n",
-            "    \"until\": null,\n",
-            "    \"nested\": false,\n",
-            "    \"active_excluded\": false\n",
-            "  }\n",
-            "}\n",
-        )
+        document["calls"],
+        json!([{
+            "session_id": SESSION, "entry_id": "p06", "call_id": "toolu_pi_pending",
+            "timestamp": "2026-01-03T09:00:06.000Z", "tool": "read", "outcome": "none",
+            "result_entry_id": null, "arguments": r#"{"path":"tide-table.txt"}"#, "result": null,
+        }])
     );
 }
 
 #[test]
-fn toon_lists_every_key_in_order_with_the_same_facts_as_json() {
-    let run = |harness, format, extra: &[&str]| {
-        run(tools(harness).args(["--format", format]).args(extra))
-    };
-    assert_eq!(
-        run("pi", "toon", &["--limit", "1"]),
-        concat!(
-            "schema_version: 2\n",
-            "calls[1]{session_id,entry_id,call_id,timestamp,tool,outcome,result_entry_id,arguments,result}:\n",
-            "  aaaaaaaa-0000-4000-8000-000000000093,p06,toolu_pi_pending,\"2026-01-03T09:00:06.000Z\",read,none,null,\"{\\\"path\\\":\\\"tide-table.txt\\\"}\",null\n",
-            "total: 3\n",
-            "by_tool[2]{tool,count}:\n",
-            "  read,2\n",
-            "  bash,1\n",
-            "scope:\n",
-            "  sessions: 1\n",
-            "  harness: pi\n",
-            "  project: null\n",
-            "  exclude_projects: []\n",
-            "  session: null\n",
-            "  since: null\n",
-            "  until: null\n",
-            "  nested: false\n",
-            "  active_excluded: false\n",
-        )
-    );
+fn toon_documents_hold_the_same_facts_as_json() {
     for harness in ["pi", "claude-code"] {
         for options in [&[][..], &["--tool", "missing"][..]] {
-            let json: Value = serde_json::from_str(&run(harness, "json", options)).unwrap();
-            let toon: Value = toon_format::decode_default(&run(harness, "toon", options)).unwrap();
+            let json = json_document(tools(harness).args(options));
+            let toon = toon_document(tools(harness).args(options));
             assert_eq!(toon, json);
             if !options.is_empty() {
-                assert_eq!(json["calls"], serde_json::json!([]));
+                assert_eq!(json["calls"], json!([]));
                 assert_eq!(json["total"], 0);
-                assert_eq!(json["by_tool"], serde_json::json!([]));
+                assert_eq!(json["by_tool"], json!([]));
             }
         }
     }
 }
 
 #[test]
-fn full_pi_preserves_the_complete_result_and_its_blank_lines_in_text_and_documents() {
-    const ARGUMENTS: &str = r#"{"command":"grep -f bearings.txt chart.txt"}"#;
-    const RESULT_BODY: &str = "Chart check began at the east light. The route crossed the harbor, turned past the old tower, and reached the channel. The bearing list was stale. The south light was still on, but the last buoy had drifted beyond the edge of the printed chart. Inspect the next tide table before departure.";
-    let render = |format| {
-        run(tools("pi").args([
-            "--errors", "--full", "--result", "stale", "--format", format,
-        ]))
-    };
-    assert_eq!(
-        render("text"),
-        format!(
-            concat!(
-                "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash\n",
-                "    {}\n",
-                "    result p04:\n",
-                "    {}\n\n\n",
-                "    Command exited with code 2\n\n",
-                "1 failed call.\nBy tool: bash 1.\nScope: 1 session; harness pi.\n",
-            ),
-            ARGUMENTS, RESULT_BODY
-        )
-    );
-    let json: Value = serde_json::from_str(&render("json")).unwrap();
-    let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+fn full_pi_preserves_the_complete_result_and_its_blank_lines_in_documents() {
+    let options = ["--errors", "--full", "--result", "stale"];
+    let json = json_document(tools("pi").args(options));
+    let toon = toon_document(tools("pi").args(options));
     assert_eq!(json, toon);
     assert_eq!(json["schema_version"], 2);
     assert_eq!(json["total"], 1);
     assert_eq!(json["calls"][0]["result_entry_id"], "p04");
-    assert_eq!(json["calls"][0]["arguments"], ARGUMENTS);
+    assert_eq!(json["calls"][0]["arguments"], BASH_ARGUMENTS);
     assert_eq!(
         json["calls"][0]["result"],
-        format!("{RESULT_BODY}\n\n\nCommand exited with code 2")
+        format!("{BASH_RESULT_BODY}\n\n\nCommand exited with code 2")
     );
 }
 
 #[test]
 fn full_claude_code_joins_all_result_blocks_even_when_only_the_second_matches() {
-    let render = |format| {
-        run(tools("claude-code").args([
-            "--tool", "read", "--result", "Maple", "--full", "--format", format,
-        ]))
-    };
-    assert_eq!(
-        render("text"),
-        concat!(
-            "1. 2026-01-04T09:00:02.000Z  Read  ok  session 11111111-0000-4000-8000-000000000093  entry c02  call toolu_cc_read\n",
-            "    {\"file_path\":\"station.txt\"}\n",
-            "    result c03:\n",
-            "    Station log: the platform is open.\n\n",
-            "    The next train stops at Maple Junction.\n\n",
-            "1 call.\nBy tool: Read 1.\nScope: 1 session; harness claude-code.\n",
-        )
-    );
-    let json: Value = serde_json::from_str(&render("json")).unwrap();
-    let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+    let options = ["--tool", "read", "--result", "Maple", "--full"];
+    let json = json_document(tools("claude-code").args(options));
+    let toon = toon_document(tools("claude-code").args(options));
     assert_eq!(json, toon);
     assert_eq!(json["schema_version"], 2);
     assert_eq!(json["total"], 1);
+    assert_eq!(rows(&json), [json!(["c02", "Read", "ok"])]);
     assert_eq!(
         json["calls"][0]["arguments"],
         r#"{"file_path":"station.txt"}"#
@@ -323,13 +433,13 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
     for (harness, session, entry, call, timestamp, tool, total, counts, arguments) in [
         (
             "pi",
-            "aaaaaaaa-0000-4000-8000-000000000093",
+            SESSION,
             "p06",
             "toolu_pi_pending",
             "2026-01-03T09:00:06.000Z",
             "read",
             3,
-            "read 2, bash 1",
+            json!([{"tool": "read", "count": 2}, {"tool": "bash", "count": 1}]),
             r#"{"path":"tide-table.txt"}"#,
         ),
         (
@@ -340,25 +450,20 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
             "2026-01-04T09:00:10.000Z",
             "Read",
             5,
-            "Read 3, Bash 2",
+            json!([{"tool": "Read", "count": 3}, {"tool": "Bash", "count": 2}]),
             r#"{"file_path":"fare-table.txt"}"#,
         ),
     ] {
-        let render =
-            |format| run(tools(harness).args(["--limit", "1", "--full", "--format", format]));
-        assert_eq!(
-            render("text"),
-            format!(
-                "1. {timestamp}  {tool}  none  session {session}  entry {entry}  call {call}\n    {arguments}\n    no result\n\nShowing 1 of {total} calls.\nBy tool: {counts}.\nScope: 1 session; harness {harness}.\n"
-            ),
-        );
-        let json: Value = serde_json::from_str(&render("json")).unwrap();
-        let toon: Value = toon_format::decode_default(&render("toon")).unwrap();
+        let options = ["--limit", "1", "--full"];
+        let json = json_document(tools(harness).args(options));
+        let toon = toon_document(tools(harness).args(options));
         assert_eq!(json, toon);
         assert_eq!(json["total"], total);
+        assert_eq!(json["by_tool"], counts);
+        assert_eq!(json["scope"]["harness"], harness);
         assert_eq!(
             json["calls"],
-            serde_json::json!([{
+            json!([{
                 "session_id": session, "entry_id": entry, "call_id": call,
                 "timestamp": timestamp, "tool": tool,
                 "outcome": "none", "result_entry_id": null, "arguments": arguments, "result": null,
@@ -368,14 +473,10 @@ fn full_obeys_limit_and_keeps_missing_results_null() {
 }
 
 #[test]
-fn errors_renders_only_marked_failures_with_the_failed_call_count() {
-    assert_eq!(
-        run(tools("pi").arg("--errors")),
-        concat!(
-            "1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash\n",
-            "    {\"command\":\"grep -f bearings.txt chart.txt\"}\n",
-            "    result p04: Chart check began at the east light. The route crossed the harbor, turned past t… chart. Inspect the next tide table before departure. Command exited with code 2\n\n",
-            "1 failed call.\nBy tool: bash 1.\nScope: 1 session; harness pi.\n",
-        )
-    );
+fn errors_list_only_marked_failures() {
+    let document = json_document(tools("pi").arg("--errors"));
+    assert_eq!(rows(&document), [json!(["p02", "bash", "error"])]);
+    assert_eq!(document["calls"][0]["result_entry_id"], "p04");
+    assert_eq!(document["total"], 1);
+    assert_eq!(document["by_tool"], json!([{"tool": "bash", "count": 1}]));
 }

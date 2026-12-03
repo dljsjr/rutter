@@ -1,0 +1,16 @@
+---
+source: tests/tools_output.rs
+expression: "marked_end(render(&report(vec![call], 1, &[(\"bash\", 1)], pi_scope()), true,\ntrue))"
+---
+1. 2026-01-03T09:00:02.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000093  entry p02  call toolu_pi_bash
+    {"command":"grep -f bearings.txt chart.txt"}
+    result p04:
+    Chart check began at the east light. The route crossed the harbor, turned past the old tower, and reached the channel. The bearing list was stale. The south light was still on, but the last buoy had drifted beyond the edge of the printed chart. Inspect the next tide table before departure.
+
+
+    Command exited with code 2
+
+1 failed call.
+By tool: bash 1.
+Scope: 1 session; harness pi.
+<end>
