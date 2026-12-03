@@ -1,17 +1,14 @@
 use assert_cmd::Command;
-use serde_json::{Value, json};
+use serde_json::json;
 
 mod common;
+
+use common::json_document as report;
 
 fn rutter() -> Command {
     let mut command = common::scrubbed_command();
     command.args(["--harness", "pi", "--root", "fixtures/tools/pi-nested"]);
     command
-}
-
-fn report(command: &mut Command) -> Value {
-    let output = command.arg("--format=json").assert().success().stderr("");
-    serde_json::from_slice(&output.get_output().stdout).unwrap()
 }
 
 #[test]
@@ -44,36 +41,26 @@ fn errors_list_script_calls_with_a_failed_nested_call_or_an_error_flag() {
 }
 
 #[test]
-fn full_prints_the_failure_texts_of_nested_calls_after_the_script_output() {
-    let output = rutter()
-        .args(["tools", "--errors", "--full", "--call", "moorings"])
-        .assert()
-        .success()
-        .stderr("");
+fn full_gives_the_failure_texts_of_nested_calls_after_the_script_output() {
+    let report = report(rutter().args(["tools", "--errors", "--full", "--call", "moorings"]));
+    assert_eq!(report["total"], 1);
+    assert_eq!(report["by_tool"], json!([{"tool": "codemode", "count": 1}]));
+    let call = &report["calls"][0];
+    assert_eq!(call["entry_id"], "s06");
+    assert_eq!(call["call_id"], "toolu_pi_script_two");
+    assert_eq!(call["outcome"], "error");
+    assert_eq!(call["result_entry_id"], "s07");
     assert_eq!(
-        String::from_utf8(output.get_output().stdout.clone()).unwrap(),
+        call["arguments"],
+        r#"{"code":"await tools.edit({ path: \"moorings.txt\", edits: [{ oldText: \"pier 2\", newText: \"pier 3\" }] }).catch(() => {});\nconst count = await tools.bash({ command: \"wc -l ropes.txt\" });\ntext(count.output);"}"#
+    );
+    assert_eq!(
+        call["result"],
         concat!(
-            "1. 2026-01-02T09:00:06.000Z  codemode  error  session aaaaaaaa-0000-4000-8000-000000000130  entry s06  call toolu_pi_script_two\n",
-            r#"    {"code":"await tools.edit({ path: \"moorings.txt\", edits: [{ oldText: \"pier 2\", newText: \"pier 3\" }] }).catch(() => {});\nconst count = await tools.bash({ command: \"wc -l ropes.txt\" });\ntext(count.output);"}"#,
-            "\n",
-            "    result s07:\n",
-            "    Script completed\n",
-            "    Wall time 0.3 seconds\n",
-            "    Output:\n",
-            "\n",
-            "\n",
-            "    undefined\n",
-            "\n",
-            "    Could not find the exact text in moorings.txt. The old text must match exactly.\n",
-            "\n",
-            "    wc: ropes.txt: open: No such file or directory\n",
-            "\n",
-            "\n",
-            "    Command exited with code 1\n",
-            "\n",
-            "1 failed call.\n",
-            "By tool: codemode 1.\n",
-            "Scope: 1 session; harness pi.\n",
+            "Script completed\nWall time 0.3 seconds\nOutput:\n",
+            "\n\nundefined",
+            "\n\nCould not find the exact text in moorings.txt. The old text must match exactly.",
+            "\n\nwc: ropes.txt: open: No such file or directory\n\n\nCommand exited with code 1",
         )
     );
 }

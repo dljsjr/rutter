@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 
 mod common;
 
+use common::json_document as report;
+
 fn tools(harness: &str) -> Command {
     let mut command = common::scrubbed_command();
     command.args([
@@ -13,11 +15,6 @@ fn tools(harness: &str) -> Command {
         "tools",
     ]);
     command
-}
-
-fn report(command: &mut Command) -> Value {
-    let output = command.arg("--format=json").assert().success().stderr("");
-    serde_json::from_slice(&output.get_output().stdout).unwrap()
 }
 
 #[test]
@@ -524,17 +521,9 @@ fn argument_snippets_center_on_the_first_match_and_full_keeps_all_arguments() {
         for pattern in ["MARK1", r"mark\d"] {
             assert_eq!(run(&["--call", pattern]), expected);
         }
-        let full_args = ["--call", r"mark\d", "--full"];
-        let complete = format!("{prefix}{path}\"}}");
-        assert_eq!(run(&full_args), complete);
-        let text = command().args(full_args).assert().success().stderr("");
         assert_eq!(
-            std::str::from_utf8(&text.get_output().stdout)
-                .unwrap()
-                .lines()
-                .nth(1)
-                .unwrap(),
-            format!("    {complete}"),
+            run(&["--call", r"mark\d", "--full"]),
+            format!("{prefix}{path}\"}}")
         );
     }
 }

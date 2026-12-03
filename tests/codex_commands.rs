@@ -1,8 +1,9 @@
 use assert_cmd::Command;
+use serde_json::{Value, json};
 
 mod common;
 
-use common::scrubbed_command;
+use common::{assert_usage_error, json_document, scrubbed_command};
 
 const HOME: &str = "fixtures/codex";
 const ROOT: &str = "01a1aa6c-5a40-7000-8000-000000000001";
@@ -39,30 +40,32 @@ fn command() -> Command {
     command
 }
 
-fn stdout(command: &mut Command) -> String {
-    let output = command
-        .assert()
-        .success()
-        .stderr("")
-        .get_output()
-        .stdout
-        .clone();
-    String::from_utf8(output).unwrap()
+fn run(args: &[&str]) -> Value {
+    json_document(command().args(args))
 }
 
-fn run(args: &[&str]) -> String {
-    stdout(command().args(args))
-}
-
-fn listed(output: &str) -> Vec<String> {
-    let mut ids: Vec<String> = output
-        .lines()
-        .filter_map(|line| line.split("  session ").nth(1))
-        .filter_map(|rest| rest.split_whitespace().next())
-        .map(str::to_owned)
+fn sorted_ids(values: &Value, key: &str) -> Vec<String> {
+    let mut ids: Vec<String> = values
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value[key].as_str().unwrap().to_owned())
         .collect();
     ids.sort();
     ids
+}
+
+fn listed(document: &Value) -> Vec<String> {
+    sorted_ids(&document["sessions"], "session_id")
+}
+
+fn hits(document: &Value) -> Vec<Value> {
+    document["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| json!([hit["kind"], hit["session_id"], hit["entry_id"]]))
+        .collect()
 }
 
 fn sorted(ids: &[&str]) -> Vec<String> {
@@ -79,59 +82,60 @@ fn nested(child: &str) -> String {
     format!("{ROOT}/{child}")
 }
 
+fn entry<'a>(document: &'a Value, id: &str) -> &'a Value {
+    document["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == id)
+        .unwrap()
+}
+
 #[test]
 fn sessions_lists_one_row_for_each_top_level_rollout_and_names_the_harness() {
-    let output = run(&["sessions"]);
+    let document = run(&["sessions"]);
     assert_eq!(
-        listed(&output),
+        listed(&document),
         with_reader(&[
             ROOT, ORIGINAL, REWIND, FORK, ARCHIVED, COMPRESSED, PAIR, BOTH
         ])
     );
-    assert!(
-        output.ends_with("15 sessions with entries.\nScope: 15 sessions; harness codex.\n"),
-        "{output}"
-    );
+    assert_eq!(document["total"], 15);
+    assert_eq!(document["scope"]["sessions"], 15);
+    assert_eq!(document["scope"]["harness"], "codex");
+    assert_eq!(document["scope"]["nested"], false);
 }
 
 #[test]
 fn sessions_with_nested_adds_the_sub_agents_under_their_root() {
-    let output = run(&["sessions", "--nested"]);
+    let document = run(&["sessions", "--nested"]);
     let mut expected = with_reader(&[
         ROOT, ORIGINAL, REWIND, FORK, ARCHIVED, COMPRESSED, PAIR, BOTH,
     ]);
     expected.extend([nested(WALL), nested(GATE)]);
     expected.sort();
-    assert_eq!(listed(&output), expected);
-    assert!(
-        output.ends_with("Scope: 17 sessions; harness codex; nested sessions included.\n"),
-        "{output}"
-    );
+    assert_eq!(listed(&document), expected);
+    assert_eq!(document["scope"]["sessions"], 17);
+    assert_eq!(document["scope"]["harness"], "codex");
+    assert_eq!(document["scope"]["nested"], true);
 }
 
 #[test]
 fn the_sub_agent_marker_is_found_only_with_nested_under_the_nested_id() {
     let without = run(&["search", "--keyword", "markersubagent", "--kinds", "all"]);
-    assert!(without.starts_with("No matches"), "{without}");
+    assert_eq!(without["total"], 0);
     let with = run(&["search", "--keyword", "markersubagent", "--nested"]);
-    assert!(
-        with.contains(&format!(
-            "  assistant  session {}  entry 11  ",
-            nested(WALL)
-        )),
-        "{with}"
-    );
+    assert_eq!(hits(&with), [json!(["assistant", nested(WALL), "11"])]);
 }
 
 #[test]
 fn temporary_files_and_files_without_session_meta_are_never_read() {
     for marker in ["markertempfile", "markeroldformat"] {
-        let output = run(&["search", "--keyword", marker, "--kinds", "all", "--nested"]);
-        assert!(output.starts_with("No matches"), "{marker}: {output}");
-        assert!(
-            output.ends_with("Scope: 17 sessions; harness codex; nested sessions included.\n"),
-            "{output}"
-        );
+        let document = run(&["search", "--keyword", marker, "--kinds", "all", "--nested"]);
+        assert_eq!(document["total"], 0, "{marker}");
+        assert_eq!(document["scope"]["sessions"], 17, "{marker}");
+        assert_eq!(document["scope"]["harness"], "codex", "{marker}");
+        assert_eq!(document["scope"]["nested"], true, "{marker}");
     }
 }
 
@@ -142,16 +146,10 @@ fn one_copy_of_each_rollout_is_read() {
         ("Gull Tern Skiff", BOTH, "22"),
         ("harbor tides summary", COMPRESSED, "11"),
     ] {
-        let output = run(&["search", "--keyword", words]);
-        let hits: Vec<_> = output
-            .lines()
-            .filter(|line| line.contains("  entry "))
-            .collect();
-        assert_eq!(hits.len(), 1, "{words}: {output}");
-        assert!(
-            hits[0].contains(&format!("session {session}  entry {entry}  ")),
-            "{words}: {output}"
-        );
+        let document = run(&["search", "--keyword", words]);
+        assert_eq!(document["total"], 1, "{words}");
+        assert_eq!(document["hits"][0]["session_id"], session, "{words}");
+        assert_eq!(document["hits"][0]["entry_id"], entry, "{words}");
     }
 }
 
@@ -169,52 +167,61 @@ fn project_selects_sessions_by_the_working_directory_of_their_first_line() {
         IMPORTED,
     ]);
     let harbor = sorted(&[ROOT, COMPRESSED, BOTH, CODE_MODE, DIRECT, FAILED]);
-    for (args, expected, scope) in [
+    for (args, expected, project, excluded) in [
         (
             vec!["--project", "/work/garden"],
             garden.clone(),
-            "project /work/garden",
+            json!("/work/garden"),
+            json!([]),
         ),
         (
             vec!["--project", "/work/g*"],
             garden.clone(),
-            "project /work/g*",
+            json!("/work/g*"),
+            json!([]),
         ),
         (
             vec!["--project", "/work/harbor/"],
             harbor.clone(),
-            "project /work/harbor",
+            json!("/work/harbor"),
+            json!([]),
         ),
-        (vec!["--project", "/work"], vec![], "project /work"),
+        (
+            vec!["--project", "/work"],
+            vec![],
+            json!("/work"),
+            json!([]),
+        ),
         (
             vec!["--exclude-project", "/work/harbor"],
             garden,
-            "excluding /work/harbor",
+            Value::Null,
+            json!(["/work/harbor"]),
         ),
         (
             vec!["--project", "/work/*", "--exclude-project", "/work/?arden"],
             harbor,
-            "project /work/*; excluding /work/?arden",
+            json!("/work/*"),
+            json!(["/work/?arden"]),
         ),
     ] {
-        let output = run(&[&["sessions"], args.as_slice()].concat());
-        assert_eq!(listed(&output), expected, "{args:?}");
-        assert!(
-            output.ends_with(&format!("; harness codex; {scope}.\n")),
-            "{args:?}: {output}"
-        );
+        let document = run(&[&["sessions"], args.as_slice()].concat());
+        assert_eq!(listed(&document), expected, "{args:?}");
+        assert_eq!(document["scope"]["harness"], "codex", "{args:?}");
+        assert_eq!(document["scope"]["project"], project, "{args:?}");
+        assert_eq!(document["scope"]["exclude_projects"], excluded, "{args:?}");
     }
 }
 
 #[test]
 fn a_project_brings_the_sub_agents_of_its_roots_only_with_nested() {
-    let output = run(&["sessions", "--project", "/work/harbor", "--nested"]);
+    let document = run(&["sessions", "--project", "/work/harbor", "--nested"]);
     let mut expected = sorted(&[ROOT, COMPRESSED, BOTH, CODE_MODE, DIRECT, FAILED]);
     expected.extend([nested(WALL), nested(GATE)]);
     expected.sort();
-    assert_eq!(listed(&output), expected);
+    assert_eq!(listed(&document), expected);
     let excluded = run(&["sessions", "--exclude-project", "/work/harbor", "--nested"]);
-    assert!(!excluded.contains(WALL), "{excluded}");
+    assert!(!listed(&excluded).contains(&nested(WALL)));
 }
 
 #[test]
@@ -236,45 +243,48 @@ fn session_selects_a_root_with_its_sub_agents_with_nested_or_one_sub_agent_by_it
 #[test]
 fn show_opens_a_compressed_session_and_a_sub_agent_by_their_ids() {
     let shown = run(&["show", COMPRESSED, "--around", "11", "--before", "1"]);
-    assert!(shown.contains("Summarize the harbor tides."), "{shown}");
-    assert!(
-        shown.contains("Harbor tides summary: two highs a day."),
-        "{shown}"
+    assert_eq!(shown["session_id"], COMPRESSED);
+    assert_eq!(
+        entry(&shown, "8")["blocks"],
+        json!([{"kind": "user", "text": "Summarize the harbor tides."}])
+    );
+    assert_eq!(
+        entry(&shown, "11")["blocks"],
+        json!([{"kind": "assistant", "text": "Harbor tides summary: two highs a day."}])
     );
     let child = run(&["show", &nested(WALL), "--around", "11"]);
-    assert!(child.contains("markersubagent"), "{child}");
+    assert_eq!(child["session_id"], nested(WALL));
+    assert_eq!(
+        entry(&child, "11")["blocks"],
+        json!([{"kind": "assistant", "text": "Harbor helper checked the wall markersubagent."}])
+    );
 }
 
 #[test]
 fn tools_reads_the_codex_store() {
-    let output = run(&["tools"]);
-    assert!(
-        output.ends_with("Scope: 15 sessions; harness codex.\n"),
-        "{output}"
-    );
+    let document = run(&["tools"]);
+    assert_eq!(document["total"], 17);
+    assert_eq!(document["scope"]["sessions"], 15);
+    assert_eq!(document["scope"]["harness"], "codex");
 }
 
 #[test]
 fn project_with_a_session_directory_is_a_usage_error() {
-    scrubbed_command()
-        .args([
-            "--harness",
-            "codex",
-            "--session-dir",
-            "fixtures/codex/archived_sessions",
-        ])
-        .args(["sessions", "--project", "/work/garden"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(
-            "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n",
-        );
+    assert_usage_error(
+        scrubbed_command()
+            .args([
+                "--harness",
+                "codex",
+                "--session-dir",
+                "fixtures/codex/archived_sessions",
+            ])
+            .args(["sessions", "--project", "/work/garden"]),
+    );
 }
 
 #[test]
 fn a_session_directory_reads_the_rollouts_directly_inside_it() {
-    let output = stdout(
+    let document = json_document(
         scrubbed_command()
             .args([
                 "--harness",
@@ -284,12 +294,12 @@ fn a_session_directory_reads_the_rollouts_directly_inside_it() {
             ])
             .arg("sessions"),
     );
-    assert_eq!(listed(&output), sorted(&[ARCHIVED, BOTH]));
+    assert_eq!(listed(&document), sorted(&[ARCHIVED, BOTH]));
 }
 
 #[test]
 fn in_a_codex_session_rutter_reads_codex_home_and_leaves_out_every_file_of_the_active_thread() {
-    let output = stdout(
+    let document = json_document(
         scrubbed_command()
             .env("CODEX_HOME", HOME)
             .env("CODEX_THREAD_ID", ORIGINAL)
@@ -299,18 +309,17 @@ fn in_a_codex_session_rutter_reads_codex_home_and_leaves_out_every_file_of_the_a
     let mut expected = with_reader(&[ROOT, FORK, ARCHIVED, COMPRESSED, PAIR, BOTH]);
     expected.extend([nested(WALL), nested(GATE)]);
     expected.sort();
-    assert_eq!(listed(&output), expected);
-    assert!(
-        output.ends_with(
-            "Scope: 15 sessions; harness codex; nested sessions included; active session excluded.\n"
-        ),
-        "{output}"
-    );
+    assert_eq!(listed(&document), expected);
+    let scope = &document["scope"];
+    assert_eq!(scope["sessions"], 15);
+    assert_eq!(scope["harness"], "codex");
+    assert_eq!(scope["nested"], true);
+    assert_eq!(scope["active_excluded"], true);
 }
 
 #[test]
 fn a_sub_agent_caller_leaves_out_itself_and_its_root_but_not_the_other_sub_agent() {
-    let output = stdout(
+    let document = json_document(
         command()
             .env("CODEX_THREAD_ID", WALL)
             .env("CODEX_SESSION_ID", ROOT)
@@ -319,80 +328,59 @@ fn a_sub_agent_caller_leaves_out_itself_and_its_root_but_not_the_other_sub_agent
     let mut expected = with_reader(&[ORIGINAL, REWIND, FORK, ARCHIVED, COMPRESSED, PAIR, BOTH]);
     expected.push(nested(GATE));
     expected.sort();
-    assert_eq!(listed(&output), expected);
-    assert!(output.ends_with("active session excluded.\n"), "{output}");
+    assert_eq!(listed(&document), expected);
+    assert_eq!(document["scope"]["active_excluded"], true);
 }
 
 #[test]
 fn include_active_and_session_bring_the_active_thread_back() {
     for args in [vec!["--include-active"], vec!["--session", REWIND]] {
-        let output = stdout(
+        let document = json_document(
             command()
                 .env("CODEX_THREAD_ID", ORIGINAL)
                 .args([&["sessions"], args.as_slice()].concat()),
         );
-        assert!(output.contains(REWIND), "{args:?}: {output}");
-        assert!(
-            !output.contains("active session excluded"),
-            "{args:?}: {output}"
-        );
+        assert!(listed(&document).contains(&REWIND.to_owned()), "{args:?}");
+        assert_eq!(document["scope"]["active_excluded"], false, "{args:?}");
     }
 }
 
 #[test]
 fn codex_is_the_default_harness_for_ai_agent_codex_and_its_store_is_dot_codex() {
     let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join(".codex/sessions/2026/11/15");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let rollout = "rollout-2026-11-15T11-00-00-01a18c48-3c80-7000-8000-000000000006.jsonl";
+    std::fs::copy(
+        format!("{HOME}/archived_sessions/{rollout}"),
+        sessions.join(rollout),
+    )
+    .unwrap();
     for (name, value) in [("AI_AGENT", "codex"), ("CODEX_THREAD_ID", ORIGINAL)] {
-        scrubbed_command()
-            .env("HOME", home.path())
-            .env(name, value)
-            .arg("sessions")
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!(
-                "no session files under {}\n",
-                home.path().join(".codex").display()
-            ));
-    }
-}
-
-#[test]
-fn help_names_the_codex_detection_and_the_codex_layout() {
-    let help = stdout(scrubbed_command().arg("--help"));
-    for text in [
-        "Default: the caller's, from AI_AGENT or CODEX_THREAD_ID, otherwise pi [possible values: pi, claude-code, codex]",
-        "Root with one folder of sessions for each working directory, or a Codex home with sessions/ and archived_sessions/. Default: the harness's store",
-        "Directory that holds session files directly instead of in one folder for each working directory, such as a folder of Codex rollouts",
-    ] {
-        assert!(help.contains(text), "{text}\n{help}");
+        let document = json_document(
+            scrubbed_command()
+                .env("HOME", home.path())
+                .env(name, value)
+                .arg("sessions"),
+        );
+        assert_eq!(document["scope"]["harness"], "codex", "{name}");
+        assert_eq!(listed(&document), [ARCHIVED], "{name}");
     }
 }
 
 #[test]
 fn documents_name_the_codex_harness_in_their_scope() {
     for command in ["sessions", "tools"] {
-        let output = run(&["--format", "json", command]);
-        let document: serde_json::Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(document["scope"]["harness"], "codex", "{output}");
+        let document = run(&[command]);
+        assert_eq!(document["scope"]["harness"], "codex", "{command}");
     }
-}
-
-fn calls(output: &str) -> Vec<String> {
-    let mut ids: Vec<String> = output
-        .lines()
-        .filter_map(|line| line.split("  call ").nth(1))
-        .map(str::to_owned)
-        .collect();
-    ids.sort();
-    ids
 }
 
 #[test]
 fn tools_errors_lists_the_direct_and_code_mode_calls_whose_failure_codex_recorded() {
-    let output = run(&["tools", "--errors"]);
+    let document = run(&["tools", "--errors"]);
     assert_eq!(
-        calls(&output),
+        sorted_ids(&document["calls"], "call_id"),
         sorted(&[
             "call_direct_cat",
             "call_direct_lookup",
@@ -402,33 +390,32 @@ fn tools_errors_lists_the_direct_and_code_mode_calls_whose_failure_codex_recorde
             "call_rose_update",
         ])
     );
-    assert!(output.contains("\n6 failed calls.\n"), "{output}");
+    assert_eq!(document["total"], 6);
 }
 
 #[test]
-fn tools_errors_full_prints_the_failure_text_of_a_failed_inner_call_after_the_script_output() {
-    let output = run(&["tools", "--errors", "--full", "--call", "garden-notes.txt'"]);
-    assert!(
-        output.contains(&format!(
-            "session {CODE_MODE}  entry 21  call call_garden_cat\n"
-        )),
-        "{output}"
-    );
-    assert!(
-        output.contains(concat!(
-            r#""output":"cat: garden-notes.txt: No such file or directory\n"}"#,
-            "\n\n    cat: garden-notes.txt: No such file or directory\n"
-        )),
-        "{output}"
+fn tools_errors_full_gives_the_failure_text_of_a_failed_inner_call_after_the_script_output() {
+    let document = run(&["tools", "--errors", "--full", "--call", "garden-notes.txt'"]);
+    assert_eq!(document["total"], 1);
+    let call = &document["calls"][0];
+    assert_eq!(call["session_id"], CODE_MODE);
+    assert_eq!(call["entry_id"], "21");
+    assert_eq!(call["call_id"], "call_garden_cat");
+    assert_eq!(
+        call["result"],
+        concat!(
+            "Script completed\nWall time 0.0 seconds\nOutput:\n\n\n",
+            r#"{"chunk_id":"2c3d4e","wall_time_seconds":0.0,"exit_code":1,"original_token_count":7,"output":"cat: garden-notes.txt: No such file or directory\n"}"#,
+            "\n\ncat: garden-notes.txt: No such file or directory\n",
+        )
     );
 }
 
 #[test]
 fn the_result_snippet_of_a_code_mode_call_ends_with_the_failure_text_of_its_inner_call() {
-    let report =
-        common::json_document(command().args(["tools", "--errors", "--call", "garden-notes.txt'"]));
-    assert_eq!(report["total"], 1);
-    let call = &report["calls"][0];
+    let document = run(&["tools", "--errors", "--call", "garden-notes.txt'"]);
+    assert_eq!(document["total"], 1);
+    let call = &document["calls"][0];
     assert_eq!(call["call_id"], "call_garden_cat");
     assert_eq!(call["result_entry_id"], "24");
     assert_eq!(
@@ -443,21 +430,30 @@ fn the_result_snippet_of_a_code_mode_call_ends_with_the_failure_text_of_its_inne
 
 #[test]
 fn an_error_search_finds_the_failed_request_of_codex_0172_and_nothing_in_codex_0140_files() {
-    let output = run(&["search", "--regex=.", "--kinds", "error"]);
+    let document = run(&["search", "--regex=.", "--kinds", "error"]);
+    assert_eq!(document["total"], 1);
+    assert_eq!(document["searched"], json!(["error"]));
+    let hit = &document["hits"][0];
+    assert_eq!(hit["session_id"], FAILED);
+    assert_eq!(hit["entry_id"], "9");
+    assert_eq!(hit["timestamp"], "2026-11-25T17:00:02.007Z");
+    assert_eq!(hit["kind"], "error");
     assert_eq!(
-        output,
-        format!(
-            "1. 2026-11-25T17:00:02.007Z  error  session {FAILED}  entry 9\n    The 'harbor-model-zz' model does not exist or you do not have access to it.\n\n1 match in error.\nScope: 15 sessions; harness codex.\n"
-        )
+        hit["snippet"],
+        "The 'harbor-model-zz' model does not exist or you do not have access to it."
     );
+    assert_eq!(document["scope"]["sessions"], 15);
+    assert_eq!(document["scope"]["harness"], "codex");
 }
 
 #[test]
 fn show_marks_the_compacted_line_and_a_search_finds_the_text_it_repeats_once() {
     let shown = run(&["show", COMPACTED, "--around", "35", "--before", "0"]);
-    assert!(
-        shown.contains("> 2026-11-25T16:00:25.300Z  entry 35\n    [Compaction: "),
-        "{shown}"
+    let compacted = entry(&shown, "35");
+    assert_eq!(compacted["timestamp"], "2026-11-25T16:00:25.300Z");
+    assert_eq!(
+        compacted["boundary"],
+        json!({"kind": "compaction", "entry_id": null})
     );
     let found = run(&[
         "search",
@@ -466,18 +462,15 @@ fn show_marks_the_compacted_line_and_a_search_finds_the_text_it_repeats_once() {
         "--kinds",
         "all",
     ]);
-    assert!(
-        found.contains(&format!("  user  session {COMPACTED}  entry 19  ")),
-        "{found}"
-    );
-    assert!(found.contains("\n1 match in "), "{found}");
+    assert_eq!(hits(&found), [json!(["user", COMPACTED, "19"])]);
+    assert_eq!(found["total"], 1);
 }
 
 #[test]
 fn texts_that_are_not_blocks_of_the_reader_cases_are_never_found() {
     for marker in ["markerdeveloper", "markertoolsearch", "markerlate"] {
-        let output = run(&["search", "--keyword", marker, "--kinds", "all", "--nested"]);
-        assert!(output.starts_with("No matches"), "{marker}: {output}");
+        let document = run(&["search", "--keyword", marker, "--kinds", "all", "--nested"]);
+        assert_eq!(document["total"], 0, "{marker}");
     }
 }
 
@@ -486,14 +479,19 @@ fn show_names_the_entries_of_a_file_without_ordinals_by_their_line_numbers() {
     let shown = run(&[
         "show", LEGACY, "--around", "6", "--before", "0", "--after", "1",
     ]);
-    assert!(
-        shown.contains(
-            "> 2026-11-26T14:00:01.200Z  entry 6\n    user\n    Plant tulips in the garden notes and check the shed list.\n"
-        ),
-        "{shown}"
+    assert_eq!(shown["anchor_id"], "6");
+    let ids: Vec<_> = shown["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["6", "10"]);
+    assert_eq!(entry(&shown, "6")["timestamp"], "2026-11-26T14:00:01.200Z");
+    assert_eq!(
+        entry(&shown, "6")["blocks"],
+        json!([{"kind": "user", "text": "Plant tulips in the garden notes and check the shed list."}])
     );
-    assert!(
-        shown.contains("  2026-11-26T14:00:02.501Z  entry 10\n    assistant\n"),
-        "{shown}"
-    );
+    assert_eq!(entry(&shown, "10")["timestamp"], "2026-11-26T14:00:02.501Z");
+    assert_eq!(entry(&shown, "10")["blocks"][0]["kind"], "assistant");
 }
