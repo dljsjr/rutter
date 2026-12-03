@@ -1,12 +1,12 @@
 ---
 title: "Codex comparisons, real-history checks, fault checks and field tests in Codex"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: AGENT
 created_at: 2026-12-03T00:44:39.827Z
-updated_at: 2026-12-03T17:07:59.210Z
+updated_at: 2026-12-03T17:15:55.004Z
 depends_on:
   - RUTTER-126
   - RUTTER-127
@@ -24,3 +24,7 @@ Sprint 19; the lead. Field tests run inside Codex, driven with herdr-core (hc).
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-03T17:15:55.004Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
