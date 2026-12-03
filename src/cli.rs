@@ -249,14 +249,14 @@ pub struct ScopeArgs {
         long,
         value_name = "PATH",
         conflicts_with = "session",
-        help = "Only sessions of this project. A value with * or ? is a pattern for project folder names"
+        help = "Only sessions of this project. A value with * or ? is a pattern for project folder names, or for Codex working directories"
     )]
     pub project: Option<std::path::PathBuf>,
     #[arg(
         long,
         value_name = "PATH",
         conflicts_with = "session",
-        help = "Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names"
+        help = "Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names, or for Codex working directories"
     )]
     pub exclude_project: Vec<std::path::PathBuf>,
     #[arg(
@@ -273,7 +273,7 @@ pub struct ScopeArgs {
     pub include_active: bool,
     #[arg(
         long,
-        help = "Also read session files nested under each selected session, such as sub-agent transcripts"
+        help = "Also read the nested sessions of each selected session, such as sub-agent transcripts"
     )]
     pub nested: bool,
     #[arg(

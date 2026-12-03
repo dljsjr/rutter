@@ -675,7 +675,7 @@ fn search_and_sessions_help_describes_nested_session_files() {
             .success()
             .stdout(predicate::str::contains("--nested"))
             .stdout(predicate::str::contains(
-                "Also read session files nested under each selected session, such as sub-agent transcripts",
+                "Also read the nested sessions of each selected session, such as sub-agent transcripts",
             ));
     }
 }
@@ -825,8 +825,8 @@ fn sessions_help_names_the_limit_and_all_scope_options() {
                 .and(predicate::str::contains("[default: 20]"))
                 .and(predicate::str::contains("--project <PATH>"))
                 .and(predicate::str::contains("--exclude-project <PATH>"))
-                .and(predicate::str::contains("Only sessions of this project. A value with * or ? is a pattern for project folder names"))
-                .and(predicate::str::contains("Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names"))
+                .and(predicate::str::contains("Only sessions of this project. A value with * or ? is a pattern for project folder names, or for Codex working directories"))
+                .and(predicate::str::contains("Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names, or for Codex working directories"))
                 .and(predicate::str::contains("--session <SESSION_ID>"))
                 .and(predicate::str::contains("--since <TIME>"))
                 .and(predicate::str::contains("--until <TIME>"))
