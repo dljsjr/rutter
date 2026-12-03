@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::json::{Text, object, unicode_escapes_are_paired};
-use super::{Block, Entry, EntryKind, Role, Row, SessionRow};
+use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired};
+use super::{Block, Entry, EntryKind, Role, Row, SessionRow, Tool};
 use crate::block::Kind;
 use crate::scope::{Location, SessionFile, read_or_missing};
 
@@ -236,6 +236,26 @@ struct Item<'a> {
     role: Option<Text<'a>>,
     #[serde(borrow)]
     content: Option<&'a RawValue>,
+    #[serde(borrow)]
+    summary: Option<&'a RawValue>,
+    #[serde(borrow)]
+    call_id: Option<Text<'a>>,
+    #[serde(borrow)]
+    name: Option<Text<'a>>,
+    #[serde(borrow)]
+    namespace: Option<Text<'a>>,
+    #[serde(borrow)]
+    input: Option<Text<'a>>,
+    #[serde(borrow)]
+    arguments: Option<&'a RawValue>,
+    #[serde(borrow)]
+    output: Option<&'a RawValue>,
+    #[serde(borrow)]
+    id: Option<Text<'a>>,
+    #[serde(borrow)]
+    action: Option<&'a RawValue>,
+    #[serde(borrow)]
+    revised_prompt: Option<Text<'a>>,
     #[serde(rename = "internal_chat_message_metadata_passthrough", borrow)]
     passthrough: Option<Passthrough<'a>>,
 }
@@ -267,6 +287,30 @@ fn parts(content: Option<&RawValue>) -> Vec<Part<'_>> {
 struct Piece<'a> {
     kind: Kind,
     text: Cow<'a, str>,
+    tool: Option<Mark<'a>>,
+}
+
+enum Mark<'a> {
+    Call {
+        id: Cow<'a, str>,
+        name: Cow<'a, str>,
+    },
+    Result {
+        call_id: Cow<'a, str>,
+        error: bool,
+    },
+}
+
+impl Mark<'_> {
+    fn tool(&self) -> Tool<'_> {
+        match self {
+            Self::Call { id, name } => Tool::Call { id, name },
+            Self::Result { call_id, error } => Tool::Result {
+                call_id,
+                error: *error,
+            },
+        }
+    }
 }
 
 /// The start of each block that Codex itself classifies as harness context in
@@ -358,7 +402,11 @@ fn message(item: Item<'_>) -> Option<(EntryKind<'static>, Vec<Piece<'_>>)> {
     let pieces: Vec<_> = texts
         .into_iter()
         .filter(|(_, text)| !text.is_empty())
-        .map(|(kind, text)| Piece { kind, text })
+        .map(|(kind, text)| Piece {
+            kind,
+            text,
+            tool: None,
+        })
         .collect();
     let entry_kind = if pieces.iter().any(|piece| piece.kind == Kind::User) {
         EntryKind::Message(Role::User)
@@ -368,6 +416,126 @@ fn message(item: Item<'_>) -> Option<(EntryKind<'static>, Vec<Piece<'_>>)> {
         EntryKind::Other
     };
     Some((entry_kind, pieces))
+}
+
+fn pieces<'a>(kind: Kind, parts: impl IntoIterator<Item = Part<'a>>) -> Vec<Piece<'a>> {
+    parts
+        .into_iter()
+        .filter_map(|part| part.text)
+        .filter(|Text(text)| !text.is_empty())
+        .map(|Text(text)| Piece {
+            kind,
+            text,
+            tool: None,
+        })
+        .collect()
+}
+
+/// The output of a tool: one string, or a list of parts of which some hold text.
+fn output_texts(output: Option<&RawValue>) -> Vec<Cow<'_, str>> {
+    match output {
+        Some(output) if output.get().starts_with('"') => string(output).into_iter().collect(),
+        _ => parts(output)
+            .into_iter()
+            .filter_map(|part| part.text.map(|Text(text)| text))
+            .collect(),
+    }
+}
+
+fn tool_output(item: Item<'_>) -> Vec<Piece<'_>> {
+    let call_id = item.call_id.map(|Text(call_id)| call_id);
+    output_texts(item.output)
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .map(|text| Piece {
+            kind: Kind::ToolResult,
+            text,
+            tool: call_id.clone().map(|call_id| Mark::Result {
+                call_id,
+                error: false,
+            }),
+        })
+        .collect()
+}
+
+/// A call of a tool with JSON arguments, which Codex writes as a JSON string.
+/// Its name joins the namespace, unless the name already starts with it.
+fn function_call(item: Item<'_>) -> Vec<Piece<'_>> {
+    let Some(Text(name)) = item.name else {
+        return Vec::new();
+    };
+    let name = match item.namespace {
+        Some(Text(namespace)) if !name.starts_with(namespace.as_ref()) => {
+            Cow::Owned(format!("{namespace}.{name}"))
+        }
+        _ => name,
+    };
+    let text = match item.arguments {
+        Some(arguments) => {
+            let decoded = string(arguments);
+            let raw = decoded.as_deref().unwrap_or(arguments.get());
+            let text = serde_json::from_str::<&RawValue>(raw)
+                .ok()
+                .and_then(|json| tool_call_text(&name, Some(json)))
+                .map(Cow::into_owned);
+            Cow::Owned(text.unwrap_or_else(|| format!("{name} {raw}")))
+        }
+        None => name.clone(),
+    };
+    vec![Piece {
+        kind: Kind::ToolCall,
+        text,
+        tool: item.call_id.map(|Text(id)| Mark::Call { id, name }),
+    }]
+}
+
+/// A call of a tool that the Responses API runs or that Codex has built in.
+/// It has no name of its own, so its type names it.
+fn built_in_call<'a>(
+    name: &'static str,
+    id: Option<Text<'a>>,
+    text: Option<Cow<'a, str>>,
+) -> Vec<Piece<'a>> {
+    let Some(text) = text else {
+        return Vec::new();
+    };
+    vec![Piece {
+        kind: Kind::ToolCall,
+        text,
+        tool: id.map(|Text(id)| Mark::Call {
+            id,
+            name: Cow::Borrowed(name),
+        }),
+    }]
+}
+
+/// A call of a tool that has a name and free-form input, such as code mode's `exec`.
+fn custom_tool_call(item: Item<'_>) -> Vec<Piece<'_>> {
+    let Some(Text(name)) = item.name else {
+        return Vec::new();
+    };
+    let text = match &item.input {
+        Some(Text(input)) => Cow::Owned(format!("{name} {input}")),
+        None => name.clone(),
+    };
+    vec![Piece {
+        kind: Kind::ToolCall,
+        text,
+        tool: item.call_id.map(|Text(id)| Mark::Call { id, name }),
+    }]
+}
+
+/// The readable reasoning: its summary, then the raw text that some models write.
+fn reasoning(item: Item<'_>) -> Vec<Piece<'_>> {
+    pieces(
+        Kind::Thinking,
+        parts(item.summary).into_iter().chain(parts(item.content)),
+    )
+}
+
+/// The plain text of a message between agents. Its encrypted parts hold no text.
+fn agent_message(item: Item<'_>) -> Vec<Piece<'_>> {
+    pieces(Kind::CustomMessage, parts(item.content))
 }
 
 #[derive(Default)]
@@ -400,12 +568,53 @@ impl Reader {
             return;
         };
         let ordinal = line.ordinal.unwrap_or(self.line_number);
-        if item
-            .kind
-            .as_ref()
-            .is_some_and(|Text(kind)| kind == "message")
-            && let Some((entry_kind, pieces)) = message(item)
-        {
+        const ASSISTANT: EntryKind<'static> = EntryKind::Message(Role::Assistant);
+        let read = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+            Some("message") => message(item),
+            Some("agent_message") => Some((EntryKind::Other, agent_message(item))),
+            Some("reasoning") => Some((ASSISTANT, reasoning(item))),
+            Some("custom_tool_call") => Some((ASSISTANT, custom_tool_call(item))),
+            Some("function_call") => Some((ASSISTANT, function_call(item))),
+            Some("local_shell_call") => Some((
+                ASSISTANT,
+                built_in_call(
+                    "local_shell",
+                    item.call_id.or(item.id),
+                    tool_call_text("local_shell", item.action),
+                ),
+            )),
+            Some("web_search_call") => Some((
+                ASSISTANT,
+                built_in_call(
+                    "web_search",
+                    item.id,
+                    tool_call_text("web_search", item.action),
+                ),
+            )),
+            Some("tool_search_call") => Some((
+                ASSISTANT,
+                built_in_call(
+                    "tool_search",
+                    item.call_id,
+                    tool_call_text("tool_search", item.arguments),
+                ),
+            )),
+            Some("image_generation_call") => {
+                let text = match item.revised_prompt {
+                    Some(Text(prompt)) => Cow::Owned(format!("image_generation {prompt}")),
+                    None => Cow::Borrowed("image_generation"),
+                };
+                Some((
+                    ASSISTANT,
+                    built_in_call("image_generation", item.id, Some(text)),
+                ))
+            }
+            Some("custom_tool_call_output" | "function_call_output") => {
+                Some((EntryKind::Other, tool_output(item)))
+            }
+            _ => None,
+        };
+        if let Some((entry_kind, pieces)) = read {
             self.entry(ordinal, timestamp, entry_kind, &pieces, visit);
         }
     }
@@ -435,7 +644,7 @@ impl Reader {
                 ordinal,
                 kind: piece.kind,
                 text: &piece.text,
-                tool: None,
+                tool: piece.tool.as_ref().map(Mark::tool),
             }));
         }
         self.previous = Some(id);

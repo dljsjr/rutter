@@ -1,5 +1,5 @@
 use rutter::block::Kind;
-use rutter::harness::{EntryKind, FileRead, Harness, Role, Row, SessionRow};
+use rutter::harness::{EntryKind, FileRead, Harness, Role, Row, SessionRow, Tool};
 
 const META: &str = r#"{"timestamp":"2026-12-03T00:14:36.042Z","ordinal":0,"type":"session_meta","payload":{"session_id":"01a00000-0000-7000-8000-000000000001","id":"01a00000-0000-7000-8000-000000000001","timestamp":"2026-12-03T00:14:35.773Z","cwd":"/work/harbor","originator":"codex_exec","cli_version":"0.172.0","base_instructions":{"text":"Base instructions."},"history_mode":"paginated"}}"#;
 
@@ -44,7 +44,14 @@ enum Read {
         ordinal: u32,
         kind: Kind,
         text: String,
+        tool: Option<Mark>,
     },
+}
+
+#[derive(Debug, PartialEq)]
+enum Mark {
+    Call { id: String, name: String },
+    Result { call_id: String, error: bool },
 }
 
 fn rows(lines: &[&str]) -> Vec<Read> {
@@ -62,15 +69,22 @@ fn rows_of(path: &std::path::Path) -> Vec<Read> {
                     timestamp: entry.timestamp.into(),
                     kind: format!("{:?}", entry.kind),
                 },
-                Row::Block(block) => {
-                    assert!(block.tool.is_none());
-                    Read::Block {
-                        entry: block.entry_id.into(),
-                        ordinal: block.ordinal,
-                        kind: block.kind,
-                        text: block.text.into(),
-                    }
-                }
+                Row::Block(block) => Read::Block {
+                    entry: block.entry_id.into(),
+                    ordinal: block.ordinal,
+                    kind: block.kind,
+                    text: block.text.into(),
+                    tool: block.tool.map(|tool| match tool {
+                        Tool::Call { id, name } => Mark::Call {
+                            id: id.into(),
+                            name: name.into(),
+                        },
+                        Tool::Result { call_id, error } => Mark::Result {
+                            call_id: call_id.into(),
+                            error,
+                        },
+                    }),
+                },
             })
         })
         .unwrap();
@@ -92,6 +106,33 @@ fn block(entry: &str, ordinal: u32, kind: Kind, text: &str) -> Read {
         ordinal,
         kind,
         text: text.into(),
+        tool: None,
+    }
+}
+
+fn call(entry: &str, ordinal: u32, text: &str, id: &str, name: &str) -> Read {
+    Read::Block {
+        entry: entry.into(),
+        ordinal,
+        kind: Kind::ToolCall,
+        text: text.into(),
+        tool: Some(Mark::Call {
+            id: id.into(),
+            name: name.into(),
+        }),
+    }
+}
+
+fn result(entry: &str, ordinal: u32, text: &str, call_id: &str, error: bool) -> Read {
+    Read::Block {
+        entry: entry.into(),
+        ordinal,
+        kind: Kind::ToolResult,
+        text: text.into(),
+        tool: Some(Mark::Result {
+            call_id: call_id.into(),
+            error,
+        }),
     }
 }
 
@@ -286,6 +327,265 @@ fn developer_parts_from_a_hook_or_an_interrupt_are_custom_messages_and_other_dev
         ]
     );
     assert_eq!(rows(&[LEGACY_META, legacy_developer]), []);
+}
+
+#[test]
+fn the_plain_text_of_an_agent_message_is_a_custom_message_and_its_encrypted_part_is_not_read() {
+    let task = r#"{"timestamp":"2026-12-03T00:15:05.112Z","ordinal":9,"type":"response_item","payload":{"type":"agent_message","id":"amsg_01a00000000070008000000000000009","author":"/root","recipient":"/root/harbor_wall","content":[{"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/harbor_wall\nSender: /root\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"gAAAAAencrypted-placeholder"}],"internal_chat_message_metadata_passthrough":{"turn_id":"01a00000-0000-7000-8000-0000000000a1","create_time":1796256905.112,"content_item_metadata":[{"provenance":{"type":"tool","namespace":"collaboration"}},{"provenance":{"type":"tool","namespace":"collaboration"}}]}},"metadata":{"history_sequence":4,"sampled_through_sequence":0,"client_authored":false,"model_search_state":"unused"}}"#;
+    let encrypted = r#"{"timestamp":"2026-12-03T00:15:06.000Z","ordinal":10,"type":"response_item","payload":{"type":"agent_message","author":"/root","recipient":"/root/harbor_gate","content":[{"type":"encrypted_content","encrypted_content":"gAAAAAencrypted-placeholder"}]}}"#;
+    assert_eq!(
+        rows(&[META, task, encrypted]),
+        [
+            entry("9", None, "2026-12-03T00:15:05.112Z", EntryKind::Other),
+            block(
+                "9",
+                1,
+                Kind::CustomMessage,
+                "Message Type: NEW_TASK\nTask name: /root/harbor_wall\nSender: /root\nPayload:\n"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_summary_and_content_text_of_reasoning_are_thinking_blocks_and_encrypted_reasoning_gives_none()
+ {
+    let reasoning = r#"{"timestamp":"2026-12-03T00:16:13.025Z","ordinal":16,"type":"response_item","payload":{"type":"reasoning","id":"rs_01a0000000000000000000000016","summary":[{"type":"summary_text","text":"**Weighing the harbor tide**"},{"type":"summary_text","text":""},{"type":"summary_text","text":"Garden first."}],"content":[{"type":"reasoning_text","text":"Raw harbor thought."}],"encrypted_content":"gAAAAAencrypted-placeholder","internal_chat_message_metadata_passthrough":{"turn_id":"01a00000-0000-7000-8000-0000000000a1"}},"metadata":{"history_sequence":9,"sampled_through_sequence":7,"client_authored":false,"model_search_state":"unused"}}"#;
+    let encrypted = r#"{"timestamp":"2026-12-03T00:29:16.863Z","type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"gAAAAAencrypted-placeholder"}}"#;
+    assert_eq!(
+        rows(&[META, reasoning]),
+        [
+            entry(
+                "16",
+                None,
+                "2026-12-03T00:16:13.025Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            block("16", 1, Kind::Thinking, "**Weighing the harbor tide**"),
+            block("16", 2, Kind::Thinking, "Garden first."),
+            block("16", 3, Kind::Thinking, "Raw harbor thought."),
+        ]
+    );
+    assert_eq!(rows(&[LEGACY_META, encrypted]), []);
+}
+
+#[test]
+fn the_event_copies_of_user_assistant_and_reasoning_text_give_no_block() {
+    let paginated = [
+        META,
+        r#"{"timestamp":"2026-12-03T00:14:37.562Z","ordinal":12,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a00000-0000-7000-8000-000000000001","turn_id":"01a00000-0000-7000-8000-0000000000a1","item":{"type":"UserMessage","id":"01a00000-0000-7000-8000-0000000000b1","content":[{"type":"text","text":"Plan the harbor garden.","text_elements":[]}]},"started_at_ms":1796256877562,"completed_at_ms":1796256877562}}"#,
+        r#"{"timestamp":"2026-12-03T00:14:39.049Z","ordinal":13,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a00000-0000-7000-8000-000000000001","turn_id":"01a00000-0000-7000-8000-0000000000a1","item":{"type":"AgentMessage","id":"msg_0a00000000000000000000000000000000000000000000000016","content":[{"type":"Text","text":"Bright garden lantern."}],"phase":"final_answer"},"content_token_count":4,"started_at_ms":1796256878545,"completed_at_ms":1796256879049}}"#,
+        r#"{"timestamp":"2026-12-03T00:16:13.020Z","ordinal":15,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a00000-0000-7000-8000-000000000001","turn_id":"01a00000-0000-7000-8000-0000000000a1","item":{"type":"Reasoning","id":"rs_01a0000000000000000000000016","summary_text":["Weighing the harbor tide"],"raw_content":[]},"started_at_ms":1796256973020,"completed_at_ms":1796256973020}}"#,
+    ];
+    let legacy = [
+        LEGACY_META,
+        r#"{"timestamp":"2026-12-03T00:29:13.112Z","type":"event_msg","payload":{"type":"user_message","message":"Legacy harbor question.","images":[],"local_images":[],"text_elements":[]}}"#,
+        r#"{"timestamp":"2026-12-03T00:29:17.531Z","type":"event_msg","payload":{"type":"agent_message","message":"Legacy garden answer.","phase":"final_answer","memory_citation":null}}"#,
+        r#"{"timestamp":"2026-12-03T00:29:17.540Z","type":"event_msg","payload":{"type":"agent_reasoning","text":"Legacy harbor reasoning."}}"#,
+    ];
+    assert_eq!(rows(&paginated), []);
+    assert_eq!(rows(&legacy), []);
+}
+
+const EXEC_CALL: &str = r#"{"timestamp":"2026-12-03T00:14:39.474Z","ordinal":15,"type":"response_item","payload":{"type":"custom_tool_call","id":"ctc_0a00000000000000000000000000000000000000000000000015","status":"completed","call_id":"call_harbor_ls","name":"exec","input":"text(await tools.exec_command({cmd:'ls harbor'}))\n","internal_chat_message_metadata_passthrough":{"turn_id":"01a00000-0000-7000-8000-0000000000a1","create_time":1796256879.016}},"metadata":{"history_sequence":9,"sampled_through_sequence":7,"client_authored":false,"model_search_state":"unused"}}"#;
+
+#[test]
+fn a_custom_tool_call_is_a_tool_call_block_of_its_name_and_input_marked_with_its_call_id() {
+    assert_eq!(
+        rows(&[META, EXEC_CALL]),
+        [
+            entry(
+                "15",
+                None,
+                "2026-12-03T00:14:39.474Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            call(
+                "15",
+                1,
+                "exec text(await tools.exec_command({cmd:'ls harbor'}))\n",
+                "call_harbor_ls",
+                "exec"
+            ),
+        ]
+    );
+}
+
+const EXEC_OUTPUT: &str = r#"{"timestamp":"2026-12-03T00:14:40.401Z","ordinal":18,"type":"response_item","payload":{"type":"custom_tool_call_output","id":"ctco_01a00000-0000-7000-8000-000000000018","call_id":"call_harbor_ls","output":[{"type":"input_text","text":"Script completed\nWall time 0.0 seconds\nOutput:\n"},{"type":"input_image","image_url":"data:image/png;base64,AAAA"},{"type":"input_text","text":""},{"type":"input_text","text":"harbor.txt\n"}],"internal_chat_message_metadata_passthrough":{"turn_id":"01a00000-0000-7000-8000-0000000000a1","create_time":1796256880.401}},"metadata":{"history_sequence":10,"sampled_through_sequence":7,"client_authored":false,"fallback_token_limit_override":12000,"model_search_state":"unused"}}"#;
+
+#[test]
+fn the_text_parts_of_a_tool_output_are_tool_result_blocks_marked_with_its_call_id() {
+    let running = r#"{"timestamp":"2026-12-03T00:24:07.394Z","ordinal":26,"type":"response_item","payload":{"type":"custom_tool_call_output","id":"ctco_01a00000-0000-7000-8000-000000000026","call_id":"call_harbor_sleep","output":"Script running with cell ID 3\nWall time 1.0 seconds\nOutput:\n"}}"#;
+    assert_eq!(
+        rows(&[META, EXEC_OUTPUT, running]),
+        [
+            entry("18", None, "2026-12-03T00:14:40.401Z", EntryKind::Other),
+            result(
+                "18",
+                1,
+                "Script completed\nWall time 0.0 seconds\nOutput:\n",
+                "call_harbor_ls",
+                false
+            ),
+            result("18", 2, "harbor.txt\n", "call_harbor_ls", false),
+            entry(
+                "26",
+                Some("18"),
+                "2026-12-03T00:24:07.394Z",
+                EntryKind::Other
+            ),
+            result(
+                "26",
+                1,
+                "Script running with cell ID 3\nWall time 1.0 seconds\nOutput:\n",
+                "call_harbor_sleep",
+                false
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_function_call_is_a_tool_call_block_of_its_namespaced_name_and_decoded_arguments() {
+    let lines = [
+        META,
+        r#"{"timestamp":"2026-12-03T00:15:04.683Z","ordinal":15,"type":"response_item","payload":{"type":"function_call","status":"completed","id":"fc_0a00000000000000000000000000000000000000000000000015","name":"spawn_agent","namespace":"collaboration","arguments":"{\"task_name\":\"harbor_wall\",\"fork_turns\":\"none\",\"note\":\"tide\\u00e9\"}","call_id":"call_spawn_wall"}}"#,
+        r#"{"timestamp":"2026-12-03T00:15:05.000Z","ordinal":16,"type":"response_item","payload":{"type":"function_call","name":"mcp__garden__notes_read","namespace":"mcp__garden__notes","arguments":"{}","call_id":"call_notes"}}"#,
+        r#"{"timestamp":"2026-12-03T00:15:06.000Z","ordinal":17,"type":"response_item","payload":{"type":"function_call","name":"wait","arguments":"not json {","call_id":"call_wait"}}"#,
+    ];
+    assert_eq!(
+        rows(&lines),
+        [
+            entry(
+                "15",
+                None,
+                "2026-12-03T00:15:04.683Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            call(
+                "15",
+                1,
+                r#"collaboration.spawn_agent {"task_name":"harbor_wall","fork_turns":"none","note":"tideé"}"#,
+                "call_spawn_wall",
+                "collaboration.spawn_agent"
+            ),
+            entry(
+                "16",
+                Some("15"),
+                "2026-12-03T00:15:05.000Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            call(
+                "16",
+                1,
+                "mcp__garden__notes_read {}",
+                "call_notes",
+                "mcp__garden__notes_read"
+            ),
+            entry(
+                "17",
+                Some("16"),
+                "2026-12-03T00:15:06.000Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            call("17", 1, "wait not json {", "call_wait", "wait"),
+        ]
+    );
+}
+
+#[test]
+fn a_function_output_gives_tool_result_blocks_and_a_tool_search_output_gives_none() {
+    let lines = [
+        META,
+        r#"{"timestamp":"2026-12-03T00:15:04.735Z","ordinal":18,"type":"response_item","payload":{"type":"function_call_output","id":"fco_01a00000-0000-7000-8000-000000000018","call_id":"call_spawn_wall","output":"{\"task_name\":\"/root/harbor_wall\"}"}}"#,
+        r#"{"timestamp":"2026-12-03T00:15:04.800Z","ordinal":19,"type":"response_item","payload":{"type":"function_call_output","call_id":"call_notes","output":[{"type":"input_text","text":"Garden note one."},{"type":"encrypted_content","encrypted_content":"gAAAAAencrypted-placeholder"}]}}"#,
+        r#"{"timestamp":"2026-12-03T00:15:04.900Z","ordinal":20,"type":"response_item","payload":{"type":"tool_search_output","call_id":"call_search_tools","status":"completed","execution":"client","tools":[{"type":"function","name":"harbor_tool"}]}}"#,
+    ];
+    assert_eq!(
+        rows(&lines),
+        [
+            entry("18", None, "2026-12-03T00:15:04.735Z", EntryKind::Other),
+            result(
+                "18",
+                1,
+                r#"{"task_name":"/root/harbor_wall"}"#,
+                "call_spawn_wall",
+                false
+            ),
+            entry(
+                "19",
+                Some("18"),
+                "2026-12-03T00:15:04.800Z",
+                EntryKind::Other
+            ),
+            result("19", 1, "Garden note one.", "call_notes", false),
+        ]
+    );
+}
+
+#[test]
+fn calls_of_the_built_in_tools_are_tool_call_blocks_named_by_their_type() {
+    let lines = [
+        META,
+        r#"{"timestamp":"2026-12-03T00:16:00.000Z","ordinal":30,"type":"response_item","payload":{"type":"local_shell_call","id":"lsh_harbor","call_id":"call_local_shell","status":"completed","action":{"type":"exec","command":["ls","harbor"],"working_directory":"/work/harbor","timeout_ms":null,"env":null,"user":null}}}"#,
+        r#"{"timestamp":"2026-12-03T00:16:01.000Z","ordinal":31,"type":"response_item","payload":{"type":"local_shell_call","id":"lsh_garden","call_id":null,"status":"completed","action":{"type":"exec","command":["pwd"]}}}"#,
+        r#"{"timestamp":"2026-12-03T00:16:02.000Z","ordinal":32,"type":"response_item","payload":{"type":"web_search_call","id":"ws_harbor","status":"completed","action":{"type":"search","query":"harbor tides"}}}"#,
+        r#"{"timestamp":"2026-12-03T00:16:03.000Z","ordinal":33,"type":"response_item","payload":{"type":"tool_search_call","call_id":"call_search_tools","status":"completed","execution":"client","arguments":{"query":"garden"}}}"#,
+        r#"{"timestamp":"2026-12-03T00:16:04.000Z","ordinal":34,"type":"response_item","payload":{"type":"image_generation_call","id":"ig_lantern","status":"completed","revised_prompt":"A harbor lantern at dusk","result":"aW1hZ2UtcGxhY2Vob2xkZXI="}}"#,
+    ];
+    let assistant = |id: &str, parent: &str, timestamp: &str| {
+        entry(
+            id,
+            Some(parent).filter(|parent| !parent.is_empty()),
+            timestamp,
+            EntryKind::Message(Role::Assistant),
+        )
+    };
+    assert_eq!(
+        rows(&lines),
+        [
+            assistant("30", "", "2026-12-03T00:16:00.000Z"),
+            call(
+                "30",
+                1,
+                r#"local_shell {"type":"exec","command":["ls","harbor"],"working_directory":"/work/harbor","timeout_ms":null,"env":null,"user":null}"#,
+                "call_local_shell",
+                "local_shell"
+            ),
+            assistant("31", "30", "2026-12-03T00:16:01.000Z"),
+            call(
+                "31",
+                1,
+                r#"local_shell {"type":"exec","command":["pwd"]}"#,
+                "lsh_garden",
+                "local_shell"
+            ),
+            assistant("32", "31", "2026-12-03T00:16:02.000Z"),
+            call(
+                "32",
+                1,
+                r#"web_search {"type":"search","query":"harbor tides"}"#,
+                "ws_harbor",
+                "web_search"
+            ),
+            assistant("33", "32", "2026-12-03T00:16:03.000Z"),
+            call(
+                "33",
+                1,
+                r#"tool_search {"query":"garden"}"#,
+                "call_search_tools",
+                "tool_search"
+            ),
+            assistant("34", "33", "2026-12-03T00:16:04.000Z"),
+            call(
+                "34",
+                1,
+                "image_generation A harbor lantern at dusk",
+                "ig_lantern",
+                "image_generation"
+            ),
+        ]
+    );
 }
 
 const LEGACY_CONTEXT: &str = r##"{"timestamp":"2026-12-03T00:29:13.105Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /work/garden\n\n<INSTRUCTIONS>\nAgents notes.\n</INSTRUCTIONS>"},{"type":"input_text","text":"<environment_context>\n  <cwd>/work/garden</cwd>\n</environment_context>"}]}}"##;
