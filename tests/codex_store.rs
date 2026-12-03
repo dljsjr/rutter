@@ -615,3 +615,61 @@ fn a_compressed_rollout_that_cannot_be_decoded_reports_its_path() {
         "{error}"
     );
 }
+
+#[test]
+fn the_session_table_of_the_fixture_readme_matches_the_listing() {
+    let home = Path::new("fixtures/codex");
+    let readme = fs::read_to_string(home.join("README.md")).unwrap();
+    let section = readme
+        .split("## Session files")
+        .nth(1)
+        .unwrap()
+        .split("\n## ")
+        .next()
+        .unwrap();
+    let rows: Vec<Vec<String>> = section
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| {
+            line.trim_matches('|')
+                .split(" | ")
+                .map(|cell| cell.trim().trim_matches('`').to_owned())
+                .collect()
+        })
+        .collect();
+    let mut expected = Vec::new();
+    let mut tabled = Vec::new();
+    for row in &rows {
+        tabled.push(home.join(&row[0]));
+        if row[1] != "Not read" {
+            expected.push(SessionFile {
+                path: home.join(&row[0]),
+                session_id: row[1].clone(),
+                project_dir: Some(row[2].clone()),
+                parent: (!row[3].is_empty()).then(|| row[3].clone()),
+            });
+        }
+    }
+    expected.sort_by(|a, b| a.path.cmp(&b.path));
+    assert_eq!(
+        rutter::scope::list_nested(&codex(Location::Root(home.to_path_buf()))).unwrap(),
+        expected
+    );
+    let mut present = Vec::new();
+    for directory in [home.join("sessions"), home.join("archived_sessions")] {
+        let mut folders = vec![directory];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    present.push(path);
+                }
+            }
+        }
+    }
+    present.sort();
+    tabled.sort();
+    assert_eq!(tabled, present);
+}

@@ -32,20 +32,20 @@ pub struct Cli {
         long,
         global = true,
         value_enum,
-        help = "Program that wrote the sessions. Default: the caller's, from AI_AGENT, otherwise pi"
+        help = "Program that wrote the sessions. Default: the caller's, from AI_AGENT or CODEX_THREAD_ID, otherwise pi"
     )]
     pub harness: Option<crate::harness::Harness>,
     #[arg(
         long,
         global = true,
-        help = "Root with one folder of sessions for each working directory. Default: the harness's store"
+        help = "Root with one folder of sessions for each working directory, or a Codex home with sessions/ and archived_sessions/. Default: the harness's store"
     )]
     pub root: Option<std::path::PathBuf>,
     #[arg(
         long,
         global = true,
         conflicts_with = "root",
-        help = "Directory that holds session files directly instead of in one folder for each working directory"
+        help = "Directory that holds session files directly instead of in one folder for each working directory, such as a folder of Codex rollouts"
     )]
     pub session_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]

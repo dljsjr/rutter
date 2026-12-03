@@ -1,0 +1,5 @@
+{"id":"0198643d-9800-7000-8000-000000000011","timestamp":"2025-08-01T14:00:00.000Z","instructions":"Instructions placeholder.","git":{}}
+{"record_type":"state"}
+{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>/work/harbor</cwd>\n</environment_context>"}]}
+{"type":"message","role":"user","content":[{"type":"input_text","text":"Old harbor question markeroldformat."}]}
+{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Old harbor answer markeroldformat."}]}
