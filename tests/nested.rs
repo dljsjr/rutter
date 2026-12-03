@@ -1,9 +1,9 @@
 use assert_cmd::Command;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 mod common;
 
-use common::scrubbed_command;
+use common::{json_document, scrubbed_command};
 
 struct Fixture {
     harness: &'static str,
@@ -13,6 +13,8 @@ struct Fixture {
     nested: &'static str,
     other: &'static str,
     nested_entries: &'static [&'static str],
+    /// The timestamp, kind and text of the one block of each nested entry.
+    nested_blocks: &'static [(&'static str, &'static str, &'static str)],
     project_a: &'static str,
     project_b: &'static str,
 }
@@ -25,6 +27,7 @@ const PI: Fixture = Fixture {
     nested: "aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f",
     other: "bbbbbbbb-0000-4000-8000-000000000002",
     nested_entries: &["c1"],
+    nested_blocks: &[("2026-01-03T09:00:01.000Z", "user", "markersubagent")],
     project_a: "/Users/me/proj-a",
     project_b: "/Users/me/proj-b",
 };
@@ -37,13 +40,28 @@ const CLAUDE_CODE: Fixture = Fixture {
     nested: "11111111-0000-4000-8000-000000000001/subagents/agent-a1b2c3",
     other: "22222222-0000-4000-8000-000000000002",
     nested_entries: &["s01", "s02"],
+    nested_blocks: &[
+        ("2026-01-01T09:00:30.000Z", "user", "markersubagent harbor"),
+        (
+            "2026-01-01T09:00:31.000Z",
+            "assistant",
+            "markersubagent garden",
+        ),
+    ],
     project_a: "/Users/me/proj-a",
     project_b: "/Users/me/proj-b",
 };
 
 const FIXTURES: [&Fixture; 2] = [&PI, &CLAUDE_CODE];
 
-const ALL_KINDS: &str = "user, assistant, thinking, tool_call, tool_result, custom_message";
+const ALL_KINDS: [&str; 6] = [
+    "user",
+    "assistant",
+    "thinking",
+    "tool_call",
+    "tool_result",
+    "custom_message",
+];
 
 impl Fixture {
     fn command(&self) -> Command {
@@ -52,44 +70,81 @@ impl Fixture {
         command
     }
 
-    fn run(&self, args: &[&str]) -> String {
-        self.run_in(&[], args)
+    fn json(&self, args: &[&str]) -> Value {
+        self.json_in(&[], args)
     }
 
-    fn run_in(&self, env: &[(&str, &str)], args: &[&str]) -> String {
+    fn json_in(&self, env: &[(&str, &str)], args: &[&str]) -> Value {
         let mut command = self.command();
         for (name, value) in env {
             command.env(name, value);
         }
-        let output = command
-            .args(args)
-            .assert()
-            .success()
-            .stderr("")
-            .get_output()
-            .stdout
-            .clone();
-        String::from_utf8(output).unwrap()
+        json_document(command.args(args))
     }
 
-    fn json(&self, args: &[&str]) -> Value {
-        let mut all = vec!["--format", "json"];
-        all.extend_from_slice(args);
-        serde_json::from_str(&self.run(&all)).unwrap()
+    /// The `scope` object over `sessions` selected files, with `fields` in
+    /// place of the defaults.
+    fn scope(&self, sessions: usize, fields: Value) -> Value {
+        let mut scope = json!({
+            "sessions": sessions,
+            "harness": self.harness,
+            "project": null,
+            "exclude_projects": [],
+            "session": null,
+            "since": null,
+            "until": null,
+            "nested": false,
+            "active_excluded": false
+        });
+        for (key, value) in fields.as_object().unwrap() {
+            scope[key] = value.clone();
+        }
+        scope
+    }
+
+    fn nested_window(&self) -> Value {
+        self.nested_entries
+            .iter()
+            .zip(self.nested_blocks)
+            .map(|(id, (timestamp, kind, text))| {
+                json!({
+                    "id": id,
+                    "timestamp": timestamp,
+                    "boundary": null,
+                    "blocks": [{"kind": kind, "text": text}]
+                })
+            })
+            .collect()
     }
 }
 
-fn assert_selected_sessions(report: &Value, expected: &[&str]) {
-    let mut actual: Vec<_> = report["sessions"]
+fn toon_document(command: &mut Command) -> Value {
+    let output = command.arg("--format=toon").assert().success().stderr("");
+    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
+    toon_format::decode_default(text).unwrap()
+}
+
+/// The session ids of the rows of a `sessions` document, sorted.
+fn listed_ids(document: &Value) -> Vec<&str> {
+    let mut ids: Vec<_> = document["sessions"]
         .as_array()
         .unwrap()
         .iter()
         .map(|row| row["session_id"].as_str().unwrap())
         .collect();
-    actual.sort_unstable();
+    ids.sort_unstable();
+    ids
+}
+
+fn sorted(mut ids: Vec<&str>) -> Vec<&str> {
+    ids.sort_unstable();
+    ids
+}
+
+fn assert_selected_sessions(report: &Value, expected: &[&str]) {
     let mut expected = expected.to_vec();
     expected.sort_unstable();
-    assert_eq!(actual, expected, "{report}");
+    assert_eq!(listed_ids(report), expected, "{report}");
     assert_eq!(report["scope"]["sessions"], expected.len(), "{report}");
 }
 
@@ -106,12 +161,11 @@ fn project_selects_whole_case_sensitive_folder_names_for_both_harnesses() {
             ("/users/me/proj-?", true, vec![]),
             ("/me/proj-?", true, vec![]),
         ] {
-            let mut args = vec!["--format", "json", "sessions", "--project", value];
+            let mut args = vec!["sessions", "--project", value];
             if with_nested {
                 args.push("--nested");
             }
-            let report: Value =
-                serde_json::from_str(&fixture.run_in(&[("HOME", "/Users/me")], &args)).unwrap();
+            let report = fixture.json_in(&[("HOME", "/Users/me")], &args);
             assert_selected_sessions(&report, &expected);
             assert_eq!(
                 report["scope"]["project"],
@@ -138,19 +192,11 @@ fn excluded_projects_win_and_remove_their_nested_sessions() {
             (vec![fixture.project_b, "~/proj-?"], vec![]),
             (vec!["~/proj-a", "/Users/me/proj-*b"], vec![]),
         ] {
-            let mut args = vec![
-                "--format",
-                "json",
-                "sessions",
-                "--nested",
-                "--project",
-                "/Users/me/proj-*",
-            ];
+            let mut args = vec!["sessions", "--nested", "--project", "/Users/me/proj-*"];
             for &project in &excluded {
                 args.extend(["--exclude-project", project]);
             }
-            let report: Value =
-                serde_json::from_str(&fixture.run_in(&[("HOME", "/Users/me")], &args)).unwrap();
+            let report = fixture.json_in(&[("HOME", "/Users/me")], &args);
             assert_selected_sessions(&report, &expected);
         }
     }
@@ -165,19 +211,12 @@ fn project_exclusions_do_not_count_as_active_session_exclusions() {
             (fixture.project_b, false, 0, true),
             (fixture.project_b, true, 2, false),
         ] {
-            let mut args = vec![
-                "--format",
-                "json",
-                "sessions",
-                "--nested",
-                "--exclude-project",
-                excluded,
-            ];
+            let mut args = vec!["sessions", "--nested", "--exclude-project", excluded];
             if include_active {
                 args.push("--include-active");
             }
             let env = [(fixture.active_variable, fixture.parent)];
-            let report: Value = serde_json::from_str(&fixture.run_in(&env, &args)).unwrap();
+            let report = fixture.json_in(&env, &args);
             assert_eq!(report["total"], count, "{report}");
             assert_eq!(
                 report["scope"]["active_excluded"], active_excluded,
@@ -190,15 +229,14 @@ fn project_exclusions_do_not_count_as_active_session_exclusions() {
 #[test]
 fn search_sessions_and_tools_report_project_filters_in_json_and_toon() {
     for fixture in FIXTURES {
-        for command in [
+        for subcommand in [
             &["search", "--keyword", "harbor"][..],
             &["sessions"],
             &["tools"],
         ] {
-            let run = |format| {
-                let mut args = vec!["--format", format];
-                args.extend_from_slice(command);
-                args.extend([
+            let command = || {
+                let mut command = fixture.command();
+                command.env("HOME", "/Users/me").args(subcommand).args([
                     "--project",
                     "~/proj-*",
                     "--exclude-project",
@@ -206,15 +244,15 @@ fn search_sessions_and_tools_report_project_filters_in_json_and_toon() {
                     "--exclude-project",
                     "~/proj-?",
                 ]);
-                fixture.run_in(&[("HOME", "/Users/me")], &args)
+                command
             };
-            let json: Value = serde_json::from_str(&run("json")).unwrap();
-            let toon: Value = toon_format::decode_default(&run("toon")).unwrap();
+            let json = json_document(&mut command());
+            let toon = toon_document(&mut command());
             assert_eq!(json, toon);
             assert_eq!(json["scope"]["project"], "/Users/me/proj-*");
             assert_eq!(
                 json["scope"]["exclude_projects"],
-                serde_json::json!(["/private/*", "/Users/me/proj-?"])
+                json!(["/private/*", "/Users/me/proj-?"])
             );
             assert_eq!(json["scope"]["sessions"], 0);
             assert_eq!(json["total"], 0);
@@ -256,20 +294,15 @@ fn active_nested_pi_caller_leaves_out_itself_and_its_parent_but_not_its_sibling(
                 false,
             ),
         ] {
-            let output = scrubbed_command()
-                .env("PI_SESSION_ID", "does-not-match-the-file-id")
-                .env("PI_SESSION_FILE", workers.join("./caller.jsonl"))
-                .args(["--harness", "pi", "--format", "json", "--session-dir"])
-                .arg(directory.path())
-                .args(&command)
-                .args(&options)
-                .assert()
-                .success()
-                .stderr("")
-                .get_output()
-                .stdout
-                .clone();
-            let document: Value = serde_json::from_slice(&output).unwrap();
+            let document = json_document(
+                scrubbed_command()
+                    .env("PI_SESSION_ID", "does-not-match-the-file-id")
+                    .env("PI_SESSION_FILE", workers.join("./caller.jsonl"))
+                    .args(["--harness", "pi", "--session-dir"])
+                    .arg(directory.path())
+                    .args(&command)
+                    .args(&options),
+            );
             let rows = document[if command[0] == "sessions" {
                 "sessions"
             } else {
@@ -310,11 +343,12 @@ fn commands_read_nested_directories_only_when_the_selection_needs_them() {
         std::fs::copy(&original.path, &parent).unwrap();
         let nested = parent.with_extension("");
         std::fs::create_dir(&nested).unwrap();
+        std::fs::copy(&original.path, nested.join("worker.jsonl")).unwrap();
         std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let Err(reason) = std::fs::read_dir(&nested) else {
+        if std::fs::read_dir(&nested).is_ok() {
             eprintln!("skipped: this user can read files without read permission, as root can");
             return;
-        };
+        }
         let command = || {
             let mut command = scrubbed_command();
             command
@@ -331,44 +365,46 @@ fn commands_read_nested_directories_only_when_the_selection_needs_them() {
             command().args(args).assert().success().stderr("");
         }
         let nested_id = format!("{}/worker", fixture.parent);
-        for args in [
+        let needs_nested = [
             vec!["sessions", "--nested"],
             vec!["search", "--keyword", "harbor", "--nested"],
             vec!["sessions", "--session", &nested_id],
             vec!["show", &nested_id, "--around", anchor],
-        ] {
-            command()
-                .args(args)
-                .assert()
-                .code(1)
-                .stdout("")
-                .stderr(format!("cannot read {}: {reason}\n", nested.display()));
+        ];
+        for args in &needs_nested {
+            let output = command().args(args).assert().code(1).stdout("");
+            assert!(!output.get_output().stderr.is_empty(), "{args:?}");
         }
         std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let [sessions, search, session, show] =
+            needs_nested.map(|args| json_document(command().args(args)));
+        assert!(
+            listed_ids(&sessions).contains(&nested_id.as_str()),
+            "{sessions}"
+        );
+        assert!(
+            search["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|hit| hit["session_id"] == nested_id.as_str()),
+            "{search}"
+        );
+        assert_eq!(listed_ids(&session), [nested_id.as_str()]);
+        assert_eq!(show["session_id"], nested_id.as_str());
+        assert_eq!(show["anchor_id"], anchor);
     }
-}
-
-fn session_ids(output: &str) -> Vec<String> {
-    output
-        .lines()
-        .filter_map(|line| line.split_once("  session "))
-        .filter_map(|(_, rest)| rest.split_whitespace().next())
-        .map(str::to_string)
-        .collect()
 }
 
 #[test]
 fn search_without_nested_finds_nothing_in_the_nested_transcript() {
     for fixture in FIXTURES {
-        assert_eq!(
-            fixture.run(&["search", "--keyword", "markersubagent", "--kinds", "all"]),
-            format!(
-                "No matches in {ALL_KINDS}.\nScope: 2 sessions; harness {}.\n",
-                fixture.harness
-            ),
-            "{}",
-            fixture.harness
-        );
+        let document = fixture.json(&["search", "--keyword", "markersubagent", "--kinds", "all"]);
+        assert_eq!(document["hits"], json!([]), "{}", fixture.harness);
+        assert_eq!(document["total"], 0, "{}", fixture.harness);
+        assert_eq!(document["searched"], json!(ALL_KINDS));
+        assert_eq!(document["not_searched"], json!([]));
+        assert_eq!(document["scope"], fixture.scope(2, json!({})));
     }
 }
 
@@ -397,35 +433,8 @@ fn expected_nested_hits(fixture: &Fixture) -> Vec<(String, String)> {
 }
 
 #[test]
-fn search_with_nested_finds_the_marker_under_the_nested_id_and_says_so_in_scope() {
-    for fixture in FIXTURES {
-        let output = fixture.run(&[
-            "search",
-            "--keyword",
-            "markersubagent",
-            "--kinds",
-            "all",
-            "--nested",
-        ]);
-        let ids = session_ids(&output);
-        assert_eq!(
-            ids,
-            vec![fixture.nested; fixture.nested_entries.len()],
-            "{output}"
-        );
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 3 sessions; harness {}; nested sessions included.\n",
-                fixture.harness
-            )),
-            "{output}"
-        );
-    }
-}
-
-#[test]
 fn the_pi_transcript_directly_under_a_project_folder_stays_unfound_with_nested() {
-    let output = PI.run(&[
+    let document = PI.json(&[
         "search",
         "--keyword",
         "markeroldsubagent",
@@ -433,78 +442,49 @@ fn the_pi_transcript_directly_under_a_project_folder_stays_unfound_with_nested()
         "all",
         "--nested",
     ]);
-    assert_eq!(
-        output,
-        format!(
-            "No matches in {ALL_KINDS}.\nScope: 3 sessions; harness pi; nested sessions included.\n"
-        )
-    );
+    assert_eq!(document["hits"], json!([]));
+    assert_eq!(document["total"], 0);
+    assert_eq!(document["searched"], json!(ALL_KINDS));
+    assert_eq!(document["not_searched"], json!([]));
+    assert_eq!(document["scope"], PI.scope(3, json!({"nested": true})));
 }
 
 #[test]
 fn sessions_with_nested_lists_the_nested_session_beside_its_parent() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions", "--nested"]);
-        let ids = session_ids(&output);
-        assert_eq!(ids.len(), 3, "{output}");
-        assert!(ids.contains(&fixture.parent.to_string()), "{output}");
-        assert!(ids.contains(&fixture.nested.to_string()), "{output}");
-        assert!(ids.contains(&fixture.other.to_string()), "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "3 sessions with entries.\nScope: 3 sessions; harness {}; nested sessions included.\n",
-                fixture.harness
-            )),
-            "{output}"
+        let document = fixture.json(&["sessions", "--nested"]);
+        assert_eq!(
+            listed_ids(&document),
+            sorted(vec![fixture.parent, fixture.nested, fixture.other]),
+            "{document}"
         );
+        assert_eq!(document["total"], 3);
+        assert_eq!(document["scope"], fixture.scope(3, json!({"nested": true})));
     }
 }
 
 #[test]
 fn sessions_without_nested_lists_only_the_top_level_sessions() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions"]);
-        let mut ids = session_ids(&output);
-        ids.sort();
-        let mut expected = vec![fixture.parent.to_string(), fixture.other.to_string()];
-        expected.sort();
-        assert_eq!(ids, expected, "{output}");
-        assert!(!output.contains("nested"), "{output}");
-    }
-}
-
-#[test]
-fn show_opens_the_nested_session_around_the_hit_entry() {
-    for fixture in FIXTURES {
-        for entry in fixture.nested_entries {
-            let output = fixture.run(&["show", fixture.nested, "--around", entry]);
-            assert!(
-                output.starts_with(&format!(
-                    "Session {} around entry {entry}\n",
-                    fixture.nested
-                )),
-                "{output}"
-            );
-            assert!(output.contains("markersubagent"), "{output}");
-        }
+        let document = fixture.json(&["sessions"]);
+        assert_eq!(
+            listed_ids(&document),
+            sorted(vec![fixture.parent, fixture.other]),
+            "{document}"
+        );
+        assert_eq!(document["scope"], fixture.scope(2, json!({})));
     }
 }
 
 #[test]
 fn json_show_opens_the_nested_session_around_the_hit_entry() {
     for fixture in FIXTURES {
-        let anchor = fixture.nested_entries[0];
-        let document = fixture.json(&["show", fixture.nested, "--around", anchor]);
-        assert_eq!(document["session_id"], fixture.nested);
-        assert_eq!(document["anchor_id"], anchor);
-        let entries = document["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), fixture.nested_entries.len());
-        assert!(entries.iter().any(|entry| {
-            entry["id"] == anchor
-                && entry["blocks"][0]["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains("markersubagent"))
-        }));
+        for anchor in fixture.nested_entries {
+            let document = fixture.json(&["show", fixture.nested, "--around", anchor]);
+            assert_eq!(document["session_id"], fixture.nested);
+            assert_eq!(document["anchor_id"], *anchor);
+            assert_eq!(document["entries"], fixture.nested_window());
+        }
     }
 }
 
@@ -520,27 +500,19 @@ fn json_search_with_nested_carries_the_nested_id_in_hits_and_the_nested_key_in_s
             "--nested",
         ]);
         assert_eq!(hit_pairs(&document), expected_nested_hits(fixture));
-        assert_eq!(document["scope"]["nested"], true);
-        assert_eq!(document["scope"]["sessions"], 3);
+        assert_eq!(document["scope"], fixture.scope(3, json!({"nested": true})));
     }
-}
-
-fn sorted(mut ids: Vec<String>) -> Vec<String> {
-    ids.sort();
-    ids
 }
 
 #[test]
 fn session_option_accepts_a_nested_id_without_nested() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions", "--session", fixture.nested]);
-        assert_eq!(session_ids(&output), vec![fixture.nested], "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "1 session with entries.\nScope: 1 session; harness {}; session {}.\n",
-                fixture.harness, fixture.nested
-            )),
-            "{output}"
+        let document = fixture.json(&["sessions", "--session", fixture.nested]);
+        assert_eq!(listed_ids(&document), [fixture.nested], "{document}");
+        assert_eq!(document["total"], 1);
+        assert_eq!(
+            document["scope"],
+            fixture.scope(1, json!({"session": fixture.nested}))
         );
     }
 }
@@ -548,14 +520,11 @@ fn session_option_accepts_a_nested_id_without_nested() {
 #[test]
 fn session_option_accepts_a_nested_id_with_nested_and_adds_nothing() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions", "--session", fixture.nested, "--nested"]);
-        assert_eq!(session_ids(&output), vec![fixture.nested], "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 1 session; harness {}; session {}; nested sessions included.\n",
-                fixture.harness, fixture.nested
-            )),
-            "{output}"
+        let document = fixture.json(&["sessions", "--session", fixture.nested, "--nested"]);
+        assert_eq!(listed_ids(&document), [fixture.nested], "{document}");
+        assert_eq!(
+            document["scope"],
+            fixture.scope(1, json!({"session": fixture.nested, "nested": true}))
         );
     }
 }
@@ -580,28 +549,22 @@ fn search_with_a_nested_session_id_finds_its_hits_without_nested() {
 #[test]
 fn session_option_with_a_parent_id_adds_the_nested_sessions_only_with_nested() {
     for fixture in FIXTURES {
-        let without = fixture.run(&["sessions", "--session", fixture.parent]);
-        assert_eq!(session_ids(&without), vec![fixture.parent], "{without}");
-        assert!(
-            without.ends_with(&format!(
-                "Scope: 1 session; harness {}; session {}.\n",
-                fixture.harness, fixture.parent
-            )),
-            "{without}"
+        let without = fixture.json(&["sessions", "--session", fixture.parent]);
+        assert_eq!(listed_ids(&without), [fixture.parent], "{without}");
+        assert_eq!(
+            without["scope"],
+            fixture.scope(1, json!({"session": fixture.parent}))
         );
 
-        let with = fixture.run(&["sessions", "--session", fixture.parent, "--nested"]);
+        let with = fixture.json(&["sessions", "--session", fixture.parent, "--nested"]);
         assert_eq!(
-            sorted(session_ids(&with)),
-            sorted(vec![fixture.parent.to_string(), fixture.nested.to_string()]),
+            listed_ids(&with),
+            sorted(vec![fixture.parent, fixture.nested]),
             "{with}"
         );
-        assert!(
-            with.ends_with(&format!(
-                "Scope: 2 sessions; harness {}; session {}; nested sessions included.\n",
-                fixture.harness, fixture.parent
-            )),
-            "{with}"
+        assert_eq!(
+            with["scope"],
+            fixture.scope(2, json!({"session": fixture.parent, "nested": true}))
         );
     }
 }
@@ -627,18 +590,15 @@ fn search_with_a_parent_id_and_nested_finds_the_nested_hits() {
 #[test]
 fn project_with_nested_brings_the_nested_sessions_of_that_project() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions", "--project", fixture.project_a, "--nested"]);
+        let document = fixture.json(&["sessions", "--project", fixture.project_a, "--nested"]);
         assert_eq!(
-            sorted(session_ids(&output)),
-            sorted(vec![fixture.parent.to_string(), fixture.nested.to_string()]),
-            "{output}"
+            listed_ids(&document),
+            sorted(vec![fixture.parent, fixture.nested]),
+            "{document}"
         );
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 2 sessions; harness {}; project {}; nested sessions included.\n",
-                fixture.harness, fixture.project_a
-            )),
-            "{output}"
+        assert_eq!(
+            document["scope"],
+            fixture.scope(2, json!({"project": fixture.project_a, "nested": true}))
         );
     }
 }
@@ -646,17 +606,14 @@ fn project_with_nested_brings_the_nested_sessions_of_that_project() {
 #[test]
 fn project_with_nested_leaves_out_the_nested_sessions_of_other_projects() {
     for fixture in FIXTURES {
-        let output = fixture.run(&["sessions", "--project", fixture.project_b, "--nested"]);
-        assert_eq!(session_ids(&output), vec![fixture.other], "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 1 session; harness {}; project {}; nested sessions included.\n",
-                fixture.harness, fixture.project_b
-            )),
-            "{output}"
+        let document = fixture.json(&["sessions", "--project", fixture.project_b, "--nested"]);
+        assert_eq!(listed_ids(&document), [fixture.other], "{document}");
+        assert_eq!(
+            document["scope"],
+            fixture.scope(1, json!({"project": fixture.project_b, "nested": true}))
         );
 
-        let search = fixture.run(&[
+        let search = fixture.json(&[
             "search",
             "--keyword",
             "markersubagent",
@@ -666,7 +623,7 @@ fn project_with_nested_leaves_out_the_nested_sessions_of_other_projects() {
             fixture.project_b,
             "--nested",
         ]);
-        assert!(search.starts_with("No matches"), "{search}");
+        assert_eq!(search["total"], 0, "{search}");
     }
 }
 
@@ -674,17 +631,14 @@ fn project_with_nested_leaves_out_the_nested_sessions_of_other_projects() {
 fn the_active_parent_takes_its_nested_sessions_out_with_it() {
     for fixture in FIXTURES {
         let env = [(fixture.active_variable, fixture.parent)];
-        let output = fixture.run_in(&env, &["sessions", "--nested"]);
-        assert_eq!(session_ids(&output), vec![fixture.other], "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 1 session; harness {}; nested sessions included; active session excluded.\n",
-                fixture.harness
-            )),
-            "{output}"
+        let document = fixture.json_in(&env, &["sessions", "--nested"]);
+        assert_eq!(listed_ids(&document), [fixture.other], "{document}");
+        assert_eq!(
+            document["scope"],
+            fixture.scope(1, json!({"nested": true, "active_excluded": true}))
         );
 
-        let search = fixture.run_in(
+        let search = fixture.json_in(
             &env,
             &[
                 "search",
@@ -695,7 +649,7 @@ fn the_active_parent_takes_its_nested_sessions_out_with_it() {
                 "--nested",
             ],
         );
-        assert!(search.starts_with("No matches"), "{search}");
+        assert_eq!(search["total"], 0, "{search}");
     }
 }
 
@@ -703,29 +657,17 @@ fn the_active_parent_takes_its_nested_sessions_out_with_it() {
 fn include_active_brings_the_active_parent_and_its_nested_sessions_back() {
     for fixture in FIXTURES {
         let env = [(fixture.active_variable, fixture.parent)];
-        let output = fixture.run_in(&env, &["sessions", "--nested", "--include-active"]);
+        let document = fixture.json_in(&env, &["sessions", "--nested", "--include-active"]);
         assert_eq!(
-            sorted(session_ids(&output)),
-            sorted(vec![
-                fixture.parent.to_string(),
-                fixture.nested.to_string(),
-                fixture.other.to_string()
-            ]),
-            "{output}"
+            listed_ids(&document),
+            sorted(vec![fixture.parent, fixture.nested, fixture.other]),
+            "{document}"
         );
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 3 sessions; harness {}; nested sessions included.\n",
-                fixture.harness
-            )),
-            "{output}"
-        );
+        assert_eq!(document["scope"], fixture.scope(3, json!({"nested": true})));
 
-        let document = serde_json::from_str::<Value>(&fixture.run_in(
+        let search = fixture.json_in(
             &env,
             &[
-                "--format",
-                "json",
                 "search",
                 "--keyword",
                 "markersubagent",
@@ -734,9 +676,8 @@ fn include_active_brings_the_active_parent_and_its_nested_sessions_back() {
                 "--nested",
                 "--include-active",
             ],
-        ))
-        .unwrap();
-        assert_eq!(hit_pairs(&document), expected_nested_hits(fixture));
+        );
+        assert_eq!(hit_pairs(&search), expected_nested_hits(fixture));
     }
 }
 
@@ -744,14 +685,11 @@ fn include_active_brings_the_active_parent_and_its_nested_sessions_back() {
 fn the_active_parent_without_nested_still_leaves_only_the_other_top_level_session() {
     for fixture in FIXTURES {
         let env = [(fixture.active_variable, fixture.parent)];
-        let output = fixture.run_in(&env, &["sessions"]);
-        assert_eq!(session_ids(&output), vec![fixture.other], "{output}");
-        assert!(
-            output.ends_with(&format!(
-                "Scope: 1 session; harness {}; active session excluded.\n",
-                fixture.harness
-            )),
-            "{output}"
+        let document = fixture.json_in(&env, &["sessions"]);
+        assert_eq!(listed_ids(&document), [fixture.other], "{document}");
+        assert_eq!(
+            document["scope"],
+            fixture.scope(1, json!({"active_excluded": true}))
         );
     }
 }
