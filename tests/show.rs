@@ -504,8 +504,7 @@ fn default_window_follows_five_conversation_entries_each_way_not_blocks_or_file_
             "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "e10", "e11"
         ]
     );
-    for entry in document["entries"].as_array().unwrap() {
-        let index = entry["id"].as_str().unwrap().trim_start_matches('e');
+    for (entry, index) in document["entries"].as_array().unwrap().iter().zip(1..) {
         assert_eq!(
             entry["blocks"],
             json!([
