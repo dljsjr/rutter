@@ -260,14 +260,17 @@ impl Harness {
                 }
             }
             Self::ClaudeCode => Location::Root(home.join(".claude/projects")),
-            Self::Codex => Location::Root(store_path("CODEX_HOME").unwrap_or(home.join(".codex"))),
+            Self::Codex => {
+                Location::Root(store_path("CODEX_HOME").unwrap_or_else(|| home.join(".codex")))
+            }
         }
     }
 
     pub fn session_id(self, stem: &str) -> String {
         match self {
             Self::Pi => stem.split_once('_').map_or(stem, |(_, id)| id).to_owned(),
-            Self::ClaudeCode | Self::Codex => stem.to_owned(),
+            Self::ClaudeCode => stem.to_owned(),
+            Self::Codex => codex::session_id(stem).to_owned(),
         }
     }
 

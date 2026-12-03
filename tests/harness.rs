@@ -292,3 +292,20 @@ fn codex_active_caller_is_the_thread_or_for_a_sub_agent_the_root_and_the_thread(
         assert_eq!(caller.file, None);
     }
 }
+
+#[test]
+fn codex_session_id_is_the_file_stem_after_the_rollout_time() {
+    for (stem, expected) in [
+        (
+            "rollout-2026-12-02T18-14-35-01a00000-0000-7000-8000-000000000001",
+            "01a00000-0000-7000-8000-000000000001",
+        ),
+        (
+            "rollout-2026-12-02T18-25-39-01a00000-0000-7000-8000-000000000001_01a00000-0000-7000-8000-000000000002",
+            "01a00000-0000-7000-8000-000000000001_01a00000-0000-7000-8000-000000000002",
+        ),
+        ("rollout-harbor", "harbor"),
+    ] {
+        assert_eq!(Harness::Codex.session_id(stem), expected, "{stem}");
+    }
+}

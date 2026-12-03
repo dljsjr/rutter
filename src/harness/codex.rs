@@ -71,13 +71,19 @@ pub(super) fn starts_session(first_line: &str) -> bool {
     session_meta(first_line).is_some()
 }
 
-fn session_id(name: &str) -> Option<&str> {
+/// The name of a rollout file without its extension.
+fn rollout_stem(name: &str) -> Option<&str> {
+    if !name.starts_with("rollout-") {
+        return None;
+    }
+    name.strip_suffix(".jsonl.zst")
+        .or_else(|| name.strip_suffix(".jsonl"))
+}
+
+pub(super) fn session_id(stem: &str) -> &str {
     const TIME: &[u8] = b"0000-00-00T00-00-00-";
-    let rest = name.strip_prefix("rollout-")?;
-    let rest = rest
-        .strip_suffix(".jsonl.zst")
-        .or_else(|| rest.strip_suffix(".jsonl"))?;
-    Some(match rest.split_at_checked(TIME.len()) {
+    let rest = stem.strip_prefix("rollout-").unwrap_or(stem);
+    match rest.split_at_checked(TIME.len()) {
         Some((time, id))
             if time.bytes().zip(TIME).all(|(byte, &expected)| {
                 byte == expected || (expected == b'0' && byte.is_ascii_digit())
@@ -86,7 +92,7 @@ fn session_id(name: &str) -> Option<&str> {
             id
         }
         _ => rest,
-    })
+    }
 }
 
 fn rollouts(directory: &Path, deep: bool, found: &mut Vec<PathBuf>) -> anyhow::Result<()> {
@@ -116,8 +122,8 @@ fn session_file(path: PathBuf) -> anyhow::Result<Option<SessionFile>> {
     let Some(session_id) = path
         .file_name()
         .and_then(|name| name.to_str())
-        .and_then(session_id)
-        .map(str::to_owned)
+        .and_then(rollout_stem)
+        .map(|stem| session_id(stem).to_owned())
     else {
         return Ok(None);
     };
