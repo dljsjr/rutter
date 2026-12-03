@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired};
-use super::{Block, Entry, EntryKind, Role, Row, SessionRow, Tool};
+use super::{Block, Boundary, Entry, EntryKind, Role, Row, SessionRow, Tool};
 use crate::block::Kind;
 use crate::scope::{Location, SessionFile, read_or_missing};
 
@@ -431,29 +431,25 @@ fn pieces<'a>(kind: Kind, parts: impl IntoIterator<Item = Part<'a>>) -> Vec<Piec
         .collect()
 }
 
-/// The output of a tool: one string, or a list of parts of which some hold text.
-/// Whether the output starts with the status line that Codex writes for a
-/// script that stopped with an error.
-fn script_failed(output: Option<&RawValue>) -> bool {
-    let header = match output {
-        Some(output) if output.get().starts_with('"') => string(output),
-        _ => parts(output)
-            .into_iter()
-            .next()
-            .and_then(|part| part.text)
-            .map(|Text(text)| text),
-    };
-    header.is_some_and(|header| header.split('\n').next() == Some("Script failed"))
-}
-
-fn output_texts(output: Option<&RawValue>) -> Vec<Cow<'_, str>> {
+/// The text of each part of a tool's output, which is one string or a list
+/// of parts of which some hold text.
+fn output_parts(output: Option<&RawValue>) -> Vec<Option<Cow<'_, str>>> {
     match output {
-        Some(output) if output.get().starts_with('"') => string(output).into_iter().collect(),
+        Some(output) if output.get().starts_with('"') => vec![string(output)],
         _ => parts(output)
             .into_iter()
-            .filter_map(|part| part.text.map(|Text(text)| text))
+            .map(|part| part.text.map(|Text(text)| text))
             .collect(),
     }
+}
+
+/// Whether the first part is the status line that Codex writes for a script
+/// that stopped with an error.
+fn script_failed(parts: &[Option<Cow<'_, str>>]) -> bool {
+    parts
+        .first()
+        .and_then(Option::as_deref)
+        .is_some_and(|header| header.split('\n').next() == Some("Script failed"))
 }
 
 enum ItemRead<'a> {
@@ -508,10 +504,11 @@ fn item_blocks(item: Item<'_>) -> Option<ItemRead<'_>> {
             )
         }
         Some("custom_tool_call_output" | "function_call_output") => {
+            let parts = output_parts(item.output);
             return Some(ItemRead::Output {
                 call_id: item.call_id.map(|Text(call_id)| call_id),
-                texts: output_texts(item.output),
-                script_failed: script_failed(item.output),
+                script_failed: script_failed(&parts),
+                texts: parts.into_iter().flatten().collect(),
             });
         }
         _ => return None,
@@ -636,6 +633,8 @@ struct Event<'a> {
     stderr: Option<Text<'a>>,
     #[serde(borrow)]
     result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
 }
 
 /// A turn item that records how a tool call ended.
@@ -686,6 +685,44 @@ struct McpResult<'a> {
     ok: Option<&'a RawValue>,
     #[serde(rename = "Err", borrow)]
     err: Option<&'a RawValue>,
+}
+
+/// The error of a turn that failed, which stopped the agent: Codex retries a
+/// request before it records one.
+#[derive(Deserialize)]
+struct TurnError<'a> {
+    #[serde(borrow)]
+    message: Option<Text<'a>>,
+    #[serde(borrow)]
+    codex_error_info: Option<&'a RawValue>,
+}
+
+/// The kind of a struct-like error, as serde writes an enum: `{"<kind>": {…}}`.
+#[derive(Deserialize)]
+struct ErrorInfo<'a> {
+    #[serde(borrow)]
+    active_turn_not_steerable: Option<&'a RawValue>,
+}
+
+/// Whether Codex counts the error as a failure of the turn
+/// (`CodexErrorInfo::affects_turn_status`).
+fn affects_turn(info: Option<&RawValue>) -> bool {
+    let Some(info) = info else {
+        return true;
+    };
+    let rollback = string(info).is_some_and(|kind| kind == "thread_rollback_failed");
+    let not_steerable =
+        object::<ErrorInfo<'_>>(info).is_some_and(|info| info.active_turn_not_steerable.is_some());
+    !rollback && !not_steerable
+}
+
+fn turn_error(error: &RawValue) -> Option<Cow<'_, str>> {
+    let error = object::<TurnError<'_>>(error)?;
+    if !affects_turn(error.codex_error_info) {
+        return None;
+    }
+    let Text(message) = error.message?;
+    Some(message).filter(|message| !message.is_empty())
 }
 
 /// How one tool call ended, as an event of Codex records it.
@@ -805,7 +842,16 @@ impl Reader {
         match line.kind.0.as_ref() {
             "session_meta" => self.session_meta(line.payload),
             "response_item" => self.response_item(&line, visit),
-            "event_msg" => self.event(&line),
+            "event_msg" => self.event(&line, visit),
+            "compacted" => {
+                // Codex replaces the model's context with a new history, not
+                // with a range of entries, so the mark keeps no entry.
+                if let Some(Text(timestamp)) = &line.timestamp {
+                    let ordinal = line.ordinal.unwrap_or(self.line_number);
+                    let kind = EntryKind::Boundary(Boundary::Compaction { first_kept: None });
+                    self.entry(ordinal, timestamp, kind, &[], visit);
+                }
+            }
             _ => {}
         }
     }
@@ -873,12 +919,29 @@ impl Reader {
         self.entry(ordinal, timestamp, read.0, &read.1, visit);
     }
 
-    fn event(&mut self, line: &Line<'_>) {
-        let Some(outcome) = line
-            .payload
-            .and_then(object::<Event<'_>>)
-            .and_then(Event::outcome)
-        else {
+    fn event(&mut self, line: &Line<'_>, visit: &mut impl FnMut(Row<'_>)) {
+        let Some(event) = line.payload.and_then(object::<Event<'_>>) else {
+            return;
+        };
+        if event
+            .kind
+            .as_ref()
+            .is_some_and(|Text(kind)| kind == "task_complete")
+        {
+            if let (Some(Text(timestamp)), Some(message)) =
+                (&line.timestamp, event.error.and_then(turn_error))
+            {
+                let ordinal = line.ordinal.unwrap_or(self.line_number);
+                let piece = Piece {
+                    kind: Kind::Error,
+                    text: message,
+                    tool: None,
+                };
+                self.entry(ordinal, timestamp, EntryKind::Other, &[piece], visit);
+            }
+            return;
+        }
+        let Some(outcome) = event.outcome() else {
             return;
         };
         if !outcome.failed {
@@ -907,7 +970,7 @@ impl Reader {
         pieces: &[Piece<'_>],
         visit: &mut impl FnMut(Row<'_>),
     ) {
-        if pieces.is_empty() {
+        if pieces.is_empty() && !matches!(entry_kind, EntryKind::Boundary(_)) {
             return;
         }
         let id = ordinal.to_string();

@@ -1,5 +1,5 @@
 use rutter::block::Kind;
-use rutter::harness::{EntryKind, FileRead, Harness, Role, Row, SessionRow, Tool};
+use rutter::harness::{Boundary, EntryKind, FileRead, Harness, Role, Row, SessionRow, Tool};
 
 const META: &str = r#"{"timestamp":"2026-12-03T00:14:36.042Z","ordinal":0,"type":"session_meta","payload":{"session_id":"01a00000-0000-7000-8000-000000000001","id":"01a00000-0000-7000-8000-000000000001","timestamp":"2026-12-03T00:14:35.773Z","cwd":"/work/harbor","originator":"codex_exec","cli_version":"0.172.0","base_instructions":{"text":"Base instructions."},"history_mode":"paginated"}}"#;
 
@@ -1067,6 +1067,121 @@ fn a_legacy_shell_call_in_code_mode_has_no_outcome_whatever_its_output_says() {
                 "call_legacy_cat",
                 false
             ),
+        ]
+    );
+}
+
+fn task_complete(error: serde_json::Value) -> String {
+    serde_json::json!({
+        "timestamp": "2026-12-03T00:16:54.015Z", "ordinal": 19, "type": "event_msg",
+        "payload": {
+            "type": "task_complete", "root_turn_id": "01a00000-0000-7000-8000-0000000000a1",
+            "turn_id": "01a00000-0000-7000-8000-0000000000a1", "last_agent_message": null,
+            "error": error, "started_at": 1796257012, "completed_at": 1796257014, "duration_ms": 1999
+        }
+    })
+    .to_string()
+}
+
+#[test]
+fn the_error_of_a_task_complete_event_is_an_error_block_of_its_own_entry() {
+    let failed = task_complete(
+        serde_json::json!({"message": "The 'harbor-model' model does not exist.", "codex_error_info": "model_not_found"}),
+    );
+    assert_eq!(
+        rows(&[META, USER, &failed]),
+        [
+            entry(
+                "11",
+                None,
+                "2026-12-03T00:14:37.211Z",
+                EntryKind::Message(Role::User)
+            ),
+            block("11", 1, Kind::User, "Plan the harbor garden."),
+            entry(
+                "19",
+                Some("11"),
+                "2026-12-03T00:16:54.015Z",
+                EntryKind::Other
+            ),
+            block(
+                "19",
+                1,
+                Kind::Error,
+                "The 'harbor-model' model does not exist."
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_two_error_kinds_that_codex_treats_as_no_failure_of_the_turn_give_no_error_block() {
+    for (info, block) in [
+        (serde_json::json!("thread_rollback_failed"), false),
+        (
+            serde_json::json!({"active_turn_not_steerable": {"turn_kind": "review"}}),
+            false,
+        ),
+        (serde_json::json!(null), true),
+        (serde_json::json!("server_overloaded"), true),
+        (
+            serde_json::json!({"http_connection_failed": {"http_status_code": 502}}),
+            true,
+        ),
+    ] {
+        let failed = task_complete(
+            serde_json::json!({"message": "Harbor turn failed.", "codex_error_info": info}),
+        );
+        let errors = rows(&[META, &failed])
+            .into_iter()
+            .filter(|row| {
+                matches!(
+                    row,
+                    Read::Block {
+                        kind: Kind::Error,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(errors, usize::from(block), "{info}");
+    }
+}
+
+#[test]
+fn an_aborted_turn_gives_no_error_block_and_a_task_complete_without_error_gives_no_entry() {
+    let aborted = r#"{"timestamp":"2026-12-03T00:24:11.247Z","ordinal":33,"type":"event_msg","payload":{"type":"turn_aborted","root_turn_id":"01a00000-0000-7000-8000-0000000000a1","turn_id":"01a00000-0000-7000-8000-0000000000a1","reason":"budget_limited","error":{"message":"Harbor budget reached.","codex_error_info":"session_budget_exceeded"},"started_at":1796257431,"completed_at":1796257451,"duration_ms":20192}}"#;
+    let completed = r#"{"timestamp":"2026-12-03T00:24:25.067Z","ordinal":44,"type":"event_msg","payload":{"type":"task_complete","root_turn_id":"01a00000-0000-7000-8000-0000000000a2","turn_id":"01a00000-0000-7000-8000-0000000000a2","last_agent_message":"ok","started_at":1796257462,"completed_at":1796257465,"duration_ms":2130}}"#;
+    assert_eq!(rows(&[META, aborted, completed]), []);
+}
+
+#[test]
+fn a_compacted_line_is_a_compaction_mark_that_keeps_no_entry_and_gives_no_block() {
+    let compacted = r#"{"timestamp":"2026-12-03T00:23:25.028Z","ordinal":12,"type":"compacted","payload":{"message":"Harbor summary markercompacted.","replacement_history":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Plan the harbor garden markercompacted."}]},{"type":"compaction","id":"cmp_01a0000000000000000000000012","encrypted_content":"gAAAAAencrypted-placeholder"}],"replacement_history_metadata":[{"history_sequence":7,"sampled_through_sequence":0,"client_authored":false,"model_search_state":"unused"},{"history_sequence":8,"sampled_through_sequence":0,"client_authored":false,"model_search_state":"unused"}],"retained_context":{"verified_answers":[],"incomplete":false,"user_messages":[{"revision":"retained_01a00000","order":0,"turn_id":"01a00000-0000-7000-8000-0000000000a1","message_id":"msg_01a0000000000000000000000011","text":"Plan the harbor garden markercompacted.","complete":true}],"user_messages_incomplete":false,"assistant_messages":[],"assistant_messages_incomplete":false,"next_order":1},"window_number":1,"first_window_id":"01a00000-0000-7000-8000-0000000000c1","previous_window_id":"01a00000-0000-7000-8000-0000000000c1","window_id":"01a00000-0000-7000-8000-0000000000c2","compaction_response_id":"resp_01a00000000070008000000000000012"}}"#;
+    assert_eq!(
+        rows(&[META, USER, compacted, ASSISTANT]),
+        [
+            entry(
+                "11",
+                None,
+                "2026-12-03T00:14:37.211Z",
+                EntryKind::Message(Role::User)
+            ),
+            block("11", 1, Kind::User, "Plan the harbor garden."),
+            entry(
+                "12",
+                Some("11"),
+                "2026-12-03T00:23:25.028Z",
+                EntryKind::Boundary(Boundary::Compaction { first_kept: None })
+            ),
+            entry(
+                "16",
+                Some("12"),
+                "2026-12-03T00:14:39.516Z",
+                EntryKind::Message(Role::Assistant)
+            ),
+            block("16", 1, Kind::Assistant, "Bright garden lantern."),
+            block("16", 2, Kind::Assistant, "Quiet harbor wall."),
         ]
     );
 }
