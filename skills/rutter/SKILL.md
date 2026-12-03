@@ -1,6 +1,6 @@
 ---
 name: rutter
-description: Searches and reads coding-agent session transcripts (pi and Claude Code JSONL files) with the rutter CLI, to recall earlier discussions, decisions and unfinished work, and to inspect what happened in a session, the current one included, such as the commands that ran, their output and errors, and the messages that a harness or an extension injected. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, when the project's notes lack the rationale you need, when the evidence for a question or a bug is in a session transcript, or before you write a script that parses session JSONL. Not for writing memories, or for reading project notes or a task board.
+description: Searches and reads coding-agent session transcripts (pi, Claude Code and Codex JSONL files) with the rutter CLI, to recall earlier discussions, decisions and unfinished work, and to inspect what happened in a session, the current one included, such as the commands that ran, their output and errors, and the messages that a harness or an extension injected. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, when the project's notes lack the rationale you need, when the evidence for a question or a bug is in a session transcript, or before you write a script that parses session JSONL. Not for writing memories, or for reading project notes or a task board.
 ---
 
 # rutter
@@ -12,7 +12,7 @@ rutter has two uses:
 - **Recall**: what was said, decided or left unfinished. Use the project's notes, tasks and docs first, such as a journal, a task board or what its `AGENTS.md` points to. When they answer the question and agree, answer from them and stop. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. Do not search for what is already in your context.
 - **Inspection**: what happened in a session, such as the commands that ran and their results, errors, or when an injected message arrived. Notes rarely record these, so go straight to rutter, also for the session you are running in.
 
-Harness details, such as stores, session ids, file formats and copies, are in [pi](references/pi.md), which covers Sandpiper, and [Claude Code](references/claude-code.md). When a step points to the harness reference, read the one for each harness involved.
+Harness details, such as stores, session ids, file formats and copies, are in [pi](references/pi.md), which covers Sandpiper, [Claude Code](references/claude-code.md) and [Codex](references/codex.md). When a step points to the harness reference, read the one for each harness involved.
 
 ## Pick the workflow
 
@@ -30,7 +30,7 @@ Harness details, such as stores, session ids, file formats and copies, are in [p
 - **Values with `=`.** Write `--keyword='WORDS'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
 - **Formats.** Use `--format toon` for lists that you read and `--format json` for scripts. For `show`, plain text is the smallest form when you read it yourself.
 - **Totals.** Every list reports `total`, the count before `--limit`. When it is larger than the rows printed, raise `--limit`. When you need only the count, `--limit 1` keeps the output to one row.
-- **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with the other `--harness`, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
+- **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
 - **Time.** `--since` and `--until` take a local day, `YYYY-MM-DD`, or a timestamp with an offset, and the same day in both covers that day. There is no relative form such as `7d`: compute the day with `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux. Output times are UTC, so convert them before you compare them with local times, and say which range you used for words such as "last week". `show` has no time range: filter its entries by `timestamp` when the window must stay inside a period.
 - **Long output.** Write large output to a file and search it there, rather than printing it into your context: `--full`, wide `show` windows, a period's sessions.
 - **Read before you count.** A match is one block of text, and a block that only quotes the words, such as a note, a skill or an earlier search, yours included, matches too.
@@ -177,7 +177,7 @@ Use this for activity over days, in one project or across projects, or for a cou
 
 ## Other session stores
 
-- Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`. `--harness pi` or `--harness claude-code` names another. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
+- Without `--harness`, rutter reads the store of the harness that runs it, which it learns from `AI_AGENT`, or from `CODEX_THREAD_ID` in Codex. `--harness pi`, `--harness claude-code` or `--harness codex` names another. If rutter finds no sessions where the user expects them, name the store with `--root` or `--session-dir`.
 - `--root DIR` names a root with one folder for each working directory. `--session-dir DIR` names a directory that holds session files directly, such as `~/agent-sessions`; it works with every command, but not with `--project` or `--exclude-project`.
 
 The global options `--format`, `--harness`, `--root` and `--session-dir` can come before or after the command.

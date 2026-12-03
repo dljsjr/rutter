@@ -22,7 +22,11 @@ macro_rules! reference {
     };
 }
 
-pub const REFERENCES: [Reference; 2] = [reference!("claude-code"), reference!("pi")];
+pub const REFERENCES: [Reference; 3] = [
+    reference!("claude-code"),
+    reference!("codex"),
+    reference!("pi"),
+];
 
 pub const FOLDER: &str = "rutter";
 
