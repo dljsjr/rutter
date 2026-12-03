@@ -1,12 +1,12 @@
 ---
 title: "Sprint 19: Codex sessions and script tool calls"
-status: NOT STARTED
+status: IN PROGRESS
 kind: TASK
 priority: HIGH
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: USER
 created_at: 2026-12-03T00:44:33.456Z
-updated_at: 2026-12-03T15:21:42.900Z
+updated_at: 2026-12-03T15:37:45.187Z
 ---
 
 # Sprint 19: Codex sessions and script tool calls
@@ -21,3 +21,8 @@ Sprint document: .sandpiper/docs/sprints/sprint-19.md. --harness codex reads Cod
 
 - **title**: Sprint 19: Codex sessions → Sprint 19: Codex sessions and script tool calls
 - **description**: updated
+
+## 2026-12-03T15:37:45.187Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
