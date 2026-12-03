@@ -545,7 +545,7 @@ fn show_accepts_root_before_and_after_subcommand() {
 }
 
 #[test]
-fn show_parses_kind_options_and_prints_every_kind_but_error_for_all() {
+fn show_accepts_repeated_comma_separated_kind_options() {
     let cli = parse(&[
         "show",
         "session",
@@ -565,15 +565,14 @@ fn show_parses_kind_options_and_prints_every_kind_but_error_for_all() {
     };
     assert_eq!(kinds, ["user", "error", "thinking"]);
     assert_eq!(exclude, ["user", "assistant", "tool_call"]);
-    let names = |kinds: &[rutter::block::Kind]| {
-        kinds
-            .iter()
-            .map(|kind| serde_json::json!(kind))
-            .collect::<Vec<_>>()
-    };
+}
+
+#[test]
+fn show_prints_every_kind_by_default_and_every_kind_but_error_for_all() {
+    use rutter::block::Kind;
     for (options, expected) in [
-        (&[][..], names(&rutter::block::Kind::SHOWN)),
-        (&["--kinds", "all"][..], names(&rutter::block::Kind::ALL)),
+        (&[][..], &Kind::SHOWN[..]),
+        (&["--kinds", "all"][..], &Kind::ALL[..]),
     ] {
         let document = json_document(
             scrubbed_command()
@@ -588,8 +587,8 @@ fn show_parses_kind_options_and_prints_every_kind_but_error_for_all() {
                 .args(options),
         );
         assert_eq!(
-            document["kinds"].as_array().unwrap(),
-            &expected,
+            document["kinds"],
+            serde_json::json!(expected),
             "{options:?}"
         );
     }
