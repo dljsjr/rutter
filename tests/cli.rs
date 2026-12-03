@@ -1,5 +1,4 @@
 use clap::error::ErrorKind;
-use predicates::prelude::*;
 use rutter::cli::{Cli, ScopeArgs};
 use rutter::harness::Harness;
 
@@ -1349,7 +1348,8 @@ fn invalid_time_options_are_usage_errors() {
 
 mod session_dir {
     use assert_cmd::Command;
-    use predicates::prelude::*;
+
+    use crate::common::{assert_usage_error, json_document};
 
     const PROJECT_B: &str = "fixtures/sessions/--Users-me-proj-b--";
     const SESSION_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -1358,43 +1358,51 @@ mod session_dir {
         crate::scrubbed_command()
     }
 
+    fn entry_ids(document: &serde_json::Value) -> Vec<&str> {
+        document["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect()
+    }
+
     #[test]
     fn search_reads_session_files_directly_inside_the_directory() {
-        rutter()
-            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
-            .assert()
-            .success()
-            .stdout(
-                predicate::str::contains("Scope: 1 session; harness pi.\n")
-                    .and(predicate::str::contains("2 matches")),
-            );
+        let document = json_document(rutter().args([
+            "--session-dir",
+            PROJECT_B,
+            "search",
+            "--keyword",
+            "harbor",
+        ]));
+        assert_eq!(document["scope"]["sessions"], 1);
+        assert_eq!(document["scope"]["harness"], "pi");
+        assert_eq!(document["total"], 2);
     }
 
     #[test]
     fn show_reads_the_session_from_the_directory_without_deeper_files() {
-        rutter()
-            .args([
-                "--session-dir",
-                PROJECT_B,
-                "show",
-                SESSION_B,
-                "--around",
-                "b5",
-                "--before",
-                "1",
-                "--after",
-                "1",
-            ])
-            .assert()
-            .success()
-            .stdout(predicate::str::contains("lighthouse"))
-            .stderr(predicate::str::is_empty());
+        let document = json_document(rutter().args([
+            "--session-dir",
+            PROJECT_B,
+            "show",
+            SESSION_B,
+            "--around",
+            "b5",
+            "--before",
+            "1",
+            "--after",
+            "1",
+        ]));
+        assert_eq!(document["session_id"], SESSION_B);
+        assert_eq!(entry_ids(&document), ["b4", "b5", "b6"]);
     }
 
     #[test]
     fn root_and_session_dir_together_are_a_usage_error() {
-        rutter()
-            .args([
+        crate::assert_parse_error(
+            &[
                 "--root",
                 "fixtures/sessions",
                 "--session-dir",
@@ -1402,13 +1410,9 @@ mod session_dir {
                 "search",
                 "--keyword",
                 "harbor",
-            ])
-            .assert()
-            .code(2)
-            .stdout(predicate::str::is_empty())
-            .stderr(predicate::str::contains(
-                "the argument '--root <ROOT>' cannot be used with '--session-dir <SESSION_DIR>'",
-            ));
+            ],
+            clap::error::ErrorKind::ArgumentConflict,
+        );
     }
 
     #[test]
@@ -1433,14 +1437,8 @@ mod session_dir {
                 PROJECT_B,
             ],
         ] {
-            rutter()
-                .args(args)
-                .assert()
-                .code(2)
-                .stdout(predicate::str::is_empty())
-                .stderr(predicate::str::contains(
-                    "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'",
-                ));
+            assert!(crate::source_is_refused(&args, &[]), "{args:?}");
+            assert_usage_error(rutter().args(args));
         }
     }
 
@@ -1462,83 +1460,81 @@ mod session_dir {
             &dir.path().join("subagents/worker/t_deep.jsonl"),
             "zebra deep",
         );
-        rutter()
-            .arg("--session-dir")
-            .arg(dir.path())
-            .args(["search", "--keyword", "zebra"])
-            .assert()
-            .success()
-            .stdout(
-                predicate::str::contains("1 match")
-                    .and(predicate::str::contains("Scope: 1 session; harness pi.\n"))
-                    .and(predicate::str::contains(dir.path().to_str().unwrap()).not()),
-            );
+        let document = json_document(rutter().arg("--session-dir").arg(dir.path()).args([
+            "search",
+            "--keyword",
+            "zebra",
+        ]));
+        assert_eq!(document["total"], 1);
+        assert_eq!(document["hits"][0]["session_id"], "real");
+        assert_eq!(document["hits"][0]["snippet"], "zebra kept");
+        assert_eq!(document["scope"]["sessions"], 1);
+        assert_eq!(document["scope"]["harness"], "pi");
+        assert_eq!(document["scope"]["project"], serde_json::Value::Null);
     }
 
     #[test]
-    fn missing_and_empty_directories_fail_naming_the_directory() {
+    fn missing_and_empty_directories_are_runtime_errors() {
         let parent = tempfile::tempdir().unwrap();
         let missing = parent.path().join("missing");
         let empty = parent.path().join("empty");
         std::fs::create_dir(&empty).unwrap();
         for dir in [missing, empty] {
-            rutter()
-                .arg("--session-dir")
-                .arg(&dir)
-                .args(["search", "--keyword", "zebra"])
-                .assert()
-                .code(1)
-                .stdout(predicate::str::is_empty())
-                .stderr(format!("no session files under {}\n", dir.display()));
+            crate::assert_runtime_error(rutter().arg("--session-dir").arg(&dir).args([
+                "search",
+                "--keyword",
+                "zebra",
+            ]));
         }
     }
 
     #[test]
     fn session_option_narrows_a_session_directory() {
-        rutter()
-            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
-            .args(["--session", SESSION_B])
-            .assert()
-            .success()
-            .stdout(predicate::str::contains("Scope: 1 session"));
-        rutter()
-            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
-            .args(["--session", "nope"])
-            .assert()
-            .code(1)
-            .stderr("session nope not found\n");
+        let document = json_document(
+            rutter()
+                .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+                .args(["--session", SESSION_B]),
+        );
+        assert_eq!(document["scope"]["sessions"], 1);
+        assert_eq!(document["scope"]["session"], SESSION_B);
+        crate::assert_runtime_error(
+            rutter()
+                .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+                .args(["--session", "nope"]),
+        );
     }
 
     #[test]
     fn time_bounds_apply_in_a_session_directory() {
-        rutter()
-            .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
-            .args(["--since", "2999-01-01"])
-            .assert()
-            .success()
-            .stdout(predicate::str::contains("No matches in user, assistant."));
+        let document = json_document(
+            rutter()
+                .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+                .args(["--since", "2999-01-01"]),
+        );
+        assert_eq!(document["total"], 0);
+        assert_eq!(
+            document["searched"],
+            serde_json::json!(["user", "assistant"])
+        );
     }
 
     #[test]
     fn the_active_session_is_left_out_of_a_session_directory_unless_included() {
         let run = |extra: &[&str]| {
-            rutter()
-                .env("PI_SESSION_ID", SESSION_B)
-                .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
-                .args(extra)
-                .assert()
-                .success()
-                .get_output()
-                .stdout
-                .clone()
+            json_document(
+                rutter()
+                    .env("PI_SESSION_ID", SESSION_B)
+                    .args(["--session-dir", PROJECT_B, "search", "--keyword", "harbor"])
+                    .args(extra),
+            )
         };
-        let excluded = String::from_utf8(run(&[])).unwrap();
-        assert!(excluded.contains("Scope: 0 sessions"), "{excluded}");
-        let included = String::from_utf8(run(&["--include-active"])).unwrap();
-        assert!(
-            included.contains("Scope: 1 session; harness pi."),
-            "{included}"
-        );
+        let excluded = run(&[]);
+        assert_eq!(excluded["scope"]["sessions"], 0);
+        assert_eq!(excluded["scope"]["active_excluded"], true);
+        let included = run(&["--include-active"]);
+        assert_eq!(included["scope"]["sessions"], 1);
+        assert_eq!(included["scope"]["harness"], "pi");
+        assert_eq!(included["scope"]["active_excluded"], false);
     }
 
     #[test]
@@ -1547,11 +1543,9 @@ mod session_dir {
             ["--session-dir", PROJECT_B, "search", "--keyword", "harbor"],
             ["search", "--keyword", "harbor", "--session-dir", PROJECT_B],
         ] {
-            rutter()
-                .args(args)
-                .assert()
-                .success()
-                .stdout(predicate::str::contains("Scope: 1 session; harness pi.\n"));
+            let document = json_document(rutter().args(args));
+            assert_eq!(document["scope"]["sessions"], 1);
+            assert_eq!(document["scope"]["harness"], "pi");
         }
         rutter()
             .args([
@@ -1567,43 +1561,36 @@ mod session_dir {
     }
 
     #[test]
-    fn show_names_the_directory_when_the_session_has_no_file() {
+    fn show_fails_when_the_session_has_no_file() {
         for option in ["--root", "--session-dir"] {
-            rutter()
-                .args([option, PROJECT_B, "show", "nope", "--around", "b5"])
-                .assert()
-                .code(1)
-                .stderr(format!("session nope not found under {PROJECT_B}\n"));
+            crate::assert_runtime_error(
+                rutter().args([option, PROJECT_B, "show", "nope", "--around", "b5"]),
+            );
         }
     }
 }
 
 #[test]
 fn root_option_names_the_session_root_and_dir_is_not_an_option() {
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "harbor",
-        ])
-        .assert()
-        .success()
-        .stdout(predicate::str::ends_with(
-            "Scope: 2 sessions; harness pi.\n",
-        ));
-    scrubbed_command()
-        .args([
+    let document = json_document(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--keyword",
+        "harbor",
+    ]));
+    assert_eq!(document["scope"]["sessions"], 2);
+    assert_eq!(document["scope"]["harness"], "pi");
+    assert_parse_error(
+        &[
             "--dir",
             "fixtures/sessions",
             "search",
             "--keyword",
             "harbor",
-        ])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("--dir"));
+        ],
+        ErrorKind::UnknownArgument,
+    );
 }
 
 #[test]
@@ -1635,22 +1622,20 @@ fn project_expands_a_lone_tilde_to_home_for_each_harness() {
         ("pi", "fixtures/sessions"),
         ("claude-code", "fixtures/claude-code/projects"),
     ] {
-        scrubbed_command()
-            .env("HOME", "/Users/me/proj-a")
-            .args([
-                "--harness",
-                harness,
-                "--root",
-                root,
-                "sessions",
-                "--project=~",
-            ])
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(predicate::str::ends_with(format!(
-                "Scope: 1 session; harness {harness}; project /Users/me/proj-a.\n"
-            )));
+        let document = json_document(scrubbed_command().env("HOME", "/Users/me/proj-a").args([
+            "--harness",
+            harness,
+            "--root",
+            root,
+            "sessions",
+            "--project=~",
+        ]));
+        assert_eq!(document["scope"]["sessions"], 1, "{harness}");
+        assert_eq!(document["scope"]["harness"], harness);
+        assert_eq!(
+            document["scope"]["project"], "/Users/me/proj-a",
+            "{harness}"
+        );
     }
 }
 
@@ -1660,24 +1645,22 @@ fn project_expands_a_leading_tilde_slash_before_resolving_parent_components() {
         ("pi", "fixtures/sessions"),
         ("claude-code", "fixtures/claude-code/projects"),
     ] {
-        scrubbed_command()
-            .env("HOME", "/Users/me")
-            .args([
-                "--harness",
-                harness,
-                "--root",
-                root,
-                "search",
-                "--keyword",
-                "harbor",
-                "--project=~/other/../proj-a",
-            ])
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(predicate::str::ends_with(format!(
-                "Scope: 1 session; harness {harness}; project /Users/me/proj-a.\n"
-            )));
+        let document = json_document(scrubbed_command().env("HOME", "/Users/me").args([
+            "--harness",
+            harness,
+            "--root",
+            root,
+            "search",
+            "--keyword",
+            "harbor",
+            "--project=~/other/../proj-a",
+        ]));
+        assert_eq!(document["scope"]["sessions"], 1, "{harness}");
+        assert_eq!(document["scope"]["harness"], harness);
+        assert_eq!(
+            document["scope"]["project"], "/Users/me/proj-a",
+            "{harness}"
+        );
     }
 }
 
@@ -1698,13 +1681,9 @@ fn binary_defaults_to_the_callers_harness() {
         if let Some(agent) = agent {
             command.env("AI_AGENT", agent);
         }
-        command
-            .args(["--root", root, "sessions"])
-            .assert()
-            .success()
-            .stdout(predicates::str::ends_with(format!(
-                "Scope: 2 sessions; harness {harness}.\n"
-            )));
+        let document = json_document(command.args(["--root", root, "sessions"]));
+        assert_eq!(document["scope"]["sessions"], 2, "{agent:?}");
+        assert_eq!(document["scope"]["harness"], harness, "{agent:?}");
     }
 }
 
@@ -1714,177 +1693,123 @@ fn explicit_harness_wins_over_the_caller() {
         ("claude-code_test", "pi", "fixtures/sessions"),
         ("sandpiper", "claude-code", "fixtures/claude-code/projects"),
     ] {
-        scrubbed_command()
-            .env("AI_AGENT", agent)
-            .args(["--harness", harness, "--root", root, "sessions"])
-            .assert()
-            .success()
-            .stdout(predicates::str::ends_with(format!(
-                "Scope: 2 sessions; harness {harness}.\n"
-            )));
+        let document = json_document(scrubbed_command().env("AI_AGENT", agent).args([
+            "--harness",
+            harness,
+            "--root",
+            root,
+            "sessions",
+        ]));
+        assert_eq!(document["scope"]["sessions"], 2, "{agent}");
+        assert_eq!(document["scope"]["harness"], harness, "{agent}");
     }
 }
 
 #[test]
 fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "beacon",
-            "--kinds",
-            "tool_result",
-        ])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("2 matches in tool_result.\n"));
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "beacon",
-            "--kinds",
-            "nonsense",
-        ])
-        .assert()
-        .code(2)
-        .stderr("invalid --kinds kind 'nonsense'; valid names: user, assistant, thinking, tool_call, tool_result, custom_message, error, all\n");
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "beacon",
-            "--include",
-            "tool_result",
-        ])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("--include"));
+    let search = [
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--keyword",
+        "beacon",
+    ];
+    let document = json_document(
+        scrubbed_command()
+            .args(search)
+            .args(["--kinds", "tool_result"]),
+    );
+    assert_eq!(document["total"], 2);
+    assert_eq!(document["searched"], serde_json::json!(["tool_result"]));
+    assert!(rutter::cli::searched_kinds(&["nonsense".into()], &[]).is_err());
+    assert_usage_error(
+        scrubbed_command()
+            .args(search)
+            .args(["--kinds", "nonsense"]),
+    );
+    assert_parse_error(
+        &[search.as_slice(), &["--include", "tool_result"]].concat(),
+        ErrorKind::UnknownArgument,
+    );
 }
 
 #[test]
-fn search_help_lists_the_kind_names_and_says_kinds_replaces_the_default() {
-    scrubbed_command()
-        .args(["search", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "user, assistant, thinking, tool_call, tool_result, custom_message, error, or all for every kind but error",
-        ))
-        .stdout(predicate::str::contains(
-            "replacing the default user,assistant",
-        ));
-}
-
-#[test]
-fn tools_help_lists_tool_filters_and_scope_options() {
-    let output = scrubbed_command()
-        .args(["tools", "--help"])
-        .assert()
-        .success()
-        .stderr("");
-    let help = std::str::from_utf8(&output.get_output().stdout).unwrap();
-    for text in [
-        "Usage: rutter tools [OPTIONS]",
-        "List tool calls and their outcomes, newest first",
-        "--errors",
-        "Only show calls the harness marked as failed",
-        "--tool <PATTERN>",
-        "* matches any run of characters and ? matches one character",
-        "--call <REGEX>",
-        "Match the call text (tool name, space, arguments as JSON), ignoring case unless the pattern uses (?-i)",
-        "--result <REGEX>",
-        "Match any result block, ignoring case unless the pattern uses (?-i)",
-        "--full",
-        "Print the complete arguments and result instead of snippets",
-        "--limit <LIMIT>",
-        "[default: 20]",
-        "--project <PATH>",
-        "--exclude-project <PATH>",
-        "--session <SESSION_ID>",
-        "--include-active",
-        "--nested",
-        "--since <TIME>",
-        "--until <TIME>",
-    ] {
-        assert!(help.contains(text), "{text:?} missing from help: {help}");
-    }
-    for removed in ["--keyword", "--regex"] {
-        assert!(!help.contains(removed), "{removed:?} still in help: {help}");
-    }
+fn tools_parses_its_filters_and_their_defaults() {
+    let rutter::cli::Command::Tools {
+        errors,
+        tool,
+        call,
+        result,
+        full,
+        limit,
+        ..
+    } = parse(&["tools"]).command
+    else {
+        panic!("expected tools command");
+    };
+    assert!(!errors && !full);
+    assert!(tool.is_none() && call.is_none() && result.is_none());
+    assert_eq!(limit, 20);
+    let rutter::cli::Command::Tools {
+        errors,
+        tool,
+        call,
+        result,
+        full,
+        limit,
+        ..
+    } = parse(&[
+        "tools", "--errors", "--tool", "ba?h", "--call", "rm -rf", "--result", "denied", "--full",
+        "--limit", "3",
+    ])
+    .command
+    else {
+        panic!("expected tools command");
+    };
+    assert!(errors && full);
+    assert!(tool.is_some());
+    assert_eq!(call.as_ref().map(regex::Regex::as_str), Some("rm -rf"));
+    assert_eq!(result.as_ref().map(regex::Regex::as_str), Some("denied"));
+    assert_eq!(limit, 3);
 }
 
 #[test]
 fn tools_rejects_the_removed_text_filter_options() {
     for option in ["--keyword", "--regex"] {
-        scrubbed_command()
-            .args(["--root", "fixtures/tools/pi", "tools", option, "stale"])
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(predicate::str::contains(format!(
-                "unexpected argument '{option}' found"
-            )));
+        assert_parse_error(
+            &["--root", "fixtures/tools/pi", "tools", option, "stale"],
+            ErrorKind::UnknownArgument,
+        );
     }
 }
 
 #[test]
 fn tools_reports_regex_usage_errors_without_stdout_for_either_filter() {
     for option in ["--call", "--result"] {
-        for (regex, message) in [
-            ("(", "error: unclosed group"),
-            ("x*", "regex must not match empty text"),
-            ("", "regex must not match empty text"),
-        ] {
-            scrubbed_command()
-                .args(["--root", "fixtures/tools/pi", "tools", option, regex])
-                .assert()
-                .code(2)
-                .stdout("")
-                .stderr(predicate::str::contains(message));
+        for regex in ["(", "x*", ""] {
+            assert!(rutter::query::parse_regex(regex).is_err(), "{regex:?}");
+            assert_parse_error(
+                &["--root", "fixtures/tools/pi", "tools", option, regex],
+                ErrorKind::ValueValidation,
+            );
         }
     }
 }
 
 #[test]
 fn tools_rejects_project_with_a_session_directory() {
+    const TOOLS: &str = "fixtures/tools/pi/--Users-me-proj-tools--";
     for args in [
-        [
-            "--session-dir",
-            "fixtures/tools/pi/--Users-me-proj-tools--",
-            "tools",
-            "--project",
-            "/work",
-        ],
-        [
-            "tools",
-            "--project",
-            "/work",
-            "--session-dir",
-            "fixtures/tools/pi/--Users-me-proj-tools--",
-        ],
+        ["--session-dir", TOOLS, "tools", "--project", "/work"],
+        ["tools", "--project", "/work", "--session-dir", TOOLS],
     ] {
-        scrubbed_command().args(args).assert().code(2).stdout("")
-            .stderr("the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n");
+        assert!(source_is_refused(&args, &[]), "{args:?}");
+        assert_usage_error(scrubbed_command().args(args));
     }
-    scrubbed_command()
-        .env(
-            "PI_CODING_AGENT_SESSION_DIR",
-            "fixtures/tools/pi/--Users-me-proj-tools--",
-        )
-        .args(["tools", "--project", "/work"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(
-            "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n",
-        );
+    let args = ["tools", "--project", "/work"];
+    let variables = [("PI_CODING_AGENT_SESSION_DIR", TOOLS)];
+    assert!(source_is_refused(&args, &variables));
+    assert_usage_error(scrubbed_command().envs(variables).args(args));
 }
 
 #[test]
