@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-133.md
++++ b/RUTTER-133.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Typed library errors: thiserror in the library, anyhow in the binary"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: USER
+ created_at: 2026-12-03T20:23:29.704Z
+-updated_at: 2026-12-03T20:23:29.704Z
++updated_at: 2026-12-03T20:23:29.898Z
+ ---
+ 
+ # Typed library errors: thiserror in the library, anyhow in the binary
+ 
+ Sprint 19 decision 24.
++
++---
++
++# Activity Log
++
++## 2026-12-03T20:23:29.898Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT
