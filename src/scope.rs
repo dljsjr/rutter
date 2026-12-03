@@ -1,4 +1,4 @@
-use crate::harness::Harness;
+use crate::harness::{Harness, Listing};
 use regex::{Regex, RegexBuilder};
 use std::fs;
 use std::io::{self, BufRead};
@@ -12,7 +12,7 @@ pub struct SessionFile {
     pub parent: Option<String>,
 }
 
-fn read_or_missing<T>(result: io::Result<T>, path: &Path) -> anyhow::Result<Option<T>> {
+pub(crate) fn read_or_missing<T>(result: io::Result<T>, path: &Path) -> anyhow::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -140,9 +140,9 @@ fn nested_files(harness: Harness, parent: &SessionFile) -> anyhow::Result<Vec<Se
     Ok(files)
 }
 
-pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
-    let mut files = match &source.location {
-        Location::SessionDir(directory) => session_files(source.harness, directory, None)?,
+fn folder_files(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    match &source.location {
+        Location::SessionDir(directory) => session_files(source.harness, directory, None),
         Location::Root(root) => {
             let mut files = Vec::new();
             for entry in read_dir_or_empty(root)? {
@@ -163,25 +163,41 @@ pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
                     Some(&project_dir),
                 )?);
             }
-            files
+            Ok(files)
         }
+    }
+}
+
+pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+    let mut files = match source.harness.listing(&source.location)? {
+        Listing::Files(files) => files
+            .into_iter()
+            .filter(|file| file.parent.is_none())
+            .collect(),
+        Listing::ProjectFolders => folder_files(source)?,
     };
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
 
 pub fn list_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
-    let mut files = list(source)?;
-    let mut nested = Vec::new();
-    for parent in &files {
-        let directory = parent.path.with_extension("");
-        if read_or_missing(fs::symlink_metadata(&directory), &directory)?
-            .is_some_and(|metadata| metadata.is_dir())
-        {
-            nested.extend(nested_files(source.harness, parent)?);
+    let mut files = match source.harness.listing(&source.location)? {
+        Listing::Files(files) => files,
+        Listing::ProjectFolders => {
+            let mut files = list(source)?;
+            let mut nested = Vec::new();
+            for parent in &files {
+                let directory = parent.path.with_extension("");
+                if read_or_missing(fs::symlink_metadata(&directory), &directory)?
+                    .is_some_and(|metadata| metadata.is_dir())
+                {
+                    nested.extend(nested_files(source.harness, parent)?);
+                }
+            }
+            files.extend(nested);
+            files
         }
-    }
-    files.extend(nested);
+    };
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }

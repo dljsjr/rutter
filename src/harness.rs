@@ -1,4 +1,5 @@
 pub mod claude_code;
+mod codex;
 mod json;
 mod pi;
 
@@ -9,7 +10,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use crate::block::Kind;
-use crate::scope::Location;
+use crate::scope::{Location, SessionFile};
 
 pub type Environment<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
 
@@ -17,6 +18,7 @@ pub type Environment<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
 pub enum Harness {
     Pi,
     ClaudeCode,
+    Codex,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,20 +83,39 @@ pub enum FileRead {
     Read { session: Option<SessionRow> },
 }
 
+/// How the files of a source are found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Listing {
+    /// A root has one folder for each project, and nested sessions lie below their session.
+    ProjectFolders,
+    /// Every session file of the source, nested sessions included.
+    Files(Vec<SessionFile>),
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ActiveCaller {
     pub ids: Vec<String>,
     pub file: Option<PathBuf>,
 }
 
+fn open(path: &Path) -> io::Result<Box<dyn BufRead>> {
+    let file = File::open(path)?;
+    if path.extension().is_some_and(|extension| extension == "zst") {
+        let decoder = ruzstd::decoding::StreamingDecoder::new(BufReader::new(file))
+            .map_err(io::Error::other)?;
+        Ok(Box::new(BufReader::new(decoder)))
+    } else {
+        Ok(Box::new(BufReader::new(file)))
+    }
+}
+
 fn read_lines(path: &Path, mut visit: impl FnMut(&str)) -> anyhow::Result<bool> {
     let read_error = |error| anyhow::anyhow!("cannot read {}: {error}", path.display());
-    let file = match File::open(path) {
-        Ok(file) => file,
+    let mut reader = match open(path) {
+        Ok(reader) => reader,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(read_error(error)),
     };
-    let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     while reader.read_until(b'\n', &mut line).map_err(read_error)? != 0 {
         if let Ok(text) = std::str::from_utf8(&line) {
@@ -116,6 +137,7 @@ impl std::fmt::Display for Harness {
         formatter.write_str(match self {
             Self::Pi => "pi",
             Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
         })
     }
 }
@@ -132,7 +154,7 @@ impl Harness {
                     session: reader.finish(&mut visit),
                 })
             }
-            Self::ClaudeCode => {
+            Self::ClaudeCode | Self::Codex => {
                 let mut reader = claude_code::Reader::default();
                 if !read_lines(path, |line| reader.line(line, &mut visit))? {
                     return Ok(FileRead::Missing);
@@ -144,21 +166,31 @@ impl Harness {
         }
     }
 
-    pub fn starts_session(self, first_line: &str) -> bool {
-        let Ok(object) =
-            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(first_line)
-        else {
-            return false;
-        };
+    pub fn listing(self, location: &Location) -> anyhow::Result<Listing> {
         match self {
-            Self::Pi => object.get("type").and_then(serde_json::Value::as_str) == Some("session"),
-            Self::ClaudeCode => object.contains_key("sessionId"),
+            Self::Pi | Self::ClaudeCode => Ok(Listing::ProjectFolders),
+            Self::Codex => codex::list(location).map(Listing::Files),
+        }
+    }
+
+    pub fn starts_session(self, first_line: &str) -> bool {
+        let object =
+            || serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(first_line).ok();
+        match self {
+            Self::Pi => object().is_some_and(|object| {
+                object.get("type").and_then(serde_json::Value::as_str) == Some("session")
+            }),
+            Self::ClaudeCode => object().is_some_and(|object| object.contains_key("sessionId")),
+            Self::Codex => codex::starts_session(first_line),
         }
     }
 
     pub fn detect(env: &Environment<'_>) -> Self {
-        match env("AI_AGENT").as_deref().and_then(|value| value.to_str()) {
-            Some(value) if value.starts_with("claude-code") => Self::ClaudeCode,
+        let set = |variable| env(variable).filter(|value| !value.is_empty());
+        match set("AI_AGENT").as_deref().map(|value| value.to_str()) {
+            Some(Some(value)) if value.starts_with("claude-code") => Self::ClaudeCode,
+            Some(Some(value)) if value.starts_with("codex") => Self::Codex,
+            None if set("CODEX_THREAD_ID").is_some() => Self::Codex,
             _ => Self::Pi,
         }
     }
@@ -166,7 +198,7 @@ impl Harness {
     pub fn active_caller(self, env: &Environment<'_>) -> ActiveCaller {
         let variable = match self {
             Self::Pi => "PI_SESSION_ID",
-            Self::ClaudeCode => "CLAUDE_CODE_SESSION_ID",
+            Self::ClaudeCode | Self::Codex => "CLAUDE_CODE_SESSION_ID",
         };
         let ids = env(variable)
             .and_then(|value| value.into_string().ok())
@@ -175,7 +207,7 @@ impl Harness {
             .collect();
         let file = match self {
             Self::Pi => pi::caller_file(env),
-            Self::ClaudeCode => None,
+            Self::ClaudeCode | Self::Codex => None,
         };
         ActiveCaller { ids, file }
     }
@@ -202,13 +234,14 @@ impl Harness {
                 }
             }
             Self::ClaudeCode => Location::Root(home.join(".claude/projects")),
+            Self::Codex => Location::Root(store_path("CODEX_HOME").unwrap_or(home.join(".codex"))),
         }
     }
 
     pub fn session_id(self, stem: &str) -> String {
         match self {
             Self::Pi => stem.split_once('_').map_or(stem, |(_, id)| id).to_owned(),
-            Self::ClaudeCode => stem.to_owned(),
+            Self::ClaudeCode | Self::Codex => stem.to_owned(),
         }
     }
 
@@ -229,7 +262,7 @@ impl Harness {
                     .unwrap_or(absolute)
                     .replace(['/', '\\', ':'], "-")
             ),
-            Self::ClaudeCode => absolute
+            Self::ClaudeCode | Self::Codex => absolute
                 .chars()
                 .map(|character| {
                     if character.is_ascii_alphanumeric()

@@ -468,6 +468,27 @@ fn default_agent_follows_the_calling_harness() {
 }
 
 #[test]
+fn a_codex_caller_installs_into_the_agents_folder_by_default() {
+    for variables in [
+        [("AI_AGENT", "codex"), ("CODEX_THREAD_ID", "")],
+        [
+            ("AI_AGENT", ""),
+            ("CODEX_THREAD_ID", "01a00000-0000-7000-8000-000000000001"),
+        ],
+    ] {
+        let sandbox = Sandbox::new();
+        let destination = sandbox.path("work/.agents/skills/rutter");
+        sandbox
+            .install(&[])
+            .envs(variables)
+            .assert()
+            .success()
+            .stdout(format!("{}: installed\n", destination.display()));
+        assert_eq!(tree(&destination), skill_tree(), "{variables:?}");
+    }
+}
+
+#[test]
 fn several_agents_install_into_each_folder_once() {
     let sandbox = Sandbox::new();
     let agents = sandbox.path("work/.agents/skills/rutter");

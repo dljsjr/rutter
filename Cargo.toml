@@ -29,6 +29,7 @@ memchr = "2.8.3"
 icu_normalizer = "2.4.0"
 jiff = "0.2"
 toon-format = { version = "0.7.0", default-features = false }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

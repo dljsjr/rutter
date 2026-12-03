@@ -66,7 +66,7 @@ impl Agent {
     pub fn caller(env: &Environment<'_>) -> Self {
         match Harness::detect(env) {
             Harness::ClaudeCode => Self::ClaudeCode,
-            Harness::Pi => Self::Agents,
+            Harness::Pi | Harness::Codex => Self::Agents,
         }
     }
 

@@ -180,3 +180,90 @@ fn caller_detection_follows_ai_agent() {
         assert_eq!(Harness::detect(&env), expected, "{value:?}");
     }
 }
+
+#[test]
+fn harness_option_accepts_codex_and_names_it_codex() {
+    use clap::Parser;
+    let cli =
+        rutter::cli::Cli::try_parse_from(["rutter", "--harness", "codex", "sessions"]).unwrap();
+    assert_eq!(cli.harness, Some(Harness::Codex));
+    assert_eq!(Harness::Codex.to_string(), "codex");
+}
+
+#[test]
+fn caller_detection_selects_codex_from_ai_agent_or_from_codex_thread_id_without_ai_agent() {
+    for (agent, thread, expected) in [
+        (Some("codex"), None, Harness::Codex),
+        (Some("codex_cli"), None, Harness::Codex),
+        (Some("codex"), Some("thread"), Harness::Codex),
+        (None, Some("thread"), Harness::Codex),
+        (Some(""), Some("thread"), Harness::Codex),
+        (None, Some(""), Harness::Pi),
+        (Some(""), Some(""), Harness::Pi),
+        (Some("pi"), Some("thread"), Harness::Pi),
+        (Some("sandpiper"), Some("thread"), Harness::Pi),
+        (Some("claude-code"), Some("thread"), Harness::ClaudeCode),
+        (Some("unknown"), Some("thread"), Harness::Pi),
+        (Some("not-codex"), None, Harness::Pi),
+    ] {
+        let env = |name: &str| match name {
+            "AI_AGENT" => agent.map(Into::into),
+            "CODEX_THREAD_ID" => thread.map(Into::into),
+            _ => None,
+        };
+        assert_eq!(Harness::detect(&env), expected, "{agent:?}, {thread:?}");
+    }
+}
+
+#[test]
+fn codex_default_source_is_codex_home_with_tilde_expanded_otherwise_dot_codex() {
+    use rutter::scope::Location;
+    for (codex_home, expected) in [
+        (None, "/home/test/.codex"),
+        (Some(""), "/home/test/.codex"),
+        (Some("/custom/codex"), "/custom/codex"),
+        (Some("~"), "/home/test"),
+        (Some("~/codex-home"), "/home/test/codex-home"),
+        (Some("~me/codex"), "~me/codex"),
+        (Some("relative/codex"), "relative/codex"),
+    ] {
+        let env = |name: &str| match name {
+            "HOME" => Some("/home/test".into()),
+            "CODEX_HOME" => codex_home.map(Into::into),
+            _ => None,
+        };
+        assert_eq!(
+            Harness::Codex.default_location(&env),
+            Location::Root(expected.into()),
+            "{codex_home:?}"
+        );
+    }
+}
+
+#[test]
+fn codex_starts_sessions_only_with_a_session_meta_line() {
+    for (line, expected) in [
+        (
+            r#"{"timestamp":"t","ordinal":0,"type":"session_meta","payload":{"id":"one","cwd":"/w"}}"#,
+            true,
+        ),
+        (
+            r#"{"timestamp":"t","type":"session_meta","payload":{"id":"one"}}"#,
+            true,
+        ),
+        (r#"{"type":"session_meta"}"#, false),
+        (
+            r#"{"type":"response_item","payload":{"type":"message"}}"#,
+            false,
+        ),
+        (r#"{"type":"session_meta","payload":"text"}"#, false),
+        (r#"{"type":"session"}"#, false),
+        (r#"{"sessionId":"one"}"#, false),
+        (r#"[{"type":"session_meta"}]"#, false),
+        ("null", false),
+        ("{invalid", false),
+        ("", false),
+    ] {
+        assert_eq!(Harness::Codex.starts_session(line), expected, "{line:?}");
+    }
+}

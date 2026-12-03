@@ -1,12 +1,15 @@
 use assert_cmd::Command;
 
-const CALLER_VARIABLES: [&str; 6] = [
+const CALLER_VARIABLES: [&str; 9] = [
     "AI_AGENT",
     "PI_SESSION_ID",
     "PI_SESSION_FILE",
     "PI_CODING_AGENT_DIR",
     "PI_CODING_AGENT_SESSION_DIR",
     "CLAUDE_CODE_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_HOME",
 ];
 
 /// The `rutter` binary with the caller's harness, session store and active
