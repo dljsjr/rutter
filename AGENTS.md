@@ -39,6 +39,8 @@ Keep documentation accurate as design and behavior change. Update it in the same
 
 The product is the `rutter` crate.
 
+Library code returns typed errors made with `thiserror`, whose variants carry the facts as fields. Only `src/main.rs` uses `anyhow`. The exit status comes from the error's type: errors of the command line exit with 2, all others with 1.
+
 Use real producer contracts to establish invariants. Check external inputs once at the boundary. Do not add downstream guards for impossible states fabricated by tests.
 
 Check the crate with all three commands before every commit. Each must pass with no warnings.
