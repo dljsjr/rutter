@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-128.md
++++ b/RUTTER-128.md
+@@ -1,14 +1,23 @@
+ ---
+ title: "Codex documentation and skill, with references/codex.md"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-12-03T00:44:39.758Z
+-updated_at: 2026-12-03T00:44:39.758Z
++updated_at: 2026-12-03T17:07:59.210Z
+ ---
+ 
+ # Codex documentation and skill, with references/codex.md
+ 
+ Sprint 19; the lead.
++
++---
++
++# Activity Log
++
++## 2026-12-03T17:07:59.210Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT
