@@ -1,8 +1,9 @@
 use assert_cmd::Command;
-use predicates::prelude::*;
 use serde_json::{Value, json};
 
 mod common;
+
+use common::{assert_usage_error, json_document};
 
 fn fixture_search() -> Command {
     let mut command = common::scrubbed_command();
@@ -19,7 +20,7 @@ fn regex_folds_unicode_case_unless_the_pattern_turns_it_off() {
         ("(?-i)école", vec![]),
         ("(?-i)ÉCOLE", vec!["b6"]),
     ] {
-        let report = json_report(fixture_search().args(["--regex", pattern]));
+        let report = json_document(fixture_search().args(["--regex", pattern]));
         assert_eq!(entry_ids(&report), entries, "{pattern}");
     }
 }
@@ -27,14 +28,9 @@ fn regex_folds_unicode_case_unless_the_pattern_turns_it_off() {
 #[test]
 fn regex_matches_original_text_without_compatibility_normalization() {
     for (pattern, entries) in [("fullwidth", vec![]), ("ｆｕｌｌｗｉｄｔｈ", vec!["a5"])] {
-        let report = json_report(fixture_search().args(["--regex", pattern]));
+        let report = json_document(fixture_search().args(["--regex", pattern]));
         assert_eq!(entry_ids(&report), entries, "{pattern}");
     }
-}
-
-fn json_report(command: &mut Command) -> Value {
-    let output = command.arg("--format=json").assert().success().stderr("");
-    serde_json::from_slice(&output.get_output().stdout).unwrap()
 }
 
 fn entry_ids(report: &Value) -> Vec<&str> {
@@ -87,7 +83,7 @@ fn regex_dot_matches_across_line_breaks_only_with_dotall() {
         ("first.+second", vec![]),
         ("(?s)first.+second", vec!["entry"]),
     ] {
-        let report = json_report(&mut with_session_dir(root.path(), pattern));
+        let report = json_document(&mut with_session_dir(root.path(), pattern));
         assert_eq!(entry_ids(&report), entries, "{pattern}");
     }
 }
@@ -100,7 +96,7 @@ fn regex_snippet_uses_the_first_match_after_multibyte_text() {
         &root.path().join("sample.jsonl"),
         &[pi_message("entry", "2026-01-01T00:00:00Z", json!(text))],
     );
-    let report = json_report(&mut with_session_dir(root.path(), r"mark\d"));
+    let report = json_document(&mut with_session_dir(root.path(), r"mark\d"));
     assert_eq!(
         report["hits"][0]["snippet"],
         format!("…{}mark1{}…", "界".repeat(60), "z".repeat(95))
@@ -118,7 +114,7 @@ fn regex_repetition_matches_once_per_block_that_contains_an_x() {
             pi_message("without", timestamp, json!("aaaa")),
         ],
     );
-    let report = json_report(&mut with_session_dir(root.path(), "x+"));
+    let report = json_document(&mut with_session_dir(root.path(), "x+"));
     assert_eq!(entry_ids(&report), ["letters"]);
     assert_eq!(report["total"], 1);
 }
@@ -169,7 +165,7 @@ fn regex_orders_by_timestamp_then_session_entry_file_and_block_and_limits_hits()
         "needle needle needle",
     ];
     for limit in ["4", "20"] {
-        let report = json_report(
+        let report = json_document(
             common::scrubbed_command()
                 .arg("--root")
                 .arg(root.path())
@@ -189,7 +185,7 @@ fn regex_orders_by_timestamp_then_session_entry_file_and_block_and_limits_hits()
 
 #[test]
 fn regex_counts_matching_blocks_in_each_unsearched_kind() {
-    let report = json_report(fixture_search().args([
+    let report = json_document(fixture_search().args([
         "--regex",
         "harb[ou]r",
         "--kinds",
@@ -212,7 +208,7 @@ fn regex_counts_matching_blocks_in_each_unsearched_kind() {
 
 #[test]
 fn regex_time_range_is_inclusive_at_since_and_exclusive_at_until_for_both_counts() {
-    let report = json_report(fixture_search().args([
+    let report = json_document(fixture_search().args([
         "--regex",
         "garden|harb[ou]r",
         "--exclude",
@@ -265,7 +261,7 @@ fn regex_honors_project_and_nested_filters_for_both_harnesses() {
             if nested {
                 command.arg("--nested");
             }
-            let report = json_report(&mut command);
+            let report = json_document(&mut command);
             let expected = if nested && project == "/Users/me/proj-a" {
                 entries.as_slice()
             } else {
@@ -283,45 +279,54 @@ fn regex_honors_project_and_nested_filters_for_both_harnesses() {
     }
 }
 
+fn toon_document(command: &mut Command) -> Value {
+    let output = command.arg("--format=toon").assert().success().stderr("");
+    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
+    toon_format::decode_default(text).unwrap()
+}
+
 #[test]
-fn regex_text_has_no_score_and_json_and_toon_keep_a_null_score_key() {
-    let run = |format| {
-        let output = fixture_search()
-            .args([
-                "--regex",
-                "twin harb[ou]r",
-                "--limit",
-                "1",
-                "--format",
-                format,
-            ])
-            .assert()
-            .success()
-            .stderr("");
-        String::from_utf8(output.get_output().stdout.clone()).unwrap()
+fn regex_hits_have_no_score_and_json_and_toon_keep_a_null_score_key() {
+    let command = || {
+        let mut command = fixture_search();
+        command.args(["--regex", "twin harb[ou]r", "--limit", "1"]);
+        command
     };
-    assert_eq!(
-        run("text"),
-        concat!(
-            "1. 2026-01-02T09:00:03.000Z  user  session aaaaaaaa-0000-4000-8000-000000000001  entry a13\n",
-            "    Twin harbor signal.\n\n",
-            "Showing 1 of 2 matches in user, assistant.\n",
-            "Not searched: thinking 0, tool_call 0, tool_result 0, custom_message 0.\n",
-            "Scope: 2 sessions; harness pi.\n"
-        )
-    );
-    let json: Value = serde_json::from_str(&run("json")).unwrap();
-    let toon: Value = toon_format::decode_default(&run("toon")).unwrap();
-    for report in [&json, &toon] {
-        assert_eq!(report["schema_version"], 1);
-        assert_eq!(report["hits"][0].get("score"), Some(&Value::Null));
-    }
+    let json = json_document(&mut command());
+    let toon = toon_document(&mut command());
     assert_eq!(toon, json);
+    assert_eq!(
+        json,
+        json!({
+            "schema_version": 1,
+            "hits": [{
+                "session_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "entry_id": "a13",
+                "timestamp": "2026-01-02T09:00:03.000Z",
+                "kind": "user",
+                "score": null,
+                "snippet": "Twin harbor signal."
+            }],
+            "total": 2,
+            "searched": ["user", "assistant"],
+            "not_searched": [
+                {"kind":"thinking", "count":0},
+                {"kind":"tool_call", "count":0},
+                {"kind":"tool_result", "count":0},
+                {"kind":"custom_message", "count":0}
+            ],
+            "scope": {
+                "sessions": 2, "harness": "pi", "project": null, "exclude_projects": [],
+                "session": null, "since": null, "until": null, "nested": false,
+                "active_excluded": false
+            }
+        })
+    );
 }
 
 #[test]
 fn a_regex_that_can_never_match_is_allowed() {
-    let report = json_report(fixture_search().args(["--regex", "[a&&b]"]));
+    let report = json_document(fixture_search().args(["--regex", "[a&&b]"]));
     assert!(entry_ids(&report).is_empty());
     assert_eq!(report["total"], 0);
 }
@@ -329,11 +334,7 @@ fn a_regex_that_can_never_match_is_allowed() {
 #[test]
 fn regex_rejects_patterns_that_can_match_empty_text() {
     for pattern in ["^", "x*", "(?:|x)", ""] {
-        fixture_search()
-            .args(["--regex", pattern])
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(predicate::str::contains("regex must not match empty text"));
+        assert!(rutter::query::parse_regex(pattern).is_err(), "{pattern}");
+        assert_usage_error(fixture_search().args(["--regex", pattern]));
     }
 }
