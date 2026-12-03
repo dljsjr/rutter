@@ -958,7 +958,7 @@ fn a_command_that_ends_after_the_output_of_its_exec_call_changes_nothing() {
 }
 
 #[test]
-fn an_outcome_without_a_matching_call_belongs_to_the_latest_open_exec_call() {
+fn an_outcome_without_a_matching_call_belongs_to_the_latest_exec_call_that_is_still_open() {
     let second_call = EXEC_CALL
         .replace("call_harbor_ls", "call_harbor_cat")
         .replace(r#""ordinal":15"#, r#""ordinal":16"#);
@@ -971,12 +971,19 @@ fn an_outcome_without_a_matching_call_belongs_to_the_latest_open_exec_call() {
         "failed",
         "cat: garden: No such file\n",
     );
+    let after_close = command_execution(
+        20,
+        "exec-0e86-0000-4000-8000-000000000020",
+        "failed",
+        "ls: harbor: Permission denied\n",
+    );
     let rows = rows(&[
         META,
         EXEC_CALL,
         &second_call,
         &failed,
         &second_output,
+        &after_close,
         EXEC_OUTPUT,
     ]);
     let second: Vec<_> = rows
@@ -1005,10 +1012,16 @@ fn an_outcome_without_a_matching_call_belongs_to_the_latest_open_exec_call() {
             (
                 "18",
                 "call_harbor_ls",
-                false,
+                true,
                 "Script completed\nWall time 0.0 seconds\nOutput:\n"
             ),
-            ("18", "call_harbor_ls", false, "harbor.txt\n"),
+            ("18", "call_harbor_ls", true, "harbor.txt\n"),
+            (
+                "18",
+                "call_harbor_ls",
+                true,
+                "ls: harbor: Permission denied\n"
+            ),
         ]
     );
 }
@@ -1146,6 +1159,8 @@ fn the_two_error_kinds_that_codex_treats_as_no_failure_of_the_turn_give_no_error
             .count();
         assert_eq!(errors, usize::from(block), "{info}");
     }
+    let empty = task_complete(serde_json::json!({"message": "", "codex_error_info": "other"}));
+    assert_eq!(rows(&[META, &empty]), []);
 }
 
 #[test]
@@ -1182,6 +1197,104 @@ fn a_compacted_line_is_a_compaction_mark_that_keeps_no_entry_and_gives_no_block(
             ),
             block("16", 1, Kind::Assistant, "Bright garden lantern."),
             block("16", 2, Kind::Assistant, "Quiet harbor wall."),
+        ]
+    );
+}
+
+/// The line without its ordinal, as Codex wrote lines before 0.147.
+fn without_ordinal(line: &str) -> String {
+    let mut value: serde_json::Value = serde_json::from_str(line).unwrap();
+    value.as_object_mut().unwrap().remove("ordinal");
+    value.to_string()
+}
+
+#[test]
+fn a_file_without_ordinals_reads_every_kind_and_mark_as_a_paginated_file_does() {
+    let failed = command_execution(
+        17,
+        "exec-0e86-0000-4000-8000-000000000017",
+        "failed",
+        "cat: harbor-missing.txt: No such file or directory\n",
+    );
+    let reasoning = r#"{"timestamp":"2026-12-03T00:16:13.025Z","ordinal":14,"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Legacy harbor summary."}],"encrypted_content":"gAAAAAencrypted-placeholder"}}"#;
+    let error = task_complete(serde_json::json!({"message": "Harbor turn failed."}));
+    let compacted = r#"{"timestamp":"2026-12-03T00:23:25.028Z","ordinal":40,"type":"compacted","payload":{"message":"","replacement_history":[]}}"#;
+    let paginated = [
+        META,
+        CONTEXT,
+        USER,
+        HOOK,
+        reasoning,
+        ASSISTANT,
+        EXEC_CALL,
+        &failed,
+        EXEC_OUTPUT,
+        &error,
+        compacted,
+    ];
+    let legacy: Vec<String> = paginated.iter().map(|line| without_ordinal(line)).collect();
+    let legacy: Vec<&str> = legacy.iter().map(String::as_str).collect();
+    let by_line: Vec<Read> = rows(&paginated)
+        .into_iter()
+        .map(|row| {
+            let line = |ordinal: &str| {
+                let index = paginated
+                    .iter()
+                    .position(|line| line.contains(&format!("\"ordinal\":{ordinal},")))
+                    .unwrap();
+                (index + 1).to_string()
+            };
+            match row {
+                Read::Entry {
+                    id,
+                    parent,
+                    timestamp,
+                    kind,
+                } => Read::Entry {
+                    id: line(&id),
+                    parent: parent.as_deref().map(line),
+                    timestamp,
+                    kind,
+                },
+                Read::Block {
+                    entry,
+                    ordinal,
+                    kind,
+                    text,
+                    tool,
+                } => Read::Block {
+                    entry: line(&entry),
+                    ordinal,
+                    kind,
+                    text,
+                    tool,
+                },
+            }
+        })
+        .collect();
+    let read = rows(&legacy);
+    assert_eq!(read, by_line);
+    let kinds: std::collections::BTreeSet<String> = read
+        .iter()
+        .map(|row| match row {
+            Read::Entry { kind, .. } => kind.clone(),
+            Read::Block { kind, .. } => kind.to_string(),
+        })
+        .collect();
+    assert_eq!(
+        kinds.into_iter().collect::<Vec<_>>(),
+        [
+            "Boundary(Compaction { first_kept: None })",
+            "Message(Assistant)",
+            "Message(User)",
+            "Other",
+            "assistant",
+            "custom_message",
+            "error",
+            "thinking",
+            "tool_call",
+            "tool_result",
+            "user"
         ]
     );
 }
