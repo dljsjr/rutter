@@ -4,7 +4,7 @@ use rutter::harness::Harness;
 
 mod common;
 
-use common::{assert_usage_error, json_document, scrubbed_command};
+use common::{assert_runtime_error, assert_usage_error, json_document, scrubbed_command};
 
 const SESSION_A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 
@@ -38,13 +38,6 @@ fn source_is_refused(args: &[&str], variables: &[(&str, &str)]) -> bool {
                 .map(|(_, value)| std::ffi::OsString::from(value))
         })
         .is_err()
-}
-
-/// Requires a runtime error: exit status 1, nothing on standard output and a
-/// message on standard error.
-fn assert_runtime_error(command: &mut assert_cmd::Command) {
-    let output = command.assert().code(1).stdout("");
-    assert!(!output.get_output().stderr.is_empty());
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {

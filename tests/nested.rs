@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 mod common;
 
-use common::{json_document, scrubbed_command};
+use common::{json_document, scrubbed_command, toon_document};
 
 struct Fixture {
     harness: &'static str,
@@ -116,12 +116,6 @@ impl Fixture {
             })
             .collect()
     }
-}
-
-fn toon_document(command: &mut Command) -> Value {
-    let output = command.arg("--format=toon").assert().success().stderr("");
-    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
-    toon_format::decode_default(text).unwrap()
 }
 
 /// The session ids of the rows of a `sessions` document, sorted.

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 mod common;
 
-use common::json_document;
+use common::{json_document, toon_document};
 
 const SESSION: &str = "aaaaaaaa-0000-4000-8000-000000000093";
 const BASH_ARGUMENTS: &str = r#"{"command":"grep -f bearings.txt chart.txt"}"#;
@@ -232,15 +232,6 @@ fn tools(harness: &str) -> Command {
         "tools",
     ]);
     command
-}
-
-fn toon_document(command: &mut Command) -> Value {
-    let output = command
-        .args(["--format", "toon"])
-        .assert()
-        .success()
-        .stderr("");
-    toon_format::decode_default(std::str::from_utf8(&output.get_output().stdout).unwrap()).unwrap()
 }
 
 fn rows(document: &Value) -> Vec<Value> {

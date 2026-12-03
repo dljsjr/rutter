@@ -3,7 +3,9 @@ use serde_json::{Value, json};
 
 mod common;
 
-use common::{assert_usage_error, json_document, scrubbed_command};
+use common::{
+    assert_runtime_error, assert_usage_error, json_document, scrubbed_command, toon_document,
+};
 
 const SESSION_A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const SESSION_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -40,21 +42,6 @@ fn search_with_options(options: &[&str]) -> Value {
 
 fn search_keyword_with_options(keyword: &str, options: &[&str]) -> Value {
     json_document(fixture_search().args(["--keyword", keyword]).args(options))
-}
-
-fn toon_document(command: &mut Command) -> Value {
-    let output = command.arg("--format=toon").assert().success().stderr("");
-    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
-    toon_format::decode_default(text).unwrap()
-}
-
-/// Requires a runtime error: exit status 1, nothing on standard output and a
-/// message on standard error, which it returns.
-fn assert_runtime_error(command: &mut Command) -> Vec<u8> {
-    let output = command.assert().code(1).stdout("");
-    let stderr = output.get_output().stderr.clone();
-    assert!(!stderr.is_empty(), "a runtime error explains itself");
-    stderr
 }
 
 /// The `scope` object over `sessions` selected files, with `fields` in place

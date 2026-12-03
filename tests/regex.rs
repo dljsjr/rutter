@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 mod common;
 
-use common::{assert_usage_error, json_document};
+use common::{assert_usage_error, json_document, toon_document};
 
 fn fixture_search() -> Command {
     let mut command = common::scrubbed_command();
@@ -277,12 +277,6 @@ fn regex_honors_project_and_nested_filters_for_both_harnesses() {
             assert_eq!(report["scope"]["nested"], nested);
         }
     }
-}
-
-fn toon_document(command: &mut Command) -> Value {
-    let output = command.arg("--format=toon").assert().success().stderr("");
-    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
-    toon_format::decode_default(text).unwrap()
 }
 
 #[test]

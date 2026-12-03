@@ -8,22 +8,7 @@ use serde_json::{Value, json};
 
 mod common;
 
-use common::json_document;
-
-fn toon_document(command: &mut Command) -> Value {
-    let output = command.arg("--format=toon").assert().success().stderr("");
-    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
-    toon_format::decode_default(text).unwrap()
-}
-
-/// Requires a runtime error: exit status 1, nothing on standard output and a
-/// message on standard error, which it returns.
-fn assert_runtime_error(command: &mut Command) -> Vec<u8> {
-    let output = command.assert().code(1).stdout("");
-    let stderr = output.get_output().stderr.clone();
-    assert!(!stderr.is_empty(), "a runtime error explains itself");
-    stderr
-}
+use common::{assert_runtime_error, json_document, toon_document};
 
 fn entry(id: &str, timestamp: &str, blocks: Value) -> Value {
     json!({"id": id, "timestamp": timestamp, "boundary": null, "blocks": blocks})

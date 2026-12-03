@@ -48,3 +48,20 @@ pub fn assert_usage_error(command: &mut Command) {
         "a usage error explains itself on standard error"
     );
 }
+
+/// Runs the command with `--format=toon`, requires success with an empty
+/// standard error, and returns the decoded document.
+pub fn toon_document(command: &mut Command) -> serde_json::Value {
+    let output = command.arg("--format=toon").assert().success().stderr("");
+    let text = std::str::from_utf8(&output.get_output().stdout).expect("UTF-8 TOON");
+    toon_format::decode_default(text).expect("a TOON document")
+}
+
+/// Requires a runtime error: exit status 1, nothing on standard output and a
+/// message on standard error, which it returns.
+pub fn assert_runtime_error(command: &mut Command) -> Vec<u8> {
+    let output = command.assert().code(1).stdout("");
+    let stderr = output.get_output().stderr.clone();
+    assert!(!stderr.is_empty(), "a runtime error explains itself");
+    stderr
+}
