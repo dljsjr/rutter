@@ -267,3 +267,28 @@ fn codex_starts_sessions_only_with_a_session_meta_line() {
         assert_eq!(Harness::Codex.starts_session(line), expected, "{line:?}");
     }
 }
+
+#[test]
+fn codex_active_caller_is_the_thread_or_for_a_sub_agent_the_root_and_the_thread() {
+    for (thread, session, expected) in [
+        (Some("thread"), Some("thread"), vec!["thread"]),
+        (Some("thread"), None, vec!["thread"]),
+        (Some("thread"), Some(""), vec!["thread"]),
+        (Some("thread"), Some("root"), vec!["root/thread"]),
+        (Some(""), Some("root"), vec![]),
+        (None, Some("root"), vec![]),
+        (None, None, vec![]),
+    ] {
+        let env = |name: &str| match name {
+            "CODEX_THREAD_ID" => thread.map(Into::into),
+            "CODEX_SESSION_ID" => session.map(Into::into),
+            "PI_SESSION_ID" => Some("pi".into()),
+            "PI_SESSION_FILE" => Some("/pi/file.jsonl".into()),
+            "CLAUDE_CODE_SESSION_ID" => Some("claude".into()),
+            _ => None,
+        };
+        let caller = Harness::Codex.active_caller(&env);
+        assert_eq!(caller.ids, expected, "{thread:?}, {session:?}");
+        assert_eq!(caller.file, None);
+    }
+}

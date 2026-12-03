@@ -310,7 +310,11 @@ pub struct Selection {
     pub active_excluded: bool,
 }
 
-pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selection> {
+pub fn select(
+    harness: Harness,
+    files: Vec<SessionFile>,
+    scope: &Scope,
+) -> anyhow::Result<Selection> {
     let project = match &scope.target {
         Target::All => None,
         Target::Project(project) => Some(project),
@@ -380,11 +384,10 @@ pub fn select(files: Vec<SessionFile>, scope: &Scope) -> anyhow::Result<Selectio
                     .parent
                     .as_ref()
                     .is_some_and(|parent| Some(parent) == caller_id.as_ref())
-                && !scope.active.contains(&file.session_id)
-                && !file
-                    .parent
-                    .as_ref()
-                    .is_some_and(|parent| scope.active.contains(parent))
+                && !scope
+                    .active
+                    .iter()
+                    .any(|active| harness.covers(active, file))
         })
         .collect();
     Ok(Selection {

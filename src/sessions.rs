@@ -30,7 +30,7 @@ pub fn sessions(
     } else {
         crate::scope::discover(source)?
     };
-    let selection = crate::scope::select(files, scope)?;
+    let selection = crate::scope::select(source.harness, files, scope)?;
     let summaries = crate::summary::summaries(source.harness, &selection.files, range)?;
     let total = summaries.len();
     let sessions = summaries

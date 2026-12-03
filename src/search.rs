@@ -277,7 +277,7 @@ pub fn search(
     } else {
         scope::discover(source)?
     };
-    let selection = scope::select(files, scope)?;
+    let selection = scope::select(source.harness, files, scope)?;
     let files = &selection.files;
     let matcher = match query {
         Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),

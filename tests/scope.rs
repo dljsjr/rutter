@@ -83,6 +83,7 @@ fn active_top_level_file_is_matched_by_canonical_path_and_takes_out_its_children
         nested: true,
     };
     let selection = select(
+        Harness::Pi,
         discover(&source(Location::Root(root.path().to_path_buf()))).unwrap(),
         &scope,
     )
@@ -119,7 +120,7 @@ fn active_nested_file_excludes_itself_and_its_parent_but_keeps_siblings() {
             rutter::scope::discover(&source)
         }
         .unwrap();
-        let selection = select(files, &scope).unwrap();
+        let selection = select(Harness::Pi, files, &scope).unwrap();
         assert_eq!(
             selection
                 .files
@@ -153,6 +154,7 @@ fn active_file_follows_symlinks_and_a_missing_file_excludes_nothing() {
             nested: false,
         };
         let selection = select(
+            Harness::Pi,
             discover(&source(Location::Root(root.path().to_path_buf()))).unwrap(),
             &scope,
         )
@@ -534,6 +536,7 @@ fn empty_root_fails_naming_the_root() {
 }
 
 mod selection {
+    use rutter::harness::Harness;
     use rutter::scope::{Project, Scope, SessionFile, Target, select};
     use std::path::{Path, PathBuf};
 
@@ -585,7 +588,7 @@ mod selection {
         };
         let mut files = files();
         files.insert(1, nested_file("--a--", "s1", "worker"));
-        let selection = select(files, &scope).unwrap();
+        let selection = select(Harness::Pi, files, &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s2", "s3"]);
         assert!(!selection.active_excluded);
     }
@@ -607,7 +610,7 @@ mod selection {
                 nested_file("--b--", "s2", "worker"),
                 file("--a--", "s3"),
             ];
-            let selection = select(files, &scope).unwrap();
+            let selection = select(Harness::Pi, files, &scope).unwrap();
             let expected = if nested {
                 vec!["s1", "s1/worker", "s3"]
             } else {
@@ -637,7 +640,7 @@ mod selection {
                 file("--a--", "s3"),
                 nested_file("--a--", "s3", "worker"),
             ];
-            let selection = select(files, &scope).unwrap();
+            let selection = select(Harness::Pi, files, &scope).unwrap();
             assert_eq!(ids(&selection.files), ["s2", "s2/worker"]);
             assert!(selection.active_excluded);
         }
@@ -660,7 +663,7 @@ mod selection {
                 file("--a--", "s10"),
                 nested_file("--a--", "s10", "worker"),
             ];
-            let selection = select(files, &scope).unwrap();
+            let selection = select(Harness::Pi, files, &scope).unwrap();
             let expected = if nested {
                 vec!["s1", "s1/worker", "s1/workflow/worker"]
             } else {
@@ -686,7 +689,7 @@ mod selection {
                 nested_file("--a--", "s1", "worker"),
                 nested_file("--a--", "s1", "worker/deep"),
             ];
-            let selection = select(files, &scope).unwrap();
+            let selection = select(Harness::Pi, files, &scope).unwrap();
             assert_eq!(ids(&selection.files), ["s1/worker"]);
             assert!(!selection.active_excluded);
         }
@@ -707,7 +710,7 @@ mod selection {
             file("--b--", "s2"),
             nested_file("--b--", "s2", "workflow/worker"),
         ];
-        let selection = select(files, &scope).unwrap();
+        let selection = select(Harness::Pi, files, &scope).unwrap();
         assert_eq!(
             ids(&selection.files),
             ["s1", "s1/worker", "s2", "s2/workflow/worker"]
@@ -724,7 +727,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s2", "s3"]);
         assert!(!selection.active_excluded);
     }
@@ -738,7 +741,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
     }
 
@@ -751,7 +754,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert!(selection.files.is_empty());
     }
 
@@ -766,7 +769,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let selection = select(vec![orphan, file("--a--", "s1")], &scope).unwrap();
+        let selection = select(Harness::Pi, vec![orphan, file("--a--", "s1")], &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
     }
 
@@ -779,7 +782,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
     }
 
@@ -792,7 +795,7 @@ mod selection {
             active: vec![],
             active_file: None,
         };
-        let error = select(files(), &scope).unwrap_err();
+        let error = select(Harness::Pi, files(), &scope).unwrap_err();
         assert_eq!(error.to_string(), "session nope not found");
     }
 
@@ -805,7 +808,7 @@ mod selection {
             active: vec!["s1".into(), "missing".into(), "s3".into()],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
         assert!(selection.active_excluded);
     }
@@ -819,7 +822,7 @@ mod selection {
             active: vec!["s2".into()],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
         assert!(selection.active_excluded);
     }
@@ -833,7 +836,7 @@ mod selection {
             active: vec!["s3".into()],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1"]);
         assert!(selection.active_excluded);
     }
@@ -847,7 +850,7 @@ mod selection {
             active: vec!["s2".into()],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s2"]);
         assert!(!selection.active_excluded);
     }
@@ -861,7 +864,7 @@ mod selection {
             active: vec!["s2".into()],
             active_file: None,
         };
-        let selection = select(files(), &scope).unwrap();
+        let selection = select(Harness::Pi, files(), &scope).unwrap();
         assert_eq!(ids(&selection.files), ["s1", "s3"]);
         assert!(!selection.active_excluded);
     }

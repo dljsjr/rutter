@@ -37,6 +37,30 @@ fn session_meta(line: &str) -> Option<Meta<'_>> {
     first.payload
 }
 
+/// The session id of the caller: its thread, under its root when it is a sub-agent.
+pub(super) fn caller(thread: Option<String>, root: Option<String>) -> Option<String> {
+    let thread = thread?;
+    Some(match root {
+        Some(root) if root != thread => format!("{root}/{thread}"),
+        _ => thread,
+    })
+}
+
+/// A caller leaves out each file of its thread, rewinds included. A top-level
+/// caller also leaves out its sub-agents; a sub-agent leaves out its root but
+/// not the other sub-agents of the root.
+pub(super) fn covers(active: &str, file: &SessionFile) -> bool {
+    let of_thread = |thread: &str| {
+        file.session_id
+            .strip_prefix(thread)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+    };
+    match active.split_once('/') {
+        Some((root, _)) => of_thread(active) || of_thread(root),
+        None => of_thread(active) || file.parent.as_deref() == Some(active),
+    }
+}
+
 pub(super) fn starts_session(first_line: &str) -> bool {
     session_meta(first_line).is_some()
 }

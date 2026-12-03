@@ -196,20 +196,37 @@ impl Harness {
     }
 
     pub fn active_caller(self, env: &Environment<'_>) -> ActiveCaller {
-        let variable = match self {
-            Self::Pi => "PI_SESSION_ID",
-            Self::ClaudeCode | Self::Codex => "CLAUDE_CODE_SESSION_ID",
+        let variable = |name| {
+            env(name)
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| !value.is_empty())
         };
-        let ids = env(variable)
-            .and_then(|value| value.into_string().ok())
-            .filter(|id| !id.is_empty())
-            .into_iter()
-            .collect();
-        let file = match self {
-            Self::Pi => pi::caller_file(env),
-            Self::ClaudeCode | Self::Codex => None,
-        };
-        ActiveCaller { ids, file }
+        match self {
+            Self::Pi => ActiveCaller {
+                ids: variable("PI_SESSION_ID").into_iter().collect(),
+                file: pi::caller_file(env),
+            },
+            Self::ClaudeCode => ActiveCaller {
+                ids: variable("CLAUDE_CODE_SESSION_ID").into_iter().collect(),
+                file: None,
+            },
+            Self::Codex => ActiveCaller {
+                ids: codex::caller(variable("CODEX_THREAD_ID"), variable("CODEX_SESSION_ID"))
+                    .into_iter()
+                    .collect(),
+                file: None,
+            },
+        }
+    }
+
+    /// Whether the active session with this id takes the file out of the selection.
+    pub fn covers(self, active: &str, file: &SessionFile) -> bool {
+        match self {
+            Self::Pi | Self::ClaudeCode => {
+                file.session_id == active || file.parent.as_deref() == Some(active)
+            }
+            Self::Codex => codex::covers(active, file),
+        }
     }
 
     pub fn default_location(self, env: &Environment<'_>) -> Location {
@@ -262,7 +279,7 @@ impl Harness {
                     .unwrap_or(absolute)
                     .replace(['/', '\\', ':'], "-")
             ),
-            Self::ClaudeCode | Self::Codex => absolute
+            Self::ClaudeCode => absolute
                 .chars()
                 .map(|character| {
                     if character.is_ascii_alphanumeric()
@@ -274,6 +291,7 @@ impl Harness {
                     }
                 })
                 .collect(),
+            Self::Codex => absolute.to_owned(),
         }
     }
 }

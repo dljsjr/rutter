@@ -490,3 +490,111 @@ fn the_copy_in_sessions_wins_over_the_copy_in_archived_sessions() {
         .collect();
     assert_eq!(paths, [archived, active, compressed]);
 }
+
+#[test]
+fn a_codex_project_matches_the_working_directory_exactly_or_as_a_glob() {
+    use rutter::scope::Project;
+    let resolve = |path: &str| {
+        Project::resolve(
+            Harness::Codex,
+            Path::new(path),
+            Path::new("/work"),
+            Some(Path::new("/home/me")),
+        )
+        .unwrap()
+    };
+    let exact = resolve("./harbor/../harbor/");
+    assert_eq!(exact.path(), Path::new("/work/harbor"));
+    assert!(exact.matches("/work/harbor"));
+    for other in [
+        "/work/harbor/sub",
+        "/work",
+        "-work-harbor",
+        "/work/Harbor",
+        "/work/harbor/",
+    ] {
+        assert!(!exact.matches(other), "{other}");
+    }
+    assert!(resolve("~/proj").matches("/home/me/proj"));
+    let pattern = resolve("/work/*");
+    for path in ["/work/harbor", "/work/garden/sub", "/work/"] {
+        assert!(pattern.matches(path), "{path}");
+    }
+    assert!(!pattern.matches("/private/work/harbor"));
+    let one = resolve("/work/g?rden");
+    assert!(one.matches("/work/garden"));
+    assert!(!one.matches("/work/gaarden"));
+}
+
+fn caller_scope(active: &str, nested: bool) -> rutter::scope::Scope {
+    rutter::scope::Scope {
+        target: rutter::scope::Target::All,
+        exclude_projects: vec![],
+        active: vec![active.into()],
+        active_file: None,
+        nested,
+    }
+}
+
+fn codex_file(id: &str, parent: Option<&str>) -> SessionFile {
+    SessionFile {
+        path: format!("/codex/{id}.jsonl").into(),
+        session_id: id.into(),
+        project_dir: Some("/work/harbor".into()),
+        parent: parent.map(Into::into),
+    }
+}
+
+#[test]
+fn a_top_level_codex_caller_leaves_out_every_file_of_its_thread_and_its_sub_agents() {
+    let files = || {
+        vec![
+            codex_file("T", None),
+            codex_file("T_R1", None),
+            codex_file("T_R2", None),
+            codex_file("T/C", Some("T")),
+            codex_file("T/C_R", Some("T")),
+            codex_file("TX", None),
+            codex_file("U", None),
+            codex_file("U/T", Some("U")),
+        ]
+    };
+    for nested in [false, true] {
+        let selection =
+            rutter::scope::select(Harness::Codex, files(), &caller_scope("T", nested)).unwrap();
+        let expected = if nested {
+            vec!["TX", "U", "U/T"]
+        } else {
+            vec!["TX", "U"]
+        };
+        assert_eq!(ids(&selection.files), expected);
+        assert!(selection.active_excluded);
+    }
+}
+
+#[test]
+fn a_sub_agent_caller_leaves_out_its_own_files_and_its_root_but_not_the_other_sub_agents() {
+    let files = || {
+        vec![
+            codex_file("S", None),
+            codex_file("S_R", None),
+            codex_file("S/C", Some("S")),
+            codex_file("S/C_R", Some("S")),
+            codex_file("S/CX", Some("S")),
+            codex_file("S/D", Some("S")),
+            codex_file("C", None),
+            codex_file("U", None),
+        ]
+    };
+    for nested in [false, true] {
+        let selection =
+            rutter::scope::select(Harness::Codex, files(), &caller_scope("S/C", nested)).unwrap();
+        let expected = if nested {
+            vec!["S/CX", "S/D", "C", "U"]
+        } else {
+            vec!["C", "U"]
+        };
+        assert_eq!(ids(&selection.files), expected);
+        assert!(selection.active_excluded);
+    }
+}

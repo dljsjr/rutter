@@ -307,7 +307,7 @@ pub fn tools(
     } else {
         scope::discover(source)?
     };
-    let selection = scope::select(files, scope)?;
+    let selection = scope::select(source.harness, files, scope)?;
     let files = &selection.files;
     let groups: Vec<_> = files
         .par_iter()
