@@ -1,5 +1,9 @@
 use rutter::harness::{FileRead, Harness};
 
+mod common;
+
+use common::read_failure;
+
 #[test]
 fn reader_reports_a_vanished_file_without_visiting_rows() {
     let directory = tempfile::tempdir().unwrap();
@@ -22,10 +26,7 @@ fn reader_reports_a_read_error_with_the_path_and_reason() {
     let error = Harness::Pi
         .read(path, |_| panic!("unexpected row"))
         .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!("cannot read {}: {reason}", path.display())
-    );
+    assert_eq!(read_failure(&error), (path, reason.kind()));
 }
 
 #[cfg(unix)]
@@ -37,10 +38,7 @@ fn reader_reports_an_open_error_other_than_not_found() {
     let error = Harness::Pi
         .read(&path, |_| panic!("unexpected row"))
         .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!("cannot read {}: {reason}", path.display())
-    );
+    assert_eq!(read_failure(&error), (path.as_path(), reason.kind()));
 }
 
 #[test]

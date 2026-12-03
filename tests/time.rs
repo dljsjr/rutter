@@ -1,4 +1,5 @@
 use jiff::tz::TimeZone;
+use rutter::error::UsageError;
 use rutter::time;
 
 #[test]
@@ -38,10 +39,10 @@ fn timestamp_precision_is_cut_off_not_rounded_for_both_options() {
 }
 
 #[test]
-fn invalid_values_name_each_option_and_the_accepted_forms() {
+fn invalid_values_name_each_option_and_the_value() {
     for (option, parse) in [
-        ("since", time::since as fn(&str, &TimeZone) -> _),
-        ("until", time::until),
+        ("--since", time::since as fn(&str, &TimeZone) -> _),
+        ("--until", time::until),
     ] {
         for value in [
             "",
@@ -57,10 +58,11 @@ fn invalid_values_name_each_option_and_the_accepted_forms() {
             "-000001-01-01T09:00:00Z",
         ] {
             assert_eq!(
-                parse(value, &TimeZone::UTC).unwrap_err(),
-                format!(
-                    "invalid --{option} value '{value}'; use YYYY-MM-DD or an RFC 3339 timestamp"
-                )
+                parse(value, &TimeZone::UTC),
+                Err(UsageError::InvalidTime {
+                    option,
+                    value: value.into()
+                })
             );
         }
     }

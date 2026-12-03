@@ -5,6 +5,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::block::Kind;
+use crate::error::Error;
 use crate::harness::{Block, Harness, Row};
 use crate::query::{self, Query};
 use crate::scope::SessionFile;
@@ -104,7 +105,7 @@ fn scan<S: Send, C: Send>(
     new_stats: impl Fn() -> S + Sync,
     merge_stats: impl Fn(&mut S, S) + Sync,
     visit: impl Fn(&mut Scan<S, C>, usize, &Block<'_>, bool) + Sync,
-) -> anyhow::Result<Scan<S, C>> {
+) -> Result<Scan<S, C>, Error> {
     let empty = || Scan {
         stats: new_stats(),
         not_searched: [0; Kind::ALL.len()],
@@ -148,7 +149,7 @@ impl Matcher<'_> {
         files: &[SessionFile],
         kinds: &Kinds<'_>,
         range: &TimeRange,
-    ) -> anyhow::Result<(Vec<Match>, KindCounts)> {
+    ) -> Result<(Vec<Match>, KindCounts), Error> {
         match self {
             Self::Keyword(terms, matcher) => {
                 let scan = scan(
@@ -220,7 +221,7 @@ fn read_hits(
     files: &[SessionFile],
     matcher: &Matcher<'_>,
     matches: &[Match],
-) -> anyhow::Result<Vec<output::Hit>> {
+) -> Result<Vec<output::Hit>, Error> {
     let mut by_file = BTreeMap::<_, HashMap<_, _>>::new();
     for (index, (score, candidate)) in matches.iter().enumerate() {
         by_file.entry(candidate.file_index).or_default().insert(
@@ -230,7 +231,7 @@ fn read_hits(
     }
     let file_hits: Vec<_> = by_file
         .into_par_iter()
-        .map(|(file_index, wanted)| -> anyhow::Result<_> {
+        .map(|(file_index, wanted)| -> Result<_, Error> {
             let file = &files[file_index];
             let mut hits = Vec::new();
             harness.read(&file.path, |row| {
@@ -271,7 +272,7 @@ pub fn search(
     scope: &scope::Scope,
     range: &TimeRange,
     format: format::Format,
-) -> anyhow::Result<String> {
+) -> Result<String, Error> {
     let files = if scope.needs_nested() {
         scope::discover_nested(source)?
     } else {

@@ -65,3 +65,11 @@ pub fn assert_runtime_error(command: &mut Command) -> Vec<u8> {
     assert!(!stderr.is_empty(), "a runtime error explains itself");
     stderr
 }
+
+/// The path and the kind of reason of a read error.
+pub fn read_failure(error: &rutter::error::Error) -> (&std::path::Path, std::io::ErrorKind) {
+    match error {
+        rutter::error::Error::Read { path, source } => (path, source.kind()),
+        other => panic!("not a read error: {other:?}"),
+    }
+}

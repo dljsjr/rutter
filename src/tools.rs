@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use rayon::prelude::*;
 use regex::Regex;
 
+use crate::error::{Error, UsageError};
 use crate::format::{self, Format};
 use crate::harness::{Block, Harness, Row, Tool};
 use crate::scope::{self, Scope, SessionFile, Source};
@@ -14,10 +15,13 @@ use crate::{output, query};
 pub struct ToolPattern(Regex);
 
 impl ToolPattern {
-    pub fn parse(pattern: &str) -> Result<Self, String> {
+    pub fn parse(pattern: &str) -> Result<Self, UsageError> {
         scope::glob_regex(pattern, true)
             .map(Self)
-            .map_err(|error| error.to_string())
+            .map_err(|source| UsageError::InvalidToolPattern {
+                pattern: pattern.to_owned(),
+                source,
+            })
     }
 
     fn matches(&self, tool: &str) -> bool {
@@ -81,7 +85,7 @@ fn scan_file(
     file: &SessionFile,
     range: &TimeRange,
     filters: &Filters<'_>,
-) -> anyhow::Result<Vec<Call>> {
+) -> Result<Vec<Call>, Error> {
     let mut calls = Vec::new();
     let mut results = HashMap::new();
     harness.read(&file.path, |row| {
@@ -218,7 +222,7 @@ fn read_file_calls(
     calls: Vec<(usize, &Call)>,
     filters: &Filters<'_>,
     full: bool,
-) -> anyhow::Result<Vec<(usize, CallRow)>> {
+) -> Result<Vec<(usize, CallRow)>, Error> {
     let excerpt = Excerpt::new(filters.result, full);
     let mut wanted_calls = HashMap::new();
     let mut wanted_results = HashMap::new();
@@ -289,7 +293,7 @@ fn read_calls(
     calls: &[(usize, Call)],
     filters: &Filters<'_>,
     full: bool,
-) -> anyhow::Result<Vec<CallRow>> {
+) -> Result<Vec<CallRow>, Error> {
     let mut by_file = BTreeMap::<_, Vec<_>>::new();
     for (index, (file_index, call)) in calls.iter().enumerate() {
         by_file.entry(*file_index).or_default().push((index, call));
@@ -332,7 +336,7 @@ pub fn tools(
     limit: usize,
     full: bool,
     format: Format,
-) -> anyhow::Result<String> {
+) -> Result<String, Error> {
     let files = if scope.needs_nested() {
         scope::discover_nested(source)?
     } else {

@@ -10,6 +10,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use crate::block::Kind;
+use crate::error::Error;
 use crate::scope::{Location, SessionFile};
 
 pub type Environment<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
@@ -109,8 +110,11 @@ fn open(path: &Path) -> io::Result<Box<dyn BufRead>> {
     }
 }
 
-fn read_lines(path: &Path, mut visit: impl FnMut(&str)) -> anyhow::Result<bool> {
-    let read_error = |error| anyhow::anyhow!("cannot read {}: {error}", path.display());
+fn read_lines(path: &Path, mut visit: impl FnMut(&str)) -> Result<bool, Error> {
+    let read_error = |source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    };
     let mut reader = match open(path) {
         Ok(reader) => reader,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -143,7 +147,7 @@ impl std::fmt::Display for Harness {
 }
 
 impl Harness {
-    pub fn read(self, path: &Path, mut visit: impl FnMut(Row<'_>)) -> anyhow::Result<FileRead> {
+    pub fn read(self, path: &Path, mut visit: impl FnMut(Row<'_>)) -> Result<FileRead, Error> {
         match self {
             Self::Pi => {
                 let mut reader = pi::Reader::default();
@@ -175,7 +179,7 @@ impl Harness {
         }
     }
 
-    pub fn listing(self, location: &Location) -> anyhow::Result<Listing> {
+    pub fn listing(self, location: &Location) -> Result<Listing, Error> {
         match self {
             Self::Pi | Self::ClaudeCode => Ok(Listing::ProjectFolders),
             Self::Codex => codex::list(location).map(Listing::Files),

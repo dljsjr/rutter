@@ -551,3 +551,26 @@ fn tool_patterns_match_the_whole_name_with_wildcards_and_ignore_case() {
         }
     }
 }
+
+#[test]
+fn a_tool_pattern_too_large_to_compile_is_a_usage_error_that_names_the_pattern() {
+    let pattern = "?".repeat(50_000);
+    let error = rutter::tools::ToolPattern::parse(&pattern).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            rutter::error::UsageError::InvalidToolPattern {
+                pattern: given,
+                source: regex::Error::CompiledTooBig(_),
+            } if *given == pattern
+        ),
+        "{error:?}"
+    );
+    common::assert_usage_error(common::scrubbed_command().args([
+        "--root",
+        "fixtures/tools/pi",
+        "tools",
+        "--tool",
+        &pattern,
+    ]));
+}

@@ -3,6 +3,11 @@ use rutter::scope::{Location, SessionFile, Source, discover_nested as discover};
 use std::fs;
 use std::path::Path;
 
+mod common;
+
+use common::read_failure;
+use rutter::error::Error;
+
 fn source(location: Location) -> Source {
     Source {
         harness: Harness::Pi,
@@ -411,7 +416,7 @@ fn unreadable_nested_files_do_not_affect_top_level_listing_for_both_sources() {
 
 #[cfg(unix)]
 #[test]
-fn unreadable_nested_files_report_the_path_and_reason_on_one_line() {
+fn unreadable_nested_files_report_the_path_and_reason() {
     use std::os::unix::fs::PermissionsExt;
     for harness in [Harness::Pi, Harness::ClaudeCode] {
         let root = tempfile::tempdir().unwrap();
@@ -428,10 +433,7 @@ fn unreadable_nested_files_report_the_path_and_reason_on_one_line() {
             Location::SessionDir(root.path().join("project")),
         ] {
             let error = rutter::scope::list_nested(&Source { harness, location }).unwrap_err();
-            assert_eq!(
-                error.to_string(),
-                format!("cannot read {}: {reason}", path.display())
-            );
+            assert_eq!(read_failure(&error), (path.as_path(), reason.kind()));
         }
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
@@ -459,10 +461,7 @@ fn unreadable_directories_report_the_path_and_reason() {
         let error = rutter::scope::list_nested(&source(Location::Root(root.path().to_path_buf())))
             .unwrap_err();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            error.to_string(),
-            format!("cannot read {}: {reason}", path.display())
-        );
+        assert_eq!(read_failure(&error), (path.as_path(), reason.kind()));
     }
 }
 
@@ -506,36 +505,34 @@ fn discover_still_requires_a_top_level_file_even_when_deeper_files_start_session
     ] {
         let source = source(location);
         assert!(rutter::scope::list(&source).unwrap().is_empty());
-        assert_eq!(
-            discover(&source).unwrap_err().to_string(),
-            format!("no session files under {}", source.path().display())
-        );
+        assert_no_session_files(discover(&source).unwrap_err(), source.path());
     }
+}
+
+fn assert_no_session_files(error: Error, expected: &Path) {
+    assert!(
+        matches!(&error, Error::NoSessionFiles { path } if path == expected),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn missing_root_fails_naming_the_root() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("missing");
-    let error = discover(&source(Location::Root(root.clone())))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(error, format!("no session files under {}", root.display()));
+    let error = discover(&source(Location::Root(root.clone()))).unwrap_err();
+    assert_no_session_files(error, &root);
 }
 
 #[test]
 fn empty_root_fails_naming_the_root() {
     let root = tempfile::tempdir().unwrap();
-    let error = discover(&source(Location::Root(root.path().to_path_buf())))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(
-        error,
-        format!("no session files under {}", root.path().display())
-    );
+    let error = discover(&source(Location::Root(root.path().to_path_buf()))).unwrap_err();
+    assert_no_session_files(error, root.path());
 }
 
 mod selection {
+    use rutter::error::Error;
     use rutter::harness::Harness;
     use rutter::scope::{Project, Scope, SessionFile, Target, select};
     use std::path::{Path, PathBuf};
@@ -796,7 +793,10 @@ mod selection {
             active_file: None,
         };
         let error = select(Harness::Pi, files(), &scope).unwrap_err();
-        assert_eq!(error.to_string(), "session nope not found");
+        assert!(
+            matches!(&error, Error::SessionNotFound { session_id } if session_id == "nope"),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -961,20 +961,14 @@ mod session_directory {
         let parent = tempfile::tempdir().unwrap();
         let source = source(Location::SessionDir(parent.path().join("missing")));
         assert!(list(&source).unwrap().is_empty());
-        assert_eq!(
-            discover(&source).unwrap_err().to_string(),
-            format!("no session files under {}", source.path().display())
-        );
+        super::assert_no_session_files(discover(&source).unwrap_err(), source.path());
     }
 
     #[test]
     fn empty_directory_fails_naming_the_directory() {
         let dir = tempfile::tempdir().unwrap();
         let source = source(Location::SessionDir(dir.path().to_path_buf()));
-        assert_eq!(
-            discover(&source).unwrap_err().to_string(),
-            format!("no session files under {}", dir.path().display())
-        );
+        super::assert_no_session_files(discover(&source).unwrap_err(), dir.path());
     }
 
     #[test]

@@ -3,6 +3,11 @@ use rutter::scope::{Location, SessionFile, Source};
 use std::fs;
 use std::path::Path;
 
+mod common;
+
+use common::read_failure;
+use rutter::error::Error;
+
 const THREAD: &str = "01a00000-0000-7000-8000-000000000001";
 
 fn first_line(id: &str, root: Option<&str>, cwd: &str) -> String {
@@ -205,9 +210,10 @@ fn a_missing_or_empty_codex_home_fails_naming_the_home() {
     for home in [parent.path().join("missing"), empty] {
         let source = codex(Location::Root(home.clone()));
         assert_eq!(rutter::scope::list(&source).unwrap(), []);
-        assert_eq!(
-            rutter::scope::discover(&source).unwrap_err().to_string(),
-            format!("no session files under {}", home.display())
+        let error = rutter::scope::discover(&source).unwrap_err();
+        assert!(
+            matches!(&error, Error::NoSessionFiles { path } if *path == home),
+            "{error:?}"
         );
     }
 }
@@ -237,8 +243,8 @@ fn unreadable_rollouts_and_folders_report_the_path_and_reason() {
             return;
         };
         assert_eq!(
-            result.unwrap_err().to_string(),
-            format!("cannot read {}: {reason}", path.display())
+            read_failure(&result.unwrap_err()),
+            (path.as_path(), reason.kind())
         );
     }
 }
@@ -607,13 +613,8 @@ fn a_compressed_rollout_that_cannot_be_decoded_reports_its_path() {
         &format!("sessions/2026/12/02/{}.zst", rollout(1)),
         "not zstd",
     );
-    let error = rutter::scope::list(&codex(Location::Root(home.path().to_path_buf())))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.starts_with(&format!("cannot read {}: ", path.display())),
-        "{error}"
-    );
+    let error = rutter::scope::list(&codex(Location::Root(home.path().to_path_buf()))).unwrap_err();
+    assert_eq!(read_failure(&error).0, path);
 }
 
 #[test]

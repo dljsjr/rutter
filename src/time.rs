@@ -2,6 +2,8 @@ use std::fmt;
 
 use jiff::{civil::Date, tz::TimeZone};
 
+use crate::error::UsageError;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bound(String);
 
@@ -35,16 +37,19 @@ impl fmt::Display for Bound {
     }
 }
 
-pub fn since(value: &str, zone: &TimeZone) -> Result<Bound, String> {
-    parse(value, zone, false).map_err(|_| invalid("since", value))
+pub fn since(value: &str, zone: &TimeZone) -> Result<Bound, UsageError> {
+    parse(value, zone, false).map_err(|_| invalid("--since", value))
 }
 
-pub fn until(value: &str, zone: &TimeZone) -> Result<Bound, String> {
-    parse(value, zone, true).map_err(|_| invalid("until", value))
+pub fn until(value: &str, zone: &TimeZone) -> Result<Bound, UsageError> {
+    parse(value, zone, true).map_err(|_| invalid("--until", value))
 }
 
-fn invalid(option: &str, value: &str) -> String {
-    format!("invalid --{option} value '{value}'; use YYYY-MM-DD or an RFC 3339 timestamp")
+fn invalid(option: &'static str, value: &str) -> UsageError {
+    UsageError::InvalidTime {
+        option,
+        value: value.to_owned(),
+    }
 }
 
 fn parse(value: &str, zone: &TimeZone, next_day: bool) -> Result<Bound, ()> {

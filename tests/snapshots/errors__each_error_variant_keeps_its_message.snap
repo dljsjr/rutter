@@ -1,0 +1,40 @@
+---
+source: tests/errors.rs
+expression: messages
+---
+Error::Read: cannot read /store/project/s1.jsonl: Permission denied (os error 13)
+Error::Write: cannot write /work/.agents/skills/rutter/SKILL.md: Permission denied (os error 13)
+Error::Remove: cannot remove /work/.agents/skills/rutter: Permission denied (os error 13)
+Error::NoSessionFiles: no session files under /store
+Error::SessionNotFound: session s9 not found
+Error::SessionNotFoundUnder: session s9 not found under /store
+Error::AmbiguousSession: ambiguous session s1: 2 files match: /store/a/s1.jsonl, /store/b/s1.jsonl. Name the folder of one with --session-dir
+Error::EntryNotFound: entry e9 not found in session s1
+Error::NoLeafEntry: no leaf entry in session s1
+Error::HoldsOtherFiles: /work/.agents/skills/rutter holds other files; give --force to replace them
+Error::HomeNotSet: --global needs the home directory, but HOME is not set
+Error::InvalidProjectPattern: invalid --exclude-project pattern: Compiled regex exceeds size limit of 10 bytes.
+Error::Json: expected value at line 1 column 1
+Error::Toon: Serialization error: example
+UsageError::ConflictsWithSessionDir: the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'
+UsageError::ConflictsWithSessionDirVariable: --exclude-project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory
+UsageError::InvalidKind: invalid --kinds kind 'nonsense'; valid names: user, error, all
+UsageError::NoKindSelected: selection must include at least one kind
+UsageError::UnknownKind: invalid kind: nonsense
+UsageError::InvalidTime: invalid --since value '7d'; use YYYY-MM-DD or an RFC 3339 timestamp
+UsageError::InvalidRegex: regex parse error:
+    (
+    ^
+error: unclosed group
+UsageError::RegexSyntax: regex parse error:
+    (
+    ^
+error: unclosed group
+UsageError::RegexMatchesEmpty: regex must not match empty text
+UsageError::InvalidToolPattern: Compiled regex exceeds size limit of 10 bytes.
+UsageError::UnknownReference: unknown reference 'nowhere'; valid names: claude-code, codex, pi
+UsageError::NoKeywordTerm: keyword must contain a term
+UsageError::EmptyId: id must not be empty or whitespace
+UsageError::InvalidLimit: limit must be at least 1
+UsageError::MissingQuery: search requires --keyword or --regex
+UsageError::InstallWithReference: the subcommand 'install' cannot be used with '--reference'

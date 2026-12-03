@@ -1,4 +1,5 @@
 use assert_cmd::Command;
+use rutter::error::UsageError;
 use serde_json::{Value, json};
 
 mod common;
@@ -328,7 +329,13 @@ fn a_regex_that_can_never_match_is_allowed() {
 #[test]
 fn regex_rejects_patterns_that_can_match_empty_text() {
     for pattern in ["^", "x*", "(?:|x)", ""] {
-        assert!(rutter::query::parse_regex(pattern).is_err(), "{pattern}");
+        assert_eq!(
+            rutter::query::parse_regex(pattern).unwrap_err(),
+            UsageError::RegexMatchesEmpty {
+                pattern: pattern.into()
+            },
+            "{pattern}"
+        );
         assert_usage_error(fixture_search().args(["--regex", pattern]));
     }
 }

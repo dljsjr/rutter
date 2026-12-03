@@ -11,6 +11,7 @@ use serde_json::value::RawValue;
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired};
 use super::{Block, Boundary, Entry, EntryKind, Role, Row, SessionRow, Tool};
 use crate::block::Kind;
+use crate::error::Error;
 use crate::scope::{Location, SessionFile, read_or_missing};
 
 #[derive(Deserialize)]
@@ -95,7 +96,7 @@ pub(super) fn session_id(stem: &str) -> &str {
     }
 }
 
-fn rollouts(directory: &Path, deep: bool, found: &mut Vec<PathBuf>) -> anyhow::Result<()> {
+fn rollouts(directory: &Path, deep: bool, found: &mut Vec<PathBuf>) -> Result<(), Error> {
     let Some(entries) = read_or_missing(fs::read_dir(directory), directory)? else {
         return Ok(());
     };
@@ -118,7 +119,7 @@ fn rollouts(directory: &Path, deep: bool, found: &mut Vec<PathBuf>) -> anyhow::R
     Ok(())
 }
 
-fn session_file(path: PathBuf) -> anyhow::Result<Option<SessionFile>> {
+fn session_file(path: PathBuf) -> Result<Option<SessionFile>, Error> {
     let Some(session_id) = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -158,7 +159,7 @@ fn session_file(path: PathBuf) -> anyhow::Result<Option<SessionFile>> {
     }))
 }
 
-pub(super) fn list(location: &Location) -> anyhow::Result<Vec<SessionFile>> {
+pub(super) fn list(location: &Location) -> Result<Vec<SessionFile>, Error> {
     let mut active = Vec::new();
     let mut archived = Vec::new();
     match location {

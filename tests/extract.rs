@@ -1,4 +1,5 @@
 use rutter::block::Kind;
+use rutter::error::Error;
 use rutter::harness::{Harness, Row, Tool};
 use rutter::scope::{Location, SessionFile, Source, discover};
 use rutter::time::{self, TimeRange};
@@ -17,7 +18,7 @@ fn read_blocks(
     harness: Harness,
     files: &[SessionFile],
     range: &TimeRange,
-) -> anyhow::Result<Vec<FixtureBlock>> {
+) -> Result<Vec<FixtureBlock>, Error> {
     let mut blocks = Vec::new();
     for file in files {
         harness.read(&file.path, |row| {
@@ -44,7 +45,7 @@ fn source(root: &Path) -> Source {
     }
 }
 
-fn text_blocks(root: &Path) -> anyhow::Result<Vec<FixtureBlock>> {
+fn text_blocks(root: &Path) -> Result<Vec<FixtureBlock>, Error> {
     read_blocks(
         Harness::Pi,
         &discover(&source(root))?
@@ -690,22 +691,24 @@ fn root_with_space_and_quote_returns_same_blocks() {
     );
 }
 
+fn assert_no_session_files(error: Error, expected: &Path) {
+    assert!(
+        matches!(&error, Error::NoSessionFiles { path } if path == expected),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn empty_directory_error_names_directory() {
     let root = tempfile::tempdir().unwrap();
-    let error = text_blocks(root.path()).unwrap_err().to_string();
-    assert_eq!(
-        error,
-        format!("no session files under {}", root.path().display())
-    );
+    assert_no_session_files(text_blocks(root.path()).unwrap_err(), root.path());
 }
 
 #[test]
 fn missing_root_reports_no_session_files_under_the_given_path() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("missing");
-    let error = text_blocks(&root).unwrap_err().to_string();
-    assert_eq!(error, format!("no session files under {}", root.display()));
+    assert_no_session_files(text_blocks(&root).unwrap_err(), &root);
 }
 
 #[test]
@@ -713,11 +716,7 @@ fn directory_with_folders_but_no_jsonl_error_names_directory() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("project")).unwrap();
     std::fs::write(root.path().join("project/not-a-session.txt"), "x").unwrap();
-    let error = text_blocks(root.path()).unwrap_err().to_string();
-    assert_eq!(
-        error,
-        format!("no session files under {}", root.path().display())
-    );
+    assert_no_session_files(text_blocks(root.path()).unwrap_err(), root.path());
 }
 
 #[test]

@@ -4,6 +4,10 @@ use rutter::scope::{SessionFile, Source, discover};
 use rutter::summary::{SessionSummary, summaries};
 use rutter::time::{self, TimeRange};
 
+mod common;
+
+use common::read_failure;
+
 #[test]
 fn missing_pi_file_alone_gives_no_summaries() {
     let dir = tempfile::tempdir().unwrap();
@@ -579,12 +583,7 @@ fn read_error_names_the_session_path() {
         &TimeRange::default(),
     )
     .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .starts_with(&format!("cannot read {}: ", file.path.display())),
-        "{error}"
-    );
+    assert_eq!(read_failure(&error).0, file.path);
 }
 
 #[test]
@@ -598,13 +597,9 @@ fn multiple_read_errors_report_the_first_file_in_input_order() {
     };
     let mut files = [make_unreadable("z"), make_unreadable("a")];
     for _ in 0..2 {
-        let error = summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default())
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.starts_with(&format!("cannot read {}: ", files[0].path.display())),
-            "{error}"
-        );
+        let error =
+            summaries(rutter::harness::Harness::Pi, &files, &TimeRange::default()).unwrap_err();
+        assert_eq!(read_failure(&error).0, files[0].path);
         files.reverse();
     }
 }
@@ -615,5 +610,25 @@ fn empty_file_list_returns_no_rows() {
         summaries(rutter::harness::Harness::Pi, &[], &TimeRange::default())
             .unwrap()
             .is_empty()
+    );
+}
+
+#[test]
+fn entries_whose_parents_form_a_cycle_have_no_leaf_and_name_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = message("a", 1, "user", "text".into());
+    first["parentId"] = "b".into();
+    let mut second = message("b", 2, "assistant", "reply".into());
+    second["parentId"] = "a".into();
+    let file = session(dir.path(), "looped", &[first, second]);
+    let error = summaries(
+        rutter::harness::Harness::Pi,
+        std::slice::from_ref(&file),
+        &TimeRange::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, rutter::error::Error::NoLeafEntry { session_id } if session_id == "looped"),
+        "{error:?}"
     );
 }

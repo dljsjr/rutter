@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use memchr::memmem::Finder;
 
+use crate::error::UsageError;
 use crate::normalize::normalize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,7 +14,7 @@ impl Terms {
     }
 }
 
-pub fn terms(keyword: &str) -> Result<Terms, &'static str> {
+pub fn terms(keyword: &str) -> Result<Terms, UsageError> {
     let normalized = normalize(keyword);
     let mut seen = HashSet::new();
     let terms: Vec<_> = normalized
@@ -22,7 +23,9 @@ pub fn terms(keyword: &str) -> Result<Terms, &'static str> {
         .map(str::to_owned)
         .collect();
     if terms.is_empty() {
-        Err("keyword must contain a term")
+        Err(UsageError::NoKeywordTerm {
+            keyword: keyword.to_owned(),
+        })
     } else {
         Ok(Terms(terms))
     }

@@ -1,3 +1,4 @@
+use crate::error::Error;
 use crate::harness::{Harness, Listing};
 use regex::{Regex, RegexBuilder};
 use std::fs;
@@ -12,15 +13,18 @@ pub struct SessionFile {
     pub parent: Option<String>,
 }
 
-pub(crate) fn read_or_missing<T>(result: io::Result<T>, path: &Path) -> anyhow::Result<Option<T>> {
+pub(crate) fn read_or_missing<T>(result: io::Result<T>, path: &Path) -> Result<Option<T>, Error> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(anyhow::anyhow!("cannot read {}: {error}", path.display())),
+        Err(source) => Err(Error::Read {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 
-fn read_dir_or_empty(path: &Path) -> anyhow::Result<Vec<fs::DirEntry>> {
+fn read_dir_or_empty(path: &Path) -> Result<Vec<fs::DirEntry>, Error> {
     let Some(entries) = read_or_missing(fs::read_dir(path), path)? else {
         return Ok(Vec::new());
     };
@@ -57,7 +61,7 @@ fn session_files(
     harness: Harness,
     directory: &Path,
     project_dir: Option<&str>,
-) -> anyhow::Result<Vec<SessionFile>> {
+) -> Result<Vec<SessionFile>, Error> {
     let mut files = Vec::new();
     let entries = read_dir_or_empty(directory)?;
     for entry in &entries {
@@ -84,18 +88,18 @@ fn session_files(
     Ok(files)
 }
 
-fn nested_files(harness: Harness, parent: &SessionFile) -> anyhow::Result<Vec<SessionFile>> {
-    let directory = parent.path.with_extension("");
+fn nested_files(harness: Harness, parent: &SessionFile) -> Result<Vec<SessionFile>, Error> {
     let mut files = Vec::new();
-    let mut directories = vec![directory.clone()];
-    while let Some(current) = directories.pop() {
+    let mut directories = vec![(parent.path.with_extension(""), PathBuf::new())];
+    while let Some((current, current_relative)) = directories.pop() {
         for entry in read_dir_or_empty(&current)? {
             let path = entry.path();
+            let relative = current_relative.join(entry.file_name());
             let Some(file_type) = read_or_missing(entry.file_type(), &path)? else {
                 continue;
             };
             if file_type.is_dir() {
-                directories.push(path);
+                directories.push((path, relative));
                 continue;
             }
             if path
@@ -123,8 +127,8 @@ fn nested_files(harness: Harness, parent: &SessionFile) -> anyhow::Result<Vec<Se
             if read_or_missing(read, &path)?.is_none() || !harness.starts_session(&first_line) {
                 continue;
             }
-            let relative = path.strip_prefix(&directory)?.with_extension("");
             let relative = relative
+                .with_extension("")
                 .iter()
                 .map(|part| part.to_string_lossy())
                 .collect::<Vec<_>>()
@@ -140,7 +144,7 @@ fn nested_files(harness: Harness, parent: &SessionFile) -> anyhow::Result<Vec<Se
     Ok(files)
 }
 
-fn folder_files(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+fn folder_files(source: &Source) -> Result<Vec<SessionFile>, Error> {
     match &source.location {
         Location::SessionDir(directory) => session_files(source.harness, directory, None),
         Location::Root(root) => {
@@ -168,7 +172,7 @@ fn folder_files(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
     }
 }
 
-pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+pub fn list(source: &Source) -> Result<Vec<SessionFile>, Error> {
     let mut files = match source.harness.listing(&source.location)? {
         Listing::Files(files) => files
             .into_iter()
@@ -180,7 +184,7 @@ pub fn list(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
     Ok(files)
 }
 
-pub fn list_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+pub fn list_nested(source: &Source) -> Result<Vec<SessionFile>, Error> {
     let mut files = match source.harness.listing(&source.location)? {
         Listing::Files(files) => files,
         Listing::ProjectFolders => {
@@ -202,17 +206,19 @@ pub fn list_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
     Ok(files)
 }
 
-pub fn discover(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+pub fn discover(source: &Source) -> Result<Vec<SessionFile>, Error> {
     require_files(source, list(source)?)
 }
 
-pub fn discover_nested(source: &Source) -> anyhow::Result<Vec<SessionFile>> {
+pub fn discover_nested(source: &Source) -> Result<Vec<SessionFile>, Error> {
     require_files(source, list_nested(source)?)
 }
 
-fn require_files(source: &Source, files: Vec<SessionFile>) -> anyhow::Result<Vec<SessionFile>> {
+fn require_files(source: &Source, files: Vec<SessionFile>) -> Result<Vec<SessionFile>, Error> {
     if files.is_empty() {
-        anyhow::bail!("no session files under {}", source.path().display());
+        return Err(Error::NoSessionFiles {
+            path: source.path().to_path_buf(),
+        });
     }
     Ok(files)
 }
@@ -314,7 +320,7 @@ pub fn select(
     harness: Harness,
     files: Vec<SessionFile>,
     scope: &Scope,
-) -> anyhow::Result<Selection> {
+) -> Result<Selection, Error> {
     let project = match &scope.target {
         Target::All => None,
         Target::Project(project) => Some(project),
@@ -326,7 +332,9 @@ pub fn select(
                 })
                 .collect();
             if chosen.is_empty() {
-                anyhow::bail!("session {id} not found");
+                return Err(Error::SessionNotFound {
+                    session_id: id.clone(),
+                });
             }
             return Ok(Selection {
                 files: chosen,

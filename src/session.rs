@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::block::Kind;
 use crate::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
+use crate::error::Error;
 use crate::harness::{self, EntryKind, FileRead, Row};
 use crate::scope::{self, SessionFile, Source};
 
@@ -11,14 +12,14 @@ struct Entry {
     boundary: Option<Boundary>,
 }
 
-fn session_not_found(source: &Source, session_id: &str) -> anyhow::Error {
-    anyhow::anyhow!(
-        "session {session_id} not found under {}",
-        source.path().display()
-    )
+fn session_not_found(source: &Source, session_id: &str) -> Error {
+    Error::SessionNotFoundUnder {
+        session_id: session_id.to_owned(),
+        path: source.path().to_path_buf(),
+    }
 }
 
-fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFile> {
+fn selected_file(source: &Source, session_id: &str) -> Result<SessionFile, Error> {
     let files = if session_id.contains('/') {
         scope::list_nested(source)?
     } else {
@@ -31,16 +32,13 @@ fn selected_file(source: &Source, session_id: &str) -> anyhow::Result<SessionFil
     match matching.len() {
         0 => Err(session_not_found(source, session_id)),
         1 => Ok(matching.remove(0)),
-        count => {
-            matching.sort_unstable_by(|a, b| a.path.cmp(&b.path));
-            let paths = matching
-                .iter()
-                .map(|file| file.path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            anyhow::bail!(
-                "ambiguous session {session_id}: {count} files match: {paths}. Name the folder of one with --session-dir"
-            )
+        _ => {
+            let mut paths: Vec<_> = matching.into_iter().map(|file| file.path).collect();
+            paths.sort_unstable();
+            Err(Error::AmbiguousSession {
+                session_id: session_id.to_owned(),
+                paths,
+            })
         }
     }
 }
@@ -52,7 +50,7 @@ pub fn context(
     before: usize,
     after: usize,
     kinds: &[Kind],
-) -> anyhow::Result<ContextWindow> {
+) -> Result<ContextWindow, Error> {
     let file = selected_file(source, session_id)?;
     let mut entries = HashMap::new();
     let mut blocks: HashMap<String, Vec<ContextBlock>> = HashMap::new();
@@ -85,7 +83,10 @@ pub fn context(
         return Err(session_not_found(source, session_id));
     }
     let Some(anchor) = entries.get(anchor_id) else {
-        anyhow::bail!("entry {anchor_id} not found in session {session_id}");
+        return Err(Error::EntryNotFound {
+            session_id: session_id.to_owned(),
+            entry_id: anchor_id.to_owned(),
+        });
     };
     let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
     for (id, entry) in &entries {

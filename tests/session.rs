@@ -1,6 +1,8 @@
 use rutter::block::Kind;
 use rutter::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
+use rutter::error::Error;
 use rutter::scope::{Location, Source};
+use std::path::Path;
 
 fn context(
     root: &std::path::Path,
@@ -8,7 +10,7 @@ fn context(
     anchor_id: &str,
     before: usize,
     after: usize,
-) -> anyhow::Result<ContextWindow> {
+) -> Result<ContextWindow, Error> {
     rutter::session::context(
         &Source {
             harness: rutter::harness::Harness::Pi,
@@ -20,6 +22,26 @@ fn context(
         after,
         &Kind::ALL,
     )
+}
+
+fn assert_entry_not_found(error: Error, session: &str, entry: &str) {
+    assert!(
+        matches!(
+            &error,
+            Error::EntryNotFound { session_id, entry_id } if session_id == session && entry_id == entry
+        ),
+        "{error:?}"
+    );
+}
+
+fn assert_session_not_found(error: Error, session: &str, source: &Path) {
+    assert!(
+        matches!(
+            &error,
+            Error::SessionNotFoundUnder { session_id, path } if session_id == session && path == source
+        ),
+        "{error:?}"
+    );
 }
 
 fn session(lines: &str) -> tempfile::TempDir {
@@ -134,7 +156,11 @@ fn malformed_json_lines_are_skipped_without_breaking_linked_context() {
             .collect::<Vec<_>>(),
         ["old", "a"]
     );
-    assert!(context(root.path(), "session", "cut", 0, 0).is_err());
+    assert_entry_not_found(
+        context(root.path(), "session", "cut", 0, 0).unwrap_err(),
+        "session",
+        "cut",
+    );
 }
 
 #[test]
@@ -187,8 +213,8 @@ fn discovery_uses_complete_filename_ids_and_ignores_root_and_subagent_files() {
         "a"
     );
     for id in ["sess", "time_session", "project/time_session.jsonl"] {
-        let error = context(root.path(), id, "a", 0, 0).unwrap_err().to_string();
-        assert!(error.contains(id), "{error}");
+        let error = context(root.path(), id, "a", 0, 0).unwrap_err();
+        assert_session_not_found(error, id, root.path());
     }
     std::fs::rename(
         root.path().join("project/time_session.jsonl"),
@@ -222,13 +248,9 @@ fn tool_calls_keep_empty_arguments_and_use_name_alone_for_absent_or_null_argumen
 #[test]
 fn missing_root_reports_the_requested_session_as_not_found() {
     let root = tempfile::tempdir().unwrap();
-    let error = context(&root.path().join("absent"), "requested-session", "a", 0, 0)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("requested-session") && error.contains("not found"),
-        "{error}"
-    );
+    let absent = root.path().join("absent");
+    let error = context(&absent, "requested-session", "a", 0, 0).unwrap_err();
+    assert_session_not_found(error, "requested-session", &absent);
 }
 
 #[test]
@@ -239,7 +261,11 @@ fn session_header_does_not_enter_the_tree() {
         r#"{"type":"message","id":"a","parentId":"header","timestamp":"2026-01-01T09:00:01.000Z","message":{"role":"user","content":"anchor"}}"#,
         "\n",
     ));
-    assert!(context(root.path(), "session", "header", 0, 0).is_err());
+    assert_entry_not_found(
+        context(root.path(), "session", "header", 0, 0).unwrap_err(),
+        "session",
+        "header",
+    );
     let window = context(root.path(), "session", "a", 1, 1).unwrap();
     assert_eq!(window.entries.len(), 1);
     assert_eq!(window.fork, None);
@@ -255,18 +281,16 @@ fn matching_session_files_are_an_error_instead_of_choosing_one() {
         r#"{"type":"label","id":"a","timestamp":"2026-01-01T09:00:00.000Z"}"#,
     )
     .unwrap();
-    let error = context(root.path(), "session", "a", 0, 0)
-        .unwrap_err()
-        .to_string();
+    let error = context(root.path(), "session", "a", 0, 0).unwrap_err();
     let first = root.path().join("other-project/other-time_session.jsonl");
     let second = root.path().join("project/time_session.jsonl");
-    assert_eq!(
-        error,
-        format!(
-            "ambiguous session session: 2 files match: {}, {}. Name the folder of one with --session-dir",
-            first.display(),
-            second.display()
-        )
+    assert!(
+        matches!(
+            &error,
+            Error::AmbiguousSession { session_id, paths }
+                if session_id == "session" && *paths == [first, second]
+        ),
+        "{error:?}"
     );
 }
 
@@ -455,13 +479,8 @@ fn missing_anchor_error_names_both_entry_and_session() {
     let root = session(
         r#"{"type":"message","id":"present","timestamp":"2026-01-01T09:00:00.000Z","message":{"role":"user","content":"text"}}"#,
     );
-    let error = context(root.path(), "session", "missing-entry", 0, 0)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("missing-entry") && error.contains("session"),
-        "{error}"
-    );
+    let error = context(root.path(), "session", "missing-entry", 0, 0).unwrap_err();
+    assert_entry_not_found(error, "session", "missing-entry");
 }
 
 #[test]
@@ -727,10 +746,7 @@ fn an_anchor_with_no_timestamp_is_not_an_entry() {
         r#"{"type":"message","id":"anchor","message":{"role":"user","content":"no time"}}"#,
     );
     let error = context(root.path(), "session", "anchor", 0, 0).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "entry anchor not found in session session"
-    );
+    assert_entry_not_found(error, "session", "anchor");
 }
 
 #[test]
@@ -776,23 +792,13 @@ fn session_directory_finds_files_directly_inside_and_names_the_directory_when_ab
             .id,
         "a"
     );
-    let error = rutter::session::context(&source, "other", "a", 0, 0, &Kind::ALL)
-        .unwrap_err()
-        .to_string();
-    assert_eq!(
-        error,
-        format!("session other not found under {}", dir.path().display())
-    );
+    let error = rutter::session::context(&source, "other", "a", 0, 0, &Kind::ALL).unwrap_err();
+    assert_session_not_found(error, "other", dir.path());
 }
 
 #[test]
 fn missing_session_names_the_root_even_when_the_root_exists() {
     let root = session(r#"{"type":"label","id":"a","timestamp":"2026-01-01T09:00:00.000Z"}"#);
-    let error = context(root.path(), "other", "a", 0, 0)
-        .unwrap_err()
-        .to_string();
-    assert_eq!(
-        error,
-        format!("session other not found under {}", root.path().display())
-    );
+    let error = context(root.path(), "other", "a", 0, 0).unwrap_err();
+    assert_session_not_found(error, "other", root.path());
 }

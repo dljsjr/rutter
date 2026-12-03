@@ -1,3 +1,4 @@
+use rutter::error::UsageError;
 use rutter::rank::{Matcher, Stats, Terms, first_match, terms};
 
 fn scores(terms: &Terms, blocks: &[&str]) -> Vec<Option<f64>> {
@@ -33,7 +34,12 @@ fn terms_normalize_and_collapse_equivalent_terms() {
 #[test]
 fn terms_reject_empty_or_whitespace_keywords() {
     for keyword in ["", " \t\n", "\u{2003}", "\u{3000}"] {
-        assert_eq!(terms(keyword).unwrap_err(), "keyword must contain a term");
+        assert_eq!(
+            terms(keyword),
+            Err(UsageError::NoKeywordTerm {
+                keyword: keyword.into()
+            })
+        );
     }
 }
 

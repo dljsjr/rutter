@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::error::UsageError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     User,
@@ -55,14 +57,16 @@ impl Kind {
 }
 
 impl std::str::FromStr for Kind {
-    type Err = String;
+    type Err = UsageError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::ALL
             .into_iter()
             .chain(Self::OPT_IN)
             .find(|kind| kind.to_string() == value)
-            .ok_or_else(|| format!("invalid kind: {value}"))
+            .ok_or_else(|| UsageError::UnknownKind {
+                name: value.to_owned(),
+            })
     }
 }
 

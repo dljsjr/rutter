@@ -4,6 +4,8 @@ use rutter::block::Kind::{self, *};
 use rutter::harness::{EntryKind, FileRead, Harness, Role, Row, SessionRow};
 use rutter::scope::{Location, SessionFile, Source, list};
 
+mod common;
+
 const FIRST: &str = "11111111-0000-4000-8000-000000000001";
 const SECOND: &str = "22222222-0000-4000-8000-000000000002";
 
@@ -1411,11 +1413,7 @@ fn an_unreadable_file_reports_the_path() {
     let error = Harness::ClaudeCode
         .read(dir.path(), |_| panic!("unexpected row"))
         .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .starts_with(&format!("cannot read {}: ", dir.path().display()))
-    );
+    assert_eq!(common::read_failure(&error).0, dir.path());
 }
 
 #[test]

@@ -1,20 +1,54 @@
+use std::fmt;
 use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Parser;
 use rutter::cli::{Cli, Command, ScopeArgs, SkillCommand};
+use rutter::error::UsageError;
 use rutter::harness::{Environment, Harness};
 use rutter::scope::Scope;
 use rutter::time::TimeRange;
 
-enum Error {
-    Usage(String),
+/// Why a run failed. The type of the error decides the exit status: errors of
+/// the command line exit with 2, all others with 1.
+enum Failure {
+    Usage(UsageError),
     Runtime(anyhow::Error),
 }
 
-impl From<anyhow::Error> for Error {
-    fn from(error: anyhow::Error) -> Self {
-        Self::Runtime(error)
+impl From<UsageError> for Failure {
+    fn from(error: UsageError) -> Self {
+        Self::Usage(error)
+    }
+}
+
+impl From<rutter::error::Error> for Failure {
+    fn from(error: rutter::error::Error) -> Self {
+        Self::Runtime(error.into())
+    }
+}
+
+impl From<std::io::Error> for Failure {
+    fn from(error: std::io::Error) -> Self {
+        Self::Runtime(error.into())
+    }
+}
+
+impl Failure {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Usage(_) => ExitCode::from(2),
+            Self::Runtime(_) => ExitCode::FAILURE,
+        }
+    }
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Usage(error) => write!(formatter, "{error}"),
+            Self::Runtime(error) => write!(formatter, "{error}"),
+        }
     }
 }
 
@@ -22,32 +56,28 @@ fn scope_options(
     harness: Harness,
     args: ScopeArgs,
     env: &Environment<'_>,
-) -> Result<(Scope, TimeRange), Error> {
+) -> Result<(Scope, TimeRange), Failure> {
     let zone = jiff::tz::TimeZone::system();
     let since = args
         .since
         .as_deref()
         .map(|value| rutter::time::since(value, &zone))
-        .transpose()
-        .map_err(Error::Usage)?;
+        .transpose()?;
     let until = args
         .until
         .as_deref()
         .map(|value| rutter::time::until(value, &zone))
-        .transpose()
-        .map_err(Error::Usage)?;
-    let cwd = std::env::current_dir().map_err(anyhow::Error::from)?;
+        .transpose()?;
+    let cwd = std::env::current_dir()?;
     Ok((
         args.resolve(harness, &cwd, env)?,
         TimeRange { since, until },
     ))
 }
 
-fn run(cli: Cli) -> Result<String, Error> {
+fn run(cli: Cli) -> Result<String, Failure> {
     let env = |key: &str| std::env::var_os(key);
-    let source = cli
-        .source(&env)
-        .map_err(|message| Error::Usage(message.into()))?;
+    let source = cli.source(&env)?;
     let harness = source.harness;
     Ok(match cli.command {
         Command::Sessions { limit, scope } => {
@@ -80,10 +110,8 @@ fn run(cli: Cli) -> Result<String, Error> {
             exclude,
             scope,
         } => {
-            let query = keyword
-                .or(regex)
-                .ok_or_else(|| Error::Usage("search requires --keyword or --regex".into()))?;
-            let searched = rutter::cli::searched_kinds(&kinds, &exclude).map_err(Error::Usage)?;
+            let query = keyword.or(regex).ok_or(UsageError::MissingQuery)?;
+            let searched = rutter::cli::searched_kinds(&kinds, &exclude)?;
             let (scope, range) = scope_options(harness, scope, &env)?;
             rutter::search::search(
                 &source, &query, &searched, limit, &scope, &range, cli.format,
@@ -97,7 +125,7 @@ fn run(cli: Cli) -> Result<String, Error> {
             kinds,
             exclude,
         } => {
-            let shown = rutter::cli::shown_kinds(&kinds, &exclude).map_err(Error::Usage)?;
+            let shown = rutter::cli::shown_kinds(&kinds, &exclude)?;
             rutter::show::show(
                 &source,
                 &session_id,
@@ -110,12 +138,10 @@ fn run(cli: Cli) -> Result<String, Error> {
         }
         Command::Skill { reference, action } => match (action, reference) {
             (Some(SkillCommand::Install(_)), Some(_)) => {
-                return Err(Error::Usage(
-                    "the subcommand 'install' cannot be used with '--reference'".into(),
-                ));
+                return Err(UsageError::InstallWithReference.into());
             }
             (Some(SkillCommand::Install(args)), None) => {
-                let cwd = std::env::current_dir().map_err(anyhow::Error::from)?;
+                let cwd = std::env::current_dir()?;
                 rutter::skill::render(&rutter::skill::install(
                     &args.destinations(&cwd, &env)?,
                     args.force,
@@ -134,18 +160,14 @@ fn main() -> ExitCode {
             |output| match std::io::stdout().write_all(output.as_bytes()) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
-                Err(error) => Err(Error::Runtime(error.into())),
+                Err(error) => Err(error.into()),
             },
         );
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            let (code, message) = match error {
-                Error::Usage(message) => (ExitCode::from(2), message),
-                Error::Runtime(error) => (ExitCode::FAILURE, error.to_string()),
-            };
-            let _ = writeln!(std::io::stderr(), "{message}");
-            code
+        Err(failure) => {
+            let _ = writeln!(std::io::stderr(), "{failure}");
+            failure.exit_code()
         }
     }
 }

@@ -4,6 +4,7 @@ use clap::{ArgGroup, Args, Parser, Subcommand};
 use regex::Regex;
 
 use crate::block::Kind;
+use crate::error::{Error, UsageError};
 use crate::harness::{ActiveCaller, Environment, Harness};
 use crate::query::{Query, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
@@ -53,7 +54,7 @@ pub struct Cli {
 }
 
 impl Cli {
-    pub fn source(&self, env: &Environment<'_>) -> Result<Source, &'static str> {
+    pub fn source(&self, env: &Environment<'_>) -> Result<Source, UsageError> {
         let harness = self.harness.unwrap_or_else(|| Harness::detect(env));
         let location = if let Some(path) = &self.session_dir {
             Location::SessionDir(path.clone())
@@ -69,18 +70,18 @@ impl Cli {
             Command::Show { .. } | Command::Skill { .. } => None,
         };
         if let (Location::SessionDir(_), Some(scope)) = (&location, scope) {
-            if scope.project.is_some() {
+            let option = if scope.project.is_some() {
+                Some("--project")
+            } else if !scope.exclude_project.is_empty() {
+                Some("--exclude-project")
+            } else {
+                None
+            };
+            if let Some(option) = option {
                 return Err(if self.session_dir.is_some() {
-                    "the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
+                    UsageError::ConflictsWithSessionDir { option }
                 } else {
-                    "--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
-                });
-            }
-            if !scope.exclude_project.is_empty() {
-                return Err(if self.session_dir.is_some() {
-                    "the argument '--exclude-project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'"
-                } else {
-                    "--exclude-project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory"
+                    UsageError::ConflictsWithSessionDirVariable { option }
                 });
             }
         }
@@ -290,26 +291,30 @@ pub struct ScopeArgs {
     pub until: Option<String>,
 }
 
-fn parse_id(value: &str) -> Result<String, &'static str> {
+fn parse_id(value: &str) -> Result<String, UsageError> {
     if value.trim().is_empty() {
-        Err("id must not be empty or whitespace")
+        Err(UsageError::EmptyId {
+            value: value.to_owned(),
+        })
     } else {
         Ok(value.to_owned())
     }
 }
 
-fn parse_limit(value: &str) -> Result<usize, &'static str> {
+fn parse_limit(value: &str) -> Result<usize, UsageError> {
     match value.parse::<usize>() {
         Ok(n) if n > 0 => Ok(n),
-        _ => Err("limit must be at least 1"),
+        _ => Err(UsageError::InvalidLimit {
+            value: value.to_owned(),
+        }),
     }
 }
 
-fn parse_keyword(value: &str) -> Result<Query, &'static str> {
+fn parse_keyword(value: &str) -> Result<Query, UsageError> {
     crate::rank::terms(value).map(Query::Keyword)
 }
 
-fn parse_regex_query(value: &str) -> Result<Query, String> {
+fn parse_regex_query(value: &str) -> Result<Query, UsageError> {
     parse_regex(value).map(Query::Regex)
 }
 
@@ -337,11 +342,11 @@ fn kinds_help() -> String {
     )
 }
 
-pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
+pub fn searched_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, UsageError> {
     selected_kinds(kinds, exclude, &DEFAULT_KINDS)
 }
 
-pub fn shown_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, String> {
+pub fn shown_kinds(kinds: &[String], exclude: &[String]) -> Result<Vec<Kind>, UsageError> {
     selected_kinds(kinds, exclude, &Kind::SHOWN)
 }
 
@@ -349,12 +354,18 @@ fn selected_kinds(
     kinds: &[String],
     exclude: &[String],
     default: &[Kind],
-) -> Result<Vec<Kind>, String> {
-    let parse = |name: &str, option: &str| -> Result<Kind, String> {
+) -> Result<Vec<Kind>, UsageError> {
+    let parse = |name: &str, option: &'static str| -> Result<Kind, UsageError> {
         name.parse().map_err(|_| {
-            let names = kind_names(&Kind::SHOWN, ", ");
-            let all = if option == "--kinds" { ", all" } else { "" };
-            format!("invalid {option} kind '{name}'; valid names: {names}{all}")
+            let mut valid: Vec<String> = Kind::SHOWN.iter().map(Kind::to_string).collect();
+            if option == "--kinds" {
+                valid.push("all".into());
+            }
+            UsageError::InvalidKind {
+                option,
+                name: name.to_owned(),
+                valid,
+            }
         })
     };
     let mut selected = if kinds.is_empty() {
@@ -374,7 +385,7 @@ fn selected_kinds(
         selected.retain(|selected| *selected != kind);
     }
     if selected.is_empty() {
-        return Err("selection must include at least one kind".into());
+        return Err(UsageError::NoKindSelected);
     }
     Ok(Kind::ALL
         .into_iter()
@@ -388,15 +399,13 @@ impl InstallArgs {
         &self,
         cwd: &Path,
         env: &Environment<'_>,
-    ) -> anyhow::Result<Vec<std::path::PathBuf>> {
+    ) -> Result<Vec<std::path::PathBuf>, Error> {
         if let Some(dir) = &self.dir {
             return Ok(vec![dir.join(crate::skill::FOLDER)]);
         }
         let home = env("HOME").filter(|home| !home.is_empty());
         let base = if self.global {
-            Path::new(home.as_deref().ok_or_else(|| {
-                anyhow::anyhow!("--global needs the home directory, but HOME is not set")
-            })?)
+            Path::new(home.as_deref().ok_or(Error::HomeNotSet)?)
         } else {
             crate::skill::project_root(cwd)
         };
@@ -422,7 +431,7 @@ impl ScopeArgs {
         harness: Harness,
         cwd: &Path,
         env: &Environment<'_>,
-    ) -> anyhow::Result<Scope> {
+    ) -> Result<Scope, Error> {
         let caller = if self.include_active || self.session.is_some() {
             ActiveCaller::default()
         } else {
@@ -431,8 +440,13 @@ impl ScopeArgs {
         let home = env("HOME");
         let home = home.as_deref().map(Path::new);
         let resolve = |path: &Path, option| {
-            Project::resolve(harness, path, cwd, home)
-                .map_err(|error| anyhow::anyhow!("invalid {option} pattern: {error}"))
+            Project::resolve(harness, path, cwd, home).map_err(|source| {
+                Error::InvalidProjectPattern {
+                    option,
+                    pattern: path.to_path_buf(),
+                    source,
+                }
+            })
         };
         let target = match (self.project, self.session) {
             (Some(path), _) => Target::Project(resolve(&path, "--project")?),
@@ -443,7 +457,7 @@ impl ScopeArgs {
             .exclude_project
             .iter()
             .map(|path| resolve(path, "--exclude-project"))
-            .collect::<anyhow::Result<_>>()?;
+            .collect::<Result<_, _>>()?;
         Ok(Scope {
             target,
             exclude_projects,

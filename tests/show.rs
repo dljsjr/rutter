@@ -2,6 +2,7 @@ use std::path::Path;
 
 use assert_cmd::Command;
 use rutter::block::Kind;
+use rutter::error::Error;
 use rutter::scope::{Location, Source};
 use rutter::show::show;
 use serde_json::{Value, json};
@@ -614,7 +615,19 @@ fn missing_session_and_anchor_errors_reach_stderr_without_partial_output() {
             &Kind::ALL,
             rutter::format::Format::Text,
         );
-        assert!(result.is_err(), "{session_id} {anchor_id}");
+        let error = result.unwrap_err();
+        let named = match &error {
+            Error::SessionNotFoundUnder {
+                session_id: missing,
+                path,
+            } => session_id == "missing-session" && missing == session_id && path == root.path(),
+            Error::EntryNotFound {
+                session_id: session,
+                entry_id,
+            } => anchor_id == "missing-anchor" && session == session_id && entry_id == anchor_id,
+            _ => false,
+        };
+        assert!(named, "{session_id} {anchor_id}: {error:?}");
         assert_runtime_error(command(root.path()).args([
             "show", session_id, "--around", anchor_id, "--before", "0", "--after", "0",
         ]));

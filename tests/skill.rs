@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use clap::error::ErrorKind;
 use rutter::cli::{Cli, Command, InstallArgs, SkillCommand};
+use rutter::error::{Error, UsageError};
 use rutter::skill::{Installation, Outcome, install};
 
 mod common;
@@ -63,8 +64,17 @@ fn reference_with_a_name_prints_that_reference_file() {
 }
 
 #[test]
-fn unknown_reference_is_a_usage_error() {
-    assert!(rutter::skill::reference("nowhere").is_err());
+fn unknown_reference_is_a_usage_error_that_lists_the_valid_names() {
+    assert_eq!(
+        rutter::skill::reference("nowhere"),
+        Err(UsageError::UnknownReference {
+            name: "nowhere".into(),
+            valid: reference_files()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect(),
+        })
+    );
     let error = Cli::try_parse_from(["rutter", "skill", "--reference", "nowhere"])
         .err()
         .unwrap();
@@ -151,6 +161,16 @@ fn assert_refused(command: &mut assert_cmd::Command) {
     );
 }
 
+/// Requires the install of these folders to refuse the one that holds other
+/// files, and to write nothing.
+fn assert_holds_other_files(destinations: &[PathBuf], refused: &Path) {
+    let error = install(destinations, false).unwrap_err();
+    assert!(
+        matches!(&error, Error::HoldsOtherFiles { destination } if destination == refused),
+        "{error:?}"
+    );
+}
+
 fn installation(destination: &Path, outcome: Outcome) -> Installation {
     Installation {
         destination: destination.to_path_buf(),
@@ -234,6 +254,7 @@ fn install_refuses_a_folder_with_a_changed_file_without_force() {
     std::fs::write(destination.join("SKILL.md"), "An older skill.\n").unwrap();
     let before = tree(&destination);
     assert_refused(&mut sandbox.install(&args));
+    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
     assert_eq!(tree(&destination), before);
 }
 
@@ -251,6 +272,7 @@ fn install_refuses_a_folder_with_an_extra_file_without_force() {
     .unwrap();
     let before = tree(&destination);
     assert_refused(&mut sandbox.install(&args));
+    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
     assert_eq!(tree(&destination), before);
 }
 
@@ -314,6 +336,7 @@ fn a_file_in_place_of_the_rutter_folder_counts_as_other_files() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(&destination, "Not a folder.\n").unwrap();
     assert_refused(&mut sandbox.install(&["--dir", dir.to_str().unwrap()]));
+    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
     assert_eq!(std::fs::read(&destination).unwrap(), b"Not a folder.\n");
     assert_eq!(
         install_one(&destination, true),
@@ -354,6 +377,7 @@ fn a_broken_symbolic_link_in_place_of_the_rutter_folder_counts_as_other_files() 
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(sandbox.path("missing"), &destination).unwrap();
     assert_refused(&mut sandbox.install(&["--dir", dir.to_str().unwrap()]));
+    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
     assert!(destination.is_symlink());
     assert_eq!(
         install_one(&destination, true),
@@ -427,6 +451,11 @@ fn global_install_without_a_home_directory_fails() {
         };
         assert_refused(&mut command);
         assert_eq!(std::fs::read_dir(sandbox.path("work")).unwrap().count(), 0);
+        let variables = |name: &str| (name == "HOME").then(|| home.map(OsString::from)).flatten();
+        let error = install_args(&["--global"])
+            .destinations(&sandbox.path("work"), &variables)
+            .unwrap_err();
+        assert!(matches!(error, Error::HomeNotSet), "{error:?}");
     }
 }
 
@@ -539,6 +568,9 @@ fn a_refused_folder_stops_the_install_before_any_folder_is_written() {
     std::fs::create_dir_all(&claude).unwrap();
     std::fs::write(claude.join("SKILL.md"), "An older skill.\n").unwrap();
     assert_refused(&mut sandbox.install(&["--agent", "agents", "--agent", "claude-code"]));
+    assert!(!sandbox.path("work/.agents").exists());
+    let agents = sandbox.path("work/.agents/skills/rutter");
+    assert_holds_other_files(&[agents, claude.clone()], &claude);
     assert!(!sandbox.path("work/.agents").exists());
 }
 

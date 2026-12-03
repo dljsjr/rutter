@@ -1,6 +1,7 @@
 pub mod block;
 pub mod cli;
 pub mod context;
+pub mod error;
 pub mod format;
 pub mod harness;
 pub mod normalize;

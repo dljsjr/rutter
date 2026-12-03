@@ -1,5 +1,6 @@
 use clap::error::ErrorKind;
 use rutter::cli::{Cli, ScopeArgs};
+use rutter::error::UsageError;
 use rutter::harness::Harness;
 
 mod common;
@@ -27,17 +28,39 @@ fn assert_parse_error(args: &[&str], kind: ErrorKind) {
     assert_usage_error(scrubbed_command().args(args));
 }
 
-/// Whether `Cli::source` refuses the arguments in an environment that holds
+/// Requires a value that rutter's own value parser refuses with this error,
+/// and a usage error from the binary.
+fn assert_value_error(args: &[&str], expected: &UsageError) {
+    use clap::Parser;
+    use std::error::Error as _;
+    let error = match Cli::try_parse_from(std::iter::once("rutter").chain(args.iter().copied())) {
+        Ok(_) => panic!("{args:?} parsed without an error"),
+        Err(error) => error,
+    };
+    assert_eq!(error.kind(), ErrorKind::ValueValidation, "{args:?}");
+    assert_eq!(
+        error
+            .source()
+            .and_then(|source| source.downcast_ref::<UsageError>()),
+        Some(expected),
+        "{args:?}"
+    );
+    assert_usage_error(scrubbed_command().args(args));
+}
+
+/// The error of `Cli::source` for the arguments in an environment that holds
 /// only these variables.
-fn source_is_refused(args: &[&str], variables: &[(&str, &str)]) -> bool {
-    parse(args)
-        .source(&|name| {
-            variables
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| std::ffi::OsString::from(value))
-        })
-        .is_err()
+fn source_error(args: &[&str], variables: &[(&str, &str)]) -> UsageError {
+    let source = parse(args).source(&|name| {
+        variables
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| std::ffi::OsString::from(value))
+    });
+    match source {
+        Ok(source) => panic!("{args:?} gave the source {source:?}"),
+        Err(error) => error,
+    }
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
@@ -293,7 +316,15 @@ fn project_with_the_pi_session_directory_variable_is_a_usage_error() {
         ["search", "--keyword", "garden", "--project", "/work"].as_slice(),
     ] {
         let args = [["--harness", "pi"].as_slice(), args].concat();
-        assert!(source_is_refused(&args, &variables), "{args:?}");
+        assert!(
+            matches!(
+                source_error(&args, &variables),
+                UsageError::ConflictsWithSessionDirVariable {
+                    option: "--project"
+                }
+            ),
+            "{args:?}"
+        );
         let mut command = scrubbed_command();
         command.envs(variables).args(&args);
         assert_usage_error(&mut command);
@@ -421,7 +452,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
 fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
     for blank in ["", " \t\n", "\u{2003}"] {
         for (session, entry) in [(blank, "a5"), ("session", blank)] {
-            assert_parse_error(
+            assert_value_error(
                 &[
                     "--root",
                     "fixtures/sessions",
@@ -430,7 +461,9 @@ fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
                     "--around",
                     entry,
                 ],
-                ErrorKind::ValueValidation,
+                &UsageError::EmptyId {
+                    value: blank.into(),
+                },
             );
         }
     }
@@ -587,25 +620,58 @@ fn show_prints_every_kind_by_default_and_every_kind_but_error_for_all() {
     }
 }
 
+/// The error for an unknown kind name: `--kinds` also accepts `all`.
+fn invalid_kind(option: &'static str, name: &str) -> UsageError {
+    let mut valid: Vec<String> = [
+        "user",
+        "assistant",
+        "thinking",
+        "tool_call",
+        "tool_result",
+        "custom_message",
+        "error",
+    ]
+    .map(String::from)
+    .to_vec();
+    if option == "--kinds" {
+        valid.push("all".into());
+    }
+    UsageError::InvalidKind {
+        option,
+        name: name.into(),
+        valid,
+    }
+}
+
 #[test]
 fn show_and_search_report_the_same_kind_usage_errors() {
     use rutter::cli::{Command, searched_kinds, shown_kinds};
-    for options in [
-        ["--kinds", "all,nonsense"].as_slice(),
-        ["--exclude", "all"].as_slice(),
-        ["--kinds", "user", "--exclude", "user"].as_slice(),
+    for (options, expected) in [
+        (
+            ["--kinds", "all,nonsense"].as_slice(),
+            invalid_kind("--kinds", "nonsense"),
+        ),
+        (
+            ["--exclude", "all"].as_slice(),
+            invalid_kind("--exclude", "all"),
+        ),
+        (
+            ["--kinds", "user", "--exclude", "user"].as_slice(),
+            UsageError::NoKindSelected,
+        ),
     ] {
         for command in [
             ["show", "missing", "--around", "missing"].as_slice(),
             ["search", "--keyword", "garden"].as_slice(),
         ] {
             let args = [command, options].concat();
-            let refused = match parse(&args).command {
-                Command::Show { kinds, exclude, .. } => shown_kinds(&kinds, &exclude).is_err(),
-                Command::Search { kinds, exclude, .. } => searched_kinds(&kinds, &exclude).is_err(),
+            let error = match parse(&args).command {
+                Command::Show { kinds, exclude, .. } => shown_kinds(&kinds, &exclude),
+                Command::Search { kinds, exclude, .. } => searched_kinds(&kinds, &exclude),
                 _ => panic!("expected show or search"),
-            };
-            assert!(refused, "{args:?}");
+            }
+            .unwrap_err();
+            assert_eq!(error, expected, "{args:?}");
             assert_usage_error(
                 scrubbed_command()
                     .args(["--root", "fixtures/sessions", "--format", "json"])
@@ -643,9 +709,9 @@ fn sessions_accepts_a_custom_limit() {
 
 #[test]
 fn sessions_rejects_zero_limit_as_a_usage_error() {
-    assert_parse_error(
+    assert_value_error(
         &["--root", "fixtures/sessions", "sessions", "--limit", "0"],
-        ErrorKind::ValueValidation,
+        &UsageError::InvalidLimit { value: "0".into() },
     );
 }
 
@@ -831,7 +897,15 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
             "fixtures/sessions/--Users-me-proj-b--",
         ],
     ] {
-        assert!(source_is_refused(&args, &[]), "{args:?}");
+        assert!(
+            matches!(
+                source_error(&args, &[]),
+                UsageError::ConflictsWithSessionDir {
+                    option: "--project"
+                }
+            ),
+            "{args:?}"
+        );
         assert_usage_error(scrubbed_command().args(args));
     }
 }
@@ -856,20 +930,42 @@ fn exclude_project_is_refused_when_either_source_names_a_session_directory() {
                 if !before_command {
                     arguments.extend(["--session-dir", path]);
                 }
-                assert!(source_is_refused(&arguments, &[]), "{arguments:?}");
+                assert!(
+                    matches!(
+                        source_error(&arguments, &[]),
+                        UsageError::ConflictsWithSessionDir {
+                            option: "--exclude-project"
+                        }
+                    ),
+                    "{arguments:?}"
+                );
                 assert_usage_error(scrubbed_command().args(&arguments));
             }
         }
         let arguments = [args, &options].concat();
         let variables = [("PI_CODING_AGENT_SESSION_DIR", path)];
-        assert!(source_is_refused(&arguments, &variables), "{arguments:?}");
+        assert!(
+            matches!(
+                source_error(&arguments, &variables),
+                UsageError::ConflictsWithSessionDirVariable {
+                    option: "--exclude-project"
+                }
+            ),
+            "{arguments:?}"
+        );
         assert_usage_error(scrubbed_command().envs(variables).args(&arguments));
     }
 }
 
 #[test]
 fn sessions_invalid_since_is_a_usage_error() {
-    assert!(rutter::time::since("7d", &jiff::tz::TimeZone::UTC).is_err());
+    assert_eq!(
+        rutter::time::since("7d", &jiff::tz::TimeZone::UTC),
+        Err(UsageError::InvalidTime {
+            option: "--since",
+            value: "7d".into()
+        })
+    );
     assert_usage_error(scrubbed_command().args([
         "--root",
         "fixtures/sessions",
@@ -881,22 +977,35 @@ fn sessions_invalid_since_is_a_usage_error() {
 
 #[test]
 fn sessions_rejects_blank_session_and_empty_project_values() {
-    for (option, value, kind) in [
-        ("--session", "", ErrorKind::ValueValidation),
-        ("--session", " \t\n", ErrorKind::ValueValidation),
-        ("--session", "\u{2003}", ErrorKind::ValueValidation),
-        ("--project", "", ErrorKind::InvalidValue),
-    ] {
-        assert_parse_error(
-            &["--root", "fixtures/sessions", "sessions", option, value],
-            kind,
+    for value in ["", " \t\n", "\u{2003}"] {
+        assert_value_error(
+            &[
+                "--root",
+                "fixtures/sessions",
+                "sessions",
+                "--session",
+                value,
+            ],
+            &UsageError::EmptyId {
+                value: value.into(),
+            },
         );
     }
+    assert_parse_error(
+        &["--root", "fixtures/sessions", "sessions", "--project", ""],
+        ErrorKind::InvalidValue,
+    );
 }
 
 #[test]
 fn sessions_invalid_until_is_a_usage_error() {
-    assert!(rutter::time::until("7d", &jiff::tz::TimeZone::UTC).is_err());
+    assert_eq!(
+        rutter::time::until("7d", &jiff::tz::TimeZone::UTC),
+        Err(UsageError::InvalidTime {
+            option: "--until",
+            value: "7d".into()
+        })
+    );
     assert_usage_error(scrubbed_command().args([
         "--root",
         "fixtures/sessions",
@@ -958,8 +1067,15 @@ fn search_reports_regex_syntax_and_size_errors_as_usage_errors() {
     assert!(matches!(build(syntax), Err(regex::Error::Syntax(_))));
     let size = r"(?:\w{1000}){1000}";
     assert!(matches!(build(size), Err(regex::Error::CompiledTooBig(_))));
+    assert!(matches!(
+        rutter::query::parse_regex(syntax),
+        Err(UsageError::InvalidRegex { pattern, source: regex::Error::Syntax(_) }) if pattern == syntax
+    ));
+    assert!(matches!(
+        rutter::query::parse_regex(size),
+        Err(UsageError::InvalidRegex { pattern, source: regex::Error::CompiledTooBig(_) }) if pattern == size
+    ));
     for pattern in [syntax, size] {
-        assert!(rutter::query::parse_regex(pattern).is_err());
         assert_parse_error(
             &["--root", "fixtures/sessions", "search", "--regex", pattern],
             ErrorKind::ValueValidation,
@@ -993,7 +1109,7 @@ fn search_requires_one_query_option() {
 #[test]
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
-        assert_parse_error(
+        assert_value_error(
             &[
                 "--root",
                 "fixtures/sessions",
@@ -1001,7 +1117,9 @@ fn search_rejects_empty_and_whitespace_keywords() {
                 "--keyword",
                 keyword,
             ],
-            ErrorKind::ValueValidation,
+            &UsageError::NoKeywordTerm {
+                keyword: keyword.into(),
+            },
         );
     }
 }
@@ -1030,7 +1148,7 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
 
 #[test]
 fn search_rejects_zero_limit() {
-    assert_parse_error(
+    assert_value_error(
         &[
             "--root",
             "fixtures/sessions",
@@ -1040,7 +1158,7 @@ fn search_rejects_zero_limit() {
             "--limit",
             "0",
         ],
-        ErrorKind::ValueValidation,
+        &UsageError::InvalidLimit { value: "0".into() },
     );
 }
 
@@ -1125,14 +1243,15 @@ fn repeats_collapse_and_selection_is_canonical() {
 }
 
 #[test]
-fn unknown_names_are_errors_for_each_option() {
-    for (include, exclude) in [
-        (vec!["nonsense".into()], vec![]),
-        (vec![], vec!["nonsense".into()]),
-        (vec!["all".into(), "nonsense".into()], vec![]),
+fn unknown_names_are_errors_that_name_the_option_and_the_kind() {
+    for (include, exclude, option) in [
+        (vec!["nonsense".into()], vec![], "--kinds"),
+        (vec![], vec!["nonsense".into()], "--exclude"),
+        (vec!["all".into(), "nonsense".into()], vec![], "--kinds"),
     ] {
-        assert!(
-            rutter::cli::searched_kinds(&include, &exclude).is_err(),
+        assert_eq!(
+            rutter::cli::searched_kinds(&include, &exclude),
+            Err(invalid_kind(option, "nonsense")),
             "{include:?} {exclude:?}"
         );
     }
@@ -1140,12 +1259,18 @@ fn unknown_names_are_errors_for_each_option() {
 
 #[test]
 fn exclude_all_is_an_error() {
-    assert!(rutter::cli::searched_kinds(&[], &["all".into()]).is_err());
+    assert_eq!(
+        rutter::cli::searched_kinds(&[], &["all".into()]),
+        Err(invalid_kind("--exclude", "all"))
+    );
 }
 
 #[test]
 fn empty_selection_is_an_error() {
-    assert!(rutter::cli::searched_kinds(&["user".into()], &["user".into()]).is_err());
+    assert_eq!(
+        rutter::cli::searched_kinds(&["user".into()], &["user".into()]),
+        Err(UsageError::NoKindSelected)
+    );
 }
 
 #[test]
@@ -1191,6 +1316,42 @@ fn invalid_kind_selections_exit_with_usage_error() {
                 ])
                 .args(args),
         );
+    }
+}
+
+#[test]
+fn a_project_pattern_too_large_to_compile_names_the_option_and_fails_at_run_time() {
+    use std::path::PathBuf;
+    let pattern = PathBuf::from(format!("/work/{}", "?".repeat(50_000)));
+    for (project, exclude_project, option) in [
+        (Some(pattern.clone()), vec![], "--project"),
+        (None, vec![pattern.clone()], "--exclude-project"),
+    ] {
+        let error = ScopeArgs {
+            project,
+            exclude_project,
+            ..Default::default()
+        }
+        .resolve(Harness::Pi, std::path::Path::new("/work"), &|_| None)
+        .unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                rutter::error::Error::InvalidProjectPattern {
+                    option: given,
+                    pattern: refused,
+                    source: regex::Error::CompiledTooBig(_),
+                } if *given == option && *refused == pattern
+            ),
+            "{error:?}"
+        );
+        assert_runtime_error(scrubbed_command().args([
+            "--root",
+            "fixtures/sessions",
+            "sessions",
+            option,
+            pattern.to_str().unwrap(),
+        ]));
     }
 }
 
@@ -1324,7 +1485,14 @@ fn invalid_time_options_are_usage_errors() {
         ("--until", rutter::time::until),
     ] {
         for value in ["", "7d", "2026-01-01T09:00:00", "2026-02-30"] {
-            assert!(parse(value, &zone).is_err(), "{option} {value:?}");
+            assert_eq!(
+                parse(value, &zone),
+                Err(UsageError::InvalidTime {
+                    option,
+                    value: value.into()
+                }),
+                "{option} {value:?}"
+            );
             assert_usage_error(scrubbed_command().env("TZ", "America/Chicago").args([
                 "--root",
                 "fixtures/sessions",
@@ -1340,6 +1508,7 @@ fn invalid_time_options_are_usage_errors() {
 
 mod session_dir {
     use assert_cmd::Command;
+    use rutter::error::UsageError;
 
     use crate::common::{assert_usage_error, json_document};
 
@@ -1429,7 +1598,15 @@ mod session_dir {
                 PROJECT_B,
             ],
         ] {
-            assert!(crate::source_is_refused(&args, &[]), "{args:?}");
+            assert!(
+                matches!(
+                    crate::source_error(&args, &[]),
+                    UsageError::ConflictsWithSessionDir {
+                        option: "--project"
+                    }
+                ),
+                "{args:?}"
+            );
             assert_usage_error(rutter().args(args));
         }
     }
@@ -1713,7 +1890,10 @@ fn kinds_option_sets_the_searched_kinds_and_include_is_not_an_option() {
     );
     assert_eq!(document["total"], 2);
     assert_eq!(document["searched"], serde_json::json!(["tool_result"]));
-    assert!(rutter::cli::searched_kinds(&["nonsense".into()], &[]).is_err());
+    assert_eq!(
+        rutter::cli::searched_kinds(&["nonsense".into()], &[]),
+        Err(invalid_kind("--kinds", "nonsense"))
+    );
     assert_usage_error(
         scrubbed_command()
             .args(search)
@@ -1779,7 +1959,13 @@ fn tools_rejects_the_removed_text_filter_options() {
 fn tools_reports_regex_usage_errors_without_stdout_for_either_filter() {
     for option in ["--call", "--result"] {
         for regex in ["(", "x*", ""] {
-            assert!(rutter::query::parse_regex(regex).is_err(), "{regex:?}");
+            let error = rutter::query::parse_regex(regex).unwrap_err();
+            let pattern = match &error {
+                UsageError::InvalidRegex { pattern, .. } if regex == "(" => pattern,
+                UsageError::RegexMatchesEmpty { pattern } if regex != "(" => pattern,
+                _ => panic!("{regex:?}: {error:?}"),
+            };
+            assert_eq!(pattern, regex);
             assert_parse_error(
                 &["--root", "fixtures/tools/pi", "tools", option, regex],
                 ErrorKind::ValueValidation,
@@ -1795,12 +1981,25 @@ fn tools_rejects_project_with_a_session_directory() {
         ["--session-dir", TOOLS, "tools", "--project", "/work"],
         ["tools", "--project", "/work", "--session-dir", TOOLS],
     ] {
-        assert!(source_is_refused(&args, &[]), "{args:?}");
+        assert!(
+            matches!(
+                source_error(&args, &[]),
+                UsageError::ConflictsWithSessionDir {
+                    option: "--project"
+                }
+            ),
+            "{args:?}"
+        );
         assert_usage_error(scrubbed_command().args(args));
     }
     let args = ["tools", "--project", "/work"];
     let variables = [("PI_CODING_AGENT_SESSION_DIR", TOOLS)];
-    assert!(source_is_refused(&args, &variables));
+    assert!(matches!(
+        source_error(&args, &variables),
+        UsageError::ConflictsWithSessionDirVariable {
+            option: "--project"
+        }
+    ));
     assert_usage_error(scrubbed_command().envs(variables).args(args));
 }
 

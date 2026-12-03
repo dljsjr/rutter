@@ -4,6 +4,7 @@ use rayon::prelude::*;
 
 use crate::{
     block::Kind,
+    error::Error,
     harness::{EntryKind, FileRead, Harness, Role, Row},
     scope::SessionFile,
     time::TimeRange,
@@ -26,7 +27,7 @@ fn summarize(
     harness: Harness,
     file: &SessionFile,
     range: &TimeRange,
-) -> anyhow::Result<Option<SessionSummary>> {
+) -> Result<Option<SessionSummary>, Error> {
     let mut entries = Vec::new();
     let mut parents = HashSet::new();
     let mut user_messages = 0;
@@ -77,7 +78,9 @@ fn summarize(
         .into_iter()
         .filter(|(_, id)| !parents.contains(id))
         .max()
-        .ok_or_else(|| anyhow::anyhow!("no leaf entry in session {}", file.session_id))?;
+        .ok_or_else(|| Error::NoLeafEntry {
+            session_id: file.session_id.clone(),
+        })?;
     Ok(Some(SessionSummary {
         session_id: file.session_id.clone(),
         started: session.started,
@@ -95,7 +98,7 @@ pub fn summaries(
     harness: Harness,
     files: &[SessionFile],
     range: &TimeRange,
-) -> anyhow::Result<Vec<SessionSummary>> {
+) -> Result<Vec<SessionSummary>, Error> {
     // Collect in file order so the first read error does not depend on scheduling.
     let results: Vec<_> = files
         .par_iter()
@@ -104,7 +107,7 @@ pub fn summaries(
     let mut summaries = results
         .into_iter()
         .filter_map(Result::transpose)
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     summaries.sort_by(|a, b| {
         b.last_activity
             .cmp(&a.last_activity)

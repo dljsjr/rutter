@@ -1,6 +1,8 @@
 use clap::ValueEnum;
 use serde::Serialize;
 
+use crate::error::Error;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     Text,
@@ -20,7 +22,7 @@ pub fn render<T: Serialize>(
     schema_version: u32,
     report: &T,
     text: impl FnOnce(&T) -> String,
-) -> anyhow::Result<String> {
+) -> Result<String, Error> {
     let document = Document {
         schema_version,
         report,

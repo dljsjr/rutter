@@ -1,3 +1,4 @@
+use crate::error::Error;
 use crate::format::{self, Format};
 use crate::output::{self, ScopeLine};
 use crate::scope::{Scope, Source};
@@ -24,7 +25,7 @@ pub fn sessions(
     range: &TimeRange,
     limit: usize,
     format: Format,
-) -> anyhow::Result<String> {
+) -> Result<String, Error> {
     let files = if scope.needs_nested() {
         crate::scope::discover_nested(source)?
     } else {
