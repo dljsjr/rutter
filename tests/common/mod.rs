@@ -1,3 +1,6 @@
+// Each test crate compiles this module and uses only some of its helpers.
+#![allow(dead_code)]
+
 use assert_cmd::Command;
 
 const CALLER_VARIABLES: [&str; 9] = [
@@ -27,4 +30,21 @@ pub fn scrubbed_std_command() -> std::process::Command {
         command.env_remove(variable);
     }
     command
+}
+
+/// Runs the command with `--format=json`, requires success with an empty
+/// standard error, and returns the parsed document.
+pub fn json_document(command: &mut Command) -> serde_json::Value {
+    let output = command.arg("--format=json").assert().success().stderr("");
+    serde_json::from_slice(&output.get_output().stdout).expect("a JSON document")
+}
+
+/// Requires a usage error: exit status 2, nothing on standard output and a
+/// message on standard error.
+pub fn assert_usage_error(command: &mut Command) {
+    let output = command.assert().code(2).stdout("");
+    assert!(
+        !output.get_output().stderr.is_empty(),
+        "a usage error explains itself on standard error"
+    );
 }

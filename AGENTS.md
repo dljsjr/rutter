@@ -49,6 +49,8 @@ cargo clippy --all-targets -- -D warnings
 cargo nextest run
 ```
 
+Tests check behavior through typed values, never through rendered command output. A test of the binary checks its exit status and whether its output is empty, and reads what a command found from its `--format json` document (`common::json_document`). A usage error is exit status 2 with an empty standard output (`common::assert_usage_error`). Argument parsing is tested with `Cli::try_parse_from`, never through help text. Only the tests of the text renderers (`output`, `show_output`, `sessions_output`, `tools_output`) compare text. `rutter skill` and `--version` compare with values that the test computes.
+
 Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs`, `tests/claude_code_tables.rs`, `tests/tool_blocks.rs`, `tests/codex_store.rs` and `tests/codex_tables.rs` read the tables in `fixtures/README.md`, `fixtures/claude-code/README.md`, `fixtures/tools/README.md` and `fixtures/codex/README.md`, so keep those tables equal to the fixtures.
 
 Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID` and `CODEX_HOME` itself, so that it does not take its harness, its session store or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file CODEX_THREAD_ID=00000000-0000-0000-0000-000000000000` in its environment.

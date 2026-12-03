@@ -38,6 +38,8 @@ The tests never read a real session directory. They use `fixtures/` or files tha
 
 Work test first, one behavior at a time. Test through public functions or through the binary.
 
+Check behavior through typed values, not through text that a command prints. A test of the binary checks the exit status, and reads what the command found from its `--format json` document with `common::json_document`. A usage error is exit status 2 with nothing on standard output: use `common::assert_usage_error`. Test argument parsing with `Cli::try_parse_from`, not through help text. Only the tests of the text renderers compare text, so a change of wording breaks only the test of its renderer.
+
 A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID` and `CODEX_HOME` itself. Otherwise the binary takes its harness, its session store and its active session from the caller. The caller is the shell or the agent session that runs the tests. To make sure that no test depends on these variables, run the suite again with values that must not matter:
 
 ```sh
