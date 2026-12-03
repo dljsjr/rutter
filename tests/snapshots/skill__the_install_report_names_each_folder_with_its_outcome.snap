@@ -1,0 +1,8 @@
+---
+source: tests/skill.rs
+expression: marked_end(report)
+---
+/work/.claude/skills/rutter: installed
+/work/.agents/skills/rutter: replaced
+/home/.agents/skills/rutter: unchanged
+<end>

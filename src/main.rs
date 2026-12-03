@@ -116,7 +116,10 @@ fn run(cli: Cli) -> Result<String, Error> {
             }
             (Some(SkillCommand::Install(args)), None) => {
                 let cwd = std::env::current_dir().map_err(anyhow::Error::from)?;
-                rutter::skill::install(&args.destinations(&cwd, &env)?, args.force)?
+                rutter::skill::render(&rutter::skill::install(
+                    &args.destinations(&cwd, &env)?,
+                    args.force,
+                )?)
             }
             (None, None) => rutter::skill::SKILL.to_owned(),
             (None, Some(None)) => rutter::skill::reference_names(),

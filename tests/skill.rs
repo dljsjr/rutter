@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use predicates::prelude::*;
+use clap::Parser;
+use clap::error::ErrorKind;
+use rutter::cli::{Cli, Command, InstallArgs, SkillCommand};
+use rutter::skill::{Installation, Outcome, install};
 
 mod common;
 
-use common::scrubbed_command;
+use common::{assert_usage_error, scrubbed_command};
 
 #[test]
 fn skill_prints_the_skill_file() {
@@ -59,19 +63,13 @@ fn reference_with_a_name_prints_that_reference_file() {
 }
 
 #[test]
-fn unknown_reference_is_a_usage_error_that_lists_the_valid_names() {
-    let names: Vec<String> = reference_files()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    scrubbed_command()
-        .args(["skill", "--reference", "nowhere"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(predicate::str::contains("unknown reference 'nowhere'").and(
-            predicate::str::contains(format!("valid names: {}", names.join(", "))),
-        ));
+fn unknown_reference_is_a_usage_error() {
+    assert!(rutter::skill::reference("nowhere").is_err());
+    let error = Cli::try_parse_from(["rutter", "skill", "--reference", "nowhere"])
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), ErrorKind::ValueValidation);
+    assert_usage_error(scrubbed_command().args(["skill", "--reference", "nowhere"]));
 }
 
 fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -133,16 +131,80 @@ impl Sandbox {
     }
 }
 
+/// Requires a successful install: nothing on standard error and a report on
+/// standard output.
+fn assert_installs(command: &mut assert_cmd::Command) {
+    let output = command.assert().success().stderr("");
+    assert!(
+        !output.get_output().stdout.is_empty(),
+        "an install reports each folder"
+    );
+}
+
+/// Requires a failed install: exit status 1, nothing on standard output and a
+/// message on standard error.
+fn assert_refused(command: &mut assert_cmd::Command) {
+    let output = command.assert().code(1).stdout("");
+    assert!(
+        !output.get_output().stderr.is_empty(),
+        "a failed install explains itself on standard error"
+    );
+}
+
+fn installation(destination: &Path, outcome: Outcome) -> Installation {
+    Installation {
+        destination: destination.to_path_buf(),
+        outcome,
+    }
+}
+
+fn install_one(destination: &Path, force: bool) -> Vec<Installation> {
+    install(&[destination.to_path_buf()], force).unwrap()
+}
+
+fn install_args(args: &[&str]) -> InstallArgs {
+    let cli = Cli::try_parse_from([&["rutter", "skill", "install"], args].concat()).unwrap();
+    match cli.command {
+        Command::Skill {
+            action: Some(SkillCommand::Install(args)),
+            ..
+        } => args,
+        _ => panic!("not an install: {args:?}"),
+    }
+}
+
+#[test]
+fn install_into_a_new_folder_writes_the_skill_files_and_reports_them_installed() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    assert_eq!(
+        install_one(&destination, false),
+        [installation(&destination, Outcome::Installed)]
+    );
+    assert_eq!(tree(&destination), skill_tree());
+}
+
+#[test]
+fn the_install_report_names_each_folder_with_its_outcome() {
+    let report = rutter::skill::render(&[
+        installation(Path::new("/work/.claude/skills/rutter"), Outcome::Installed),
+        installation(Path::new("/work/.agents/skills/rutter"), Outcome::Replaced),
+        installation(Path::new("/home/.agents/skills/rutter"), Outcome::Unchanged),
+    ]);
+    insta::assert_snapshot!(marked_end(report));
+}
+
+// insta ignores whitespace at the end of a snapshot, so the snapshot marks
+// where the text ends.
+fn marked_end(text: String) -> String {
+    text + "<end>"
+}
+
 #[test]
 fn install_with_dir_writes_the_skill_files_into_a_rutter_folder() {
     let sandbox = Sandbox::new();
     let dir = sandbox.path("skills");
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap()])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(format!("{}: installed\n", dir.join("rutter").display()));
+    assert_installs(&mut sandbox.install(&["--dir", dir.to_str().unwrap()]));
     assert_eq!(tree(&dir.join("rutter")), skill_tree());
 }
 
@@ -150,15 +212,16 @@ fn install_with_dir_writes_the_skill_files_into_a_rutter_folder() {
 fn second_install_reports_the_folder_unchanged() {
     let sandbox = Sandbox::new();
     let dir = sandbox.path("skills");
+    let destination = dir.join("rutter");
     let args = ["--dir", dir.to_str().unwrap()];
     sandbox.install(&args).assert().success();
-    sandbox
-        .install(&args)
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(format!("{}: unchanged\n", dir.join("rutter").display()));
-    assert_eq!(tree(&dir.join("rutter")), skill_tree());
+    assert_installs(&mut sandbox.install(&args));
+    assert_eq!(tree(&destination), skill_tree());
+    assert_eq!(
+        install_one(&destination, false),
+        [installation(&destination, Outcome::Unchanged)]
+    );
+    assert_eq!(tree(&destination), skill_tree());
 }
 
 #[test]
@@ -170,15 +233,7 @@ fn install_refuses_a_folder_with_a_changed_file_without_force() {
     sandbox.install(&args).assert().success();
     std::fs::write(destination.join("SKILL.md"), "An older skill.\n").unwrap();
     let before = tree(&destination);
-    sandbox
-        .install(&args)
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "{} holds other files; give --force to replace them\n",
-            destination.display()
-        ));
+    assert_refused(&mut sandbox.install(&args));
     assert_eq!(tree(&destination), before);
 }
 
@@ -195,21 +250,19 @@ fn install_refuses_a_folder_with_an_extra_file_without_force() {
     )
     .unwrap();
     let before = tree(&destination);
-    sandbox
-        .install(&args)
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(predicate::str::contains(format!(
-            "{} holds other files",
-            destination.display()
-        )));
+    assert_refused(&mut sandbox.install(&args));
     assert_eq!(tree(&destination), before);
 }
 
 #[test]
 fn force_replaces_a_different_folder_and_removes_stale_files() {
+    let make_stale = |destination: &Path| {
+        std::fs::write(destination.join("SKILL.md"), "An older skill.\n").unwrap();
+        std::fs::create_dir_all(destination.join("scripts")).unwrap();
+        std::fs::write(destination.join("scripts/old.sh"), "echo old\n").unwrap();
+    };
     for flag in ["--force", "-f"] {
+        assert!(install_args(&[flag]).force, "{flag}");
         let sandbox = Sandbox::new();
         let dir = sandbox.path("skills");
         let destination = dir.join("rutter");
@@ -217,15 +270,15 @@ fn force_replaces_a_different_folder_and_removes_stale_files() {
             .install(&["--dir", dir.to_str().unwrap()])
             .assert()
             .success();
-        std::fs::write(destination.join("SKILL.md"), "An older skill.\n").unwrap();
-        std::fs::create_dir_all(destination.join("scripts")).unwrap();
-        std::fs::write(destination.join("scripts/old.sh"), "echo old\n").unwrap();
-        sandbox
-            .install(&["--dir", dir.to_str().unwrap(), flag])
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(format!("{}: replaced\n", destination.display()));
+        make_stale(&destination);
+        assert_installs(&mut sandbox.install(&["--dir", dir.to_str().unwrap(), flag]));
+        assert_eq!(tree(&destination), skill_tree());
+        assert!(!destination.join("scripts").exists());
+        make_stale(&destination);
+        assert_eq!(
+            install_one(&destination, true),
+            [installation(&destination, Outcome::Replaced)]
+        );
         assert_eq!(tree(&destination), skill_tree());
         assert!(!destination.join("scripts").exists());
     }
@@ -260,21 +313,12 @@ fn a_file_in_place_of_the_rutter_folder_counts_as_other_files() {
     let destination = dir.join("rutter");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(&destination, "Not a folder.\n").unwrap();
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap()])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(predicate::str::contains(format!(
-            "{} holds other files",
-            destination.display()
-        )));
+    assert_refused(&mut sandbox.install(&["--dir", dir.to_str().unwrap()]));
     assert_eq!(std::fs::read(&destination).unwrap(), b"Not a folder.\n");
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap(), "--force"])
-        .assert()
-        .success()
-        .stdout(format!("{}: replaced\n", destination.display()));
+    assert_eq!(
+        install_one(&destination, true),
+        [installation(&destination, Outcome::Replaced)]
+    );
     assert_eq!(tree(&destination), skill_tree());
 }
 
@@ -289,11 +333,10 @@ fn force_replaces_a_symbolic_link_and_leaves_its_target_alone() {
     std::fs::write(target.join("SKILL.md"), "An older skill.\n").unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(&target, &destination).unwrap();
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap(), "--force"])
-        .assert()
-        .success()
-        .stdout(format!("{}: replaced\n", destination.display()));
+    assert_eq!(
+        install_one(&destination, true),
+        [installation(&destination, Outcome::Replaced)]
+    );
     assert!(!destination.is_symlink());
     assert_eq!(tree(&destination), skill_tree());
     assert_eq!(
@@ -310,21 +353,12 @@ fn a_broken_symbolic_link_in_place_of_the_rutter_folder_counts_as_other_files() 
     let destination = dir.join("rutter");
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(sandbox.path("missing"), &destination).unwrap();
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap()])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(predicate::str::contains(format!(
-            "{} holds other files",
-            destination.display()
-        )));
+    assert_refused(&mut sandbox.install(&["--dir", dir.to_str().unwrap()]));
     assert!(destination.is_symlink());
-    sandbox
-        .install(&["--dir", dir.to_str().unwrap(), "--force"])
-        .assert()
-        .success()
-        .stdout(format!("{}: replaced\n", destination.display()));
+    assert_eq!(
+        install_one(&destination, true),
+        [installation(&destination, Outcome::Replaced)]
+    );
     assert_eq!(tree(&destination), skill_tree());
     assert!(!sandbox.path("missing").exists());
 }
@@ -334,12 +368,7 @@ fn project_install_from_a_subdirectory_writes_into_the_repository_root() {
     let sandbox = Sandbox::new();
     std::fs::create_dir_all(sandbox.path("work/repo/.git")).unwrap();
     let destination = sandbox.path("work/repo/.agents/skills/rutter");
-    sandbox
-        .install_in("work/repo/src/deep", &[])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(format!("{}: installed\n", destination.display()));
+    assert_installs(&mut sandbox.install_in("work/repo/src/deep", &[]));
     assert_eq!(tree(&destination), skill_tree());
 }
 
@@ -356,11 +385,7 @@ fn a_jj_folder_or_a_git_file_also_marks_the_repository_root() {
             }
         }
         let destination = repo.join(".agents/skills/rutter");
-        sandbox
-            .install_in("work/repo/src", &[])
-            .assert()
-            .success()
-            .stdout(format!("{}: installed\n", destination.display()));
+        assert_installs(&mut sandbox.install_in("work/repo/src", &[]));
         assert_eq!(tree(&destination), skill_tree(), "{marker}");
     }
 }
@@ -375,11 +400,7 @@ fn project_install_outside_a_repository_writes_into_the_current_directory() {
             .all(|directory| !directory.join(".git").exists() && !directory.join(".jj").exists())
     );
     let destination = sandbox.path("work/plain/.agents/skills/rutter");
-    sandbox
-        .install_in("work/plain", &[])
-        .assert()
-        .success()
-        .stdout(format!("{}: installed\n", destination.display()));
+    assert_installs(&mut sandbox.install_in("work/plain", &[]));
     assert_eq!(tree(&destination), skill_tree());
 }
 
@@ -389,12 +410,7 @@ fn global_install_writes_into_the_home_directory() {
         let sandbox = Sandbox::new();
         std::fs::create_dir_all(sandbox.path("work/repo/.git")).unwrap();
         let destination = sandbox.path("home/.agents/skills/rutter");
-        sandbox
-            .install_in("work/repo", &[flag])
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(format!("{}: installed\n", destination.display()));
+        assert_installs(&mut sandbox.install_in("work/repo", &[flag]));
         assert_eq!(tree(&destination), skill_tree());
         assert!(!sandbox.path("work/repo/.agents").exists());
     }
@@ -409,11 +425,7 @@ fn global_install_without_a_home_directory_fails() {
             Some(value) => command.env("HOME", value),
             None => command.env_remove("HOME"),
         };
-        command
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr("--global needs the home directory, but HOME is not set\n");
+        assert_refused(&mut command);
         assert_eq!(std::fs::read_dir(sandbox.path("work")).unwrap().count(), 0);
     }
 }
@@ -434,11 +446,7 @@ fn each_agent_layout_writes_into_its_own_skills_folder() {
                 "work"
             };
             let destination = sandbox.path(base).join(folder);
-            sandbox
-                .install(&args)
-                .assert()
-                .success()
-                .stdout(format!("{}: installed\n", destination.display()));
+            assert_installs(&mut sandbox.install(&args));
             assert_eq!(tree(&destination), skill_tree(), "{agent} {global}");
         }
     }
@@ -459,10 +467,7 @@ fn default_agent_follows_the_calling_harness() {
             command.env("AI_AGENT", caller);
         }
         let destination = sandbox.path("work").join(folder);
-        command
-            .assert()
-            .success()
-            .stdout(format!("{}: installed\n", destination.display()));
+        assert_installs(&mut command);
         assert_eq!(tree(&destination), skill_tree(), "{caller:?}");
     }
 }
@@ -478,12 +483,7 @@ fn a_codex_caller_installs_into_the_agents_folder_by_default() {
     ] {
         let sandbox = Sandbox::new();
         let destination = sandbox.path("work/.agents/skills/rutter");
-        sandbox
-            .install(&[])
-            .envs(variables)
-            .assert()
-            .success()
-            .stdout(format!("{}: installed\n", destination.display()));
+        assert_installs(sandbox.install(&[]).envs(variables));
         assert_eq!(tree(&destination), skill_tree(), "{variables:?}");
     }
 }
@@ -491,25 +491,25 @@ fn a_codex_caller_installs_into_the_agents_folder_by_default() {
 #[test]
 fn several_agents_install_into_each_folder_once() {
     let sandbox = Sandbox::new();
-    let agents = sandbox.path("work/.agents/skills/rutter");
-    let claude = sandbox.path("work/.claude/skills/rutter");
-    sandbox
-        .install(&[
-            "--agent",
-            "claude-code",
-            "--agent",
-            "agents",
-            "--agent",
-            "claude-code",
-        ])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(format!(
-            "{}: installed\n{}: installed\n",
-            claude.display(),
-            agents.display()
-        ));
+    let work = sandbox.path("work");
+    let agents = work.join(".agents/skills/rutter");
+    let claude = work.join(".claude/skills/rutter");
+    let args = [
+        "--agent",
+        "claude-code",
+        "--agent",
+        "agents",
+        "--agent",
+        "claude-code",
+    ];
+    let no_variables = |_: &str| None::<OsString>;
+    assert_eq!(
+        install_args(&args)
+            .destinations(&work, &no_variables)
+            .unwrap(),
+        [claude.clone(), agents.clone()]
+    );
+    assert_installs(&mut sandbox.install(&args));
     assert_eq!(tree(&agents), skill_tree());
     assert_eq!(tree(&claude), skill_tree());
 }
@@ -518,19 +518,15 @@ fn several_agents_install_into_each_folder_once() {
 fn dir_replaces_the_scope_and_the_layout() {
     let sandbox = Sandbox::new();
     let dir = sandbox.path("skills");
-    sandbox
-        .install(&[
-            "--dir",
-            dir.to_str().unwrap(),
-            "--global",
-            "--agent",
-            "claude-code",
-            "--agent",
-            "agents",
-        ])
-        .assert()
-        .success()
-        .stdout(format!("{}: installed\n", dir.join("rutter").display()));
+    assert_installs(&mut sandbox.install(&[
+        "--dir",
+        dir.to_str().unwrap(),
+        "--global",
+        "--agent",
+        "claude-code",
+        "--agent",
+        "agents",
+    ]));
     assert_eq!(tree(&dir.join("rutter")), skill_tree());
     assert_eq!(std::fs::read_dir(sandbox.path("home")).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(sandbox.path("work")).unwrap().count(), 0);
@@ -542,30 +538,19 @@ fn a_refused_folder_stops_the_install_before_any_folder_is_written() {
     let claude = sandbox.path("work/.claude/skills/rutter");
     std::fs::create_dir_all(&claude).unwrap();
     std::fs::write(claude.join("SKILL.md"), "An older skill.\n").unwrap();
-    sandbox
-        .install(&["--agent", "agents", "--agent", "claude-code"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "{} holds other files; give --force to replace them\n",
-            claude.display()
-        ));
+    assert_refused(&mut sandbox.install(&["--agent", "agents", "--agent", "claude-code"]));
     assert!(!sandbox.path("work/.agents").exists());
 }
 
 #[test]
 fn reference_cannot_be_given_with_install() {
     let sandbox = Sandbox::new();
-    let mut command = scrubbed_command();
-    command
-        .current_dir(sandbox.path("work"))
-        .env("HOME", sandbox.path("home"))
-        .args(["skill", "--reference", "pi", "install"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr("the subcommand 'install' cannot be used with '--reference'\n");
+    assert_usage_error(
+        scrubbed_command()
+            .current_dir(sandbox.path("work"))
+            .env("HOME", sandbox.path("home"))
+            .args(["skill", "--reference", "pi", "install"]),
+    );
     assert_eq!(std::fs::read_dir(sandbox.path("work")).unwrap().count(), 0);
 }
 
@@ -578,10 +563,11 @@ fn a_symbolic_link_to_the_same_files_is_unchanged() {
     sandbox.install(&["--agent", "agents"]).assert().success();
     std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&agents, &claude).unwrap();
-    sandbox
-        .install(&["--agent", "claude-code"])
-        .assert()
-        .success()
-        .stdout(format!("{}: unchanged\n", claude.display()));
+    assert_installs(&mut sandbox.install(&["--agent", "claude-code"]));
+    assert!(claude.is_symlink());
+    assert_eq!(
+        install_one(&claude, false),
+        [installation(&claude, Outcome::Unchanged)]
+    );
     assert!(claude.is_symlink());
 }

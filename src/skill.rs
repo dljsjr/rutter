@@ -128,7 +128,7 @@ fn holds_skill(destination: &Path) -> anyhow::Result<bool> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
+pub enum Outcome {
     Installed,
     Replaced,
     Unchanged,
@@ -201,15 +201,37 @@ fn apply(step: &Step<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn install(destinations: &[PathBuf], force: bool) -> anyhow::Result<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installation {
+    pub destination: PathBuf,
+    pub outcome: Outcome,
+}
+
+pub fn install(destinations: &[PathBuf], force: bool) -> anyhow::Result<Vec<Installation>> {
     let steps = destinations
         .iter()
         .map(|destination| plan(destination, force))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let mut output = String::new();
+    let mut installations = Vec::new();
     for step in &steps {
         apply(step)?;
-        output += &format!("{}: {}\n", step.destination.display(), step.outcome);
+        installations.push(Installation {
+            destination: step.destination.to_path_buf(),
+            outcome: step.outcome,
+        });
     }
-    Ok(output)
+    Ok(installations)
+}
+
+pub fn render(installations: &[Installation]) -> String {
+    installations
+        .iter()
+        .map(|installation| {
+            format!(
+                "{}: {}\n",
+                installation.destination.display(),
+                installation.outcome
+            )
+        })
+        .collect()
 }
