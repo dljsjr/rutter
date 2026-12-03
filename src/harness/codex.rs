@@ -263,52 +263,123 @@ fn parts(content: Option<&RawValue>) -> Vec<Part<'_>> {
         .collect()
 }
 
-/// The searchable text of a message: what the user typed, in the parts that
-/// Codex marks as the user's, or the assistant's output text.
-fn message(item: Item<'_>) -> Option<(Role, Kind, Vec<Cow<'_, str>>)> {
+/// One searchable block of an entry.
+struct Piece<'a> {
+    kind: Kind,
+    text: Cow<'a, str>,
+}
+
+/// The start of each block that Codex itself classifies as harness context in
+/// user messages that carry no content kinds (`contextual_user_message.rs`).
+const HARNESS_CONTEXT: [&str; 15] = [
+    "# AGENTS.md instructions",
+    "<environment_context>",
+    "<external_",
+    "<agent_message_board_notification>",
+    "<skill>",
+    "<user_shell_command>",
+    "<turn_aborted>",
+    "<subagent_notification>",
+    "<codex_internal_context",
+    "<goal_context>",
+    "<recommended_plugins>",
+    "<hook_prompt",
+    "Warning: The maximum number of unified exec processes you can keep open is",
+    "Warning: Your account was flagged for potentially high-risk cyber activity",
+    "Warning: apply_patch was requested via ",
+];
+
+/// The kinds of developer message parts that are not the system prompt.
+const DEVELOPER_CONTEXT: [&str; 2] = ["hooks.additional_context", "generic.turn_aborted"];
+
+fn is_harness_context(text: &str) -> bool {
+    let text = text.trim_start();
+    HARNESS_CONTEXT
+        .iter()
+        .any(|marker| text.starts_with(marker))
+}
+
+/// The searchable text of a message: what the user typed and the harness
+/// context around it, in the parts that Codex marks, or the assistant's
+/// output text.
+fn message(item: Item<'_>) -> Option<(EntryKind<'static>, Vec<Piece<'_>>)> {
     let parts = parts(item.content);
-    let (role, kind, texts): (_, _, Vec<_>) = match item.role?.0.as_ref() {
-        "user" => {
-            let kinds = item
-                .passthrough
-                .and_then(|passthrough| passthrough.content_item_kinds)
-                .unwrap_or_default();
-            let typed = parts
+    let texts: Vec<_> = match item.role?.0.as_ref() {
+        "user" => match item
+            .passthrough
+            .and_then(|passthrough| passthrough.content_item_kinds)
+        {
+            Some(kinds) => parts
                 .into_iter()
                 .zip(kinds)
-                .filter(|(_, Text(kind))| kind.starts_with("user."))
-                .filter_map(|(part, _)| part.text);
-            (Role::User, Kind::User, typed.collect())
-        }
-        "assistant" => {
-            let output = parts
-                .into_iter()
-                .filter(|part| {
-                    part.kind
-                        .as_ref()
-                        .is_some_and(|Text(kind)| kind == "output_text")
+                .filter_map(|(part, Text(kind))| {
+                    let kind = if kind.starts_with("user.") {
+                        Kind::User
+                    } else {
+                        Kind::CustomMessage
+                    };
+                    Some((kind, part.text?.0))
                 })
-                .filter_map(|part| part.text);
-            (Role::Assistant, Kind::Assistant, output.collect())
-        }
+                .collect(),
+            None => parts
+                .into_iter()
+                .filter_map(|part| {
+                    let Text(text) = part.text?;
+                    let kind = if is_harness_context(&text) {
+                        Kind::CustomMessage
+                    } else {
+                        Kind::User
+                    };
+                    Some((kind, text))
+                })
+                .collect(),
+        },
+        "developer" => parts
+            .into_iter()
+            .zip(
+                item.passthrough
+                    .and_then(|passthrough| passthrough.content_item_kinds)
+                    .unwrap_or_default(),
+            )
+            .filter(|(_, Text(kind))| DEVELOPER_CONTEXT.contains(&kind.as_ref()))
+            .filter_map(|(part, _)| Some((Kind::CustomMessage, part.text?.0)))
+            .collect(),
+        "assistant" => parts
+            .into_iter()
+            .filter(|part| {
+                part.kind
+                    .as_ref()
+                    .is_some_and(|Text(kind)| kind == "output_text")
+            })
+            .filter_map(|part| Some((Kind::Assistant, part.text?.0)))
+            .collect(),
         _ => return None,
     };
-    let texts = texts
+    let pieces: Vec<_> = texts
         .into_iter()
-        .map(|Text(text)| text)
-        .filter(|text| !text.is_empty())
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(kind, text)| Piece { kind, text })
         .collect();
-    Some((role, kind, texts))
+    let entry_kind = if pieces.iter().any(|piece| piece.kind == Kind::User) {
+        EntryKind::Message(Role::User)
+    } else if pieces.iter().any(|piece| piece.kind == Kind::Assistant) {
+        EntryKind::Message(Role::Assistant)
+    } else {
+        EntryKind::Other
+    };
+    Some((entry_kind, pieces))
 }
 
 #[derive(Default)]
 pub(super) struct Reader {
     session: Option<SessionRow>,
     previous: Option<String>,
+    line_number: u64,
 }
 
 impl Reader {
     pub(super) fn line(&mut self, line: &str, visit: &mut impl FnMut(Row<'_>)) {
+        self.line_number += 1;
         if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
             return;
         }
@@ -323,27 +394,19 @@ impl Reader {
     }
 
     fn response_item(&mut self, line: &Line<'_>, visit: &mut impl FnMut(Row<'_>)) {
-        let (Some(ordinal), Some(Text(timestamp)), Some(item)) = (
-            line.ordinal,
-            &line.timestamp,
-            line.payload.and_then(object::<Item<'_>>),
-        ) else {
+        let (Some(Text(timestamp)), Some(item)) =
+            (&line.timestamp, line.payload.and_then(object::<Item<'_>>))
+        else {
             return;
         };
+        let ordinal = line.ordinal.unwrap_or(self.line_number);
         if item
             .kind
             .as_ref()
             .is_some_and(|Text(kind)| kind == "message")
-            && let Some((role, kind, texts)) = message(item)
+            && let Some((entry_kind, pieces)) = message(item)
         {
-            self.entry(
-                ordinal,
-                timestamp,
-                EntryKind::Message(role),
-                kind,
-                &texts,
-                visit,
-            );
+            self.entry(ordinal, timestamp, entry_kind, &pieces, visit);
         }
     }
 
@@ -352,11 +415,10 @@ impl Reader {
         ordinal: u64,
         timestamp: &str,
         entry_kind: EntryKind<'_>,
-        kind: Kind,
-        texts: &[Cow<'_, str>],
+        pieces: &[Piece<'_>],
         visit: &mut impl FnMut(Row<'_>),
     ) {
-        if texts.is_empty() {
+        if pieces.is_empty() {
             return;
         }
         let id = ordinal.to_string();
@@ -366,13 +428,13 @@ impl Reader {
             timestamp,
             kind: entry_kind,
         }));
-        for (text, ordinal) in texts.iter().zip(1u32..) {
+        for (piece, ordinal) in pieces.iter().zip(1u32..) {
             visit(Row::Block(Block {
                 entry_id: &id,
                 timestamp,
                 ordinal,
-                kind,
-                text,
+                kind: piece.kind,
+                text: &piece.text,
                 tool: None,
             }));
         }
