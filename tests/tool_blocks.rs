@@ -15,10 +15,10 @@ struct ToolBlock {
     error: Option<bool>,
 }
 
-fn assert_tool_fixture_table(harness: Harness) {
+fn assert_tool_fixture_table(harness: Harness, root: &str) {
     let files = discover_nested(&Source {
         harness,
-        location: Location::Root(format!("fixtures/tools/{harness}").into()),
+        location: Location::Root(format!("fixtures/tools/{root}").into()),
     })
     .unwrap();
     let mut actual = Vec::new();
@@ -74,7 +74,6 @@ fn assert_tool_fixture_table(harness: Harness) {
         }));
     }
 
-    let harness = harness.to_string();
     let mut expected = Vec::new();
     for line in include_str!("../fixtures/tools/README.md")
         .lines()
@@ -98,7 +97,7 @@ fn assert_tool_fixture_table(harness: Harness) {
         else {
             panic!("invalid table row: {line}");
         };
-        if store != harness {
+        if store != root {
             continue;
         }
         if ordinal == "-" {
@@ -126,12 +125,17 @@ fn assert_tool_fixture_table(harness: Harness) {
 
 #[test]
 fn pi_tool_marks_match_the_fixture_table() {
-    assert_tool_fixture_table(Harness::Pi);
+    assert_tool_fixture_table(Harness::Pi, "pi");
+}
+
+#[test]
+fn pi_nested_call_marks_match_the_fixture_table() {
+    assert_tool_fixture_table(Harness::Pi, "pi-nested");
 }
 
 #[test]
 fn claude_code_tool_marks_match_the_fixture_table() {
-    assert_tool_fixture_table(Harness::ClaudeCode);
+    assert_tool_fixture_table(Harness::ClaudeCode, "claude-code");
 }
 
 fn assert_marks(harness: Harness, lines: &str, expected: &[(Kind, &str, Option<Tool<'_>>)]) {
