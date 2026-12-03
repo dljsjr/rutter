@@ -49,9 +49,9 @@ cargo clippy --all-targets -- -D warnings
 cargo nextest run
 ```
 
-Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs`, `tests/claude_code_tables.rs` and `tests/tool_blocks.rs` read the tables in `fixtures/README.md`, `fixtures/claude-code/README.md` and `fixtures/tools/README.md`, so keep those tables equal to the fixtures.
+Tests must never read the real session directory. They use `fixtures/` or data that the test builds. `tests/extract.rs`, `tests/claude_code_tables.rs`, `tests/tool_blocks.rs` and `tests/codex_store.rs` read the tables in `fixtures/README.md`, `fixtures/claude-code/README.md`, `fixtures/tools/README.md` and `fixtures/codex/README.md`, so keep those tables equal to the fixtures.
 
-Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `CLAUDE_CODE_SESSION_ID` itself, so that it does not take its harness, its session store or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file` in its environment.
+Tests run inside a real agent session. A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID` and `CODEX_HOME` itself, so that it does not take its harness, its session store or its active session from the caller. The suite must also pass with `AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file CODEX_THREAD_ID=00000000-0000-0000-0000-000000000000` in its environment.
 
 ## Packaging
 

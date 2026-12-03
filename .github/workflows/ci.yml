@@ -63,6 +63,7 @@ jobs:
         env:
           AI_AGENT: claude-code_test_agent
           PI_SESSION_FILE: /nonexistent/file
+          CODEX_THREAD_ID: 00000000-0000-0000-0000-000000000000
         run: cargo nextest run --locked
 
   deny:

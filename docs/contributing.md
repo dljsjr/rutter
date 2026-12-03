@@ -38,17 +38,18 @@ The tests never read a real session directory. They use `fixtures/` or files tha
 
 Work test first, one behavior at a time. Test through public functions or through the binary.
 
-A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and `CLAUDE_CODE_SESSION_ID` itself. Otherwise the binary takes its harness, its session store and its active session from the caller. The caller is the shell or the agent session that runs the tests. To make sure that no test depends on these variables, run the suite again with values that must not matter:
+A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID` and `CODEX_HOME` itself. Otherwise the binary takes its harness, its session store and its active session from the caller. The caller is the shell or the agent session that runs the tests. To make sure that no test depends on these variables, run the suite again with values that must not matter:
 
 ```sh
-AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file cargo nextest run
+AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file \
+  CODEX_THREAD_ID=00000000-0000-0000-0000-000000000000 cargo nextest run
 ```
 
 Some tests remove the read permission from a file or a folder and check the error. If you run the tests as root, for example in a container, root can still read the file, so those tests skip their check.
 
 ## Change the fixtures
 
-The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, and `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests. All their text is invented. Each set has a README with a table: of every searchable block in the first two, and of every tool call and result in `fixtures/tools/`. `tests/extract.rs`, `tests/claude_code_tables.rs` and `tests/tool_blocks.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
+The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests, and `fixtures/codex/` is a Codex home with Codex sessions. All their text is invented. Each set has a README with a table: of every searchable block in the first two, of every tool call and result in `fixtures/tools/`, and of every session file in `fixtures/codex/`. `tests/extract.rs`, `tests/claude_code_tables.rs`, `tests/tool_blocks.rs` and `tests/codex_store.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
 
 ## Try a change in an agent session
 
@@ -129,7 +130,7 @@ GitHub Actions runs three workflows from `.github/workflows/`:
 | `nightly.yml` | Each night, and when you start it by hand     | It builds and tests rutter on each release target, checks the security advisories of the dependencies, runs `cargo publish --dry-run`, and runs zizmor                                                  |
 | `release.yml` | When you push a tag that starts with `v`      | It builds, tests and publishes a release. [Release rutter](releasing.md) describes it                                                                                                                   |
 
-`ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT` and `PI_SESSION_FILE` have the values that must not matter. It runs the package checks without `claude plugin validate .`, because that command needs Claude Code. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
+`ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT`, `PI_SESSION_FILE` and `CODEX_THREAD_ID` have the values that must not matter. It runs the package checks without `claude plugin validate .`, because that command needs Claude Code. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
 
 `nightly.yml` runs on Linux and on macOS, for each target in [Release archives](releasing.md#release-archives). To start it by hand, run `gh workflow run nightly.yml`. It checks the security advisories each night, and not for each commit, because the advisory database changes independently of the code.
 
