@@ -588,6 +588,489 @@ fn calls_of_the_built_in_tools_are_tool_call_blocks_named_by_their_type() {
     );
 }
 
+const DIRECT_CALL: &str = r#"{"timestamp":"2026-12-03T00:17:00.000Z","ordinal":40,"type":"response_item","payload":{"type":"function_call","status":"completed","id":"fc_0a00000000000000000000000000000000000000000000000040","name":"exec_command","arguments":"{\"cmd\":\"cat harbor-missing.txt\"}","call_id":"call_direct_cat"}}"#;
+
+const DIRECT_OUTPUT: &str = r#"{"timestamp":"2026-12-03T00:17:00.200Z","ordinal":43,"type":"response_item","payload":{"type":"function_call_output","id":"fco_01a00000-0000-7000-8000-000000000043","call_id":"call_direct_cat","output":"cat: harbor-missing.txt: No such file or directory\n"}}"#;
+
+fn command_execution(ordinal: u32, id: &str, status: &str, output: &str) -> String {
+    serde_json::json!({
+        "timestamp": format!("2026-12-03T00:17:00.{ordinal:03}Z"),
+        "ordinal": ordinal,
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed",
+            "thread_id": "01a00000-0000-7000-8000-000000000001",
+            "turn_id": "01a00000-0000-7000-8000-0000000000a1",
+            "item": {
+                "type": "CommandExecution", "id": id, "process_id": "4242",
+                "command": ["/bin/zsh", "-lc", "cat harbor-missing.txt"],
+                "cwd": "file:///work/harbor",
+                "parsed_cmd": [{"type": "read", "cmd": "cat harbor-missing.txt", "name": "harbor-missing.txt", "path": "harbor-missing.txt"}],
+                "source": "unified_exec_startup", "status": status,
+                "aggregated_output": output, "exit_code": 1,
+                "duration": {"secs": 0, "nanos": 3834}
+            },
+            "started_at_ms": 1796257020100u64, "completed_at_ms": 1796257020100u64
+        }
+    })
+    .to_string()
+}
+
+fn direct_result(error: bool) -> [Read; 2] {
+    [
+        entry(
+            "43",
+            Some("40"),
+            "2026-12-03T00:17:00.200Z",
+            EntryKind::Other,
+        ),
+        result(
+            "43",
+            1,
+            "cat: harbor-missing.txt: No such file or directory\n",
+            "call_direct_cat",
+            error,
+        ),
+    ]
+}
+
+#[test]
+fn a_direct_call_whose_outcome_item_with_its_call_id_failed_has_an_error_result() {
+    let failed = command_execution(
+        41,
+        "call_direct_cat",
+        "failed",
+        "cat: harbor-missing.txt: No such file or directory\n",
+    );
+    let rows = rows(&[META, DIRECT_CALL, &failed, DIRECT_OUTPUT]);
+    assert_eq!(rows[2..], direct_result(true));
+}
+
+#[test]
+fn each_failure_that_codex_records_for_a_direct_call_marks_its_result_and_successes_do_not() {
+    let event = |payload: serde_json::Value| {
+        serde_json::json!({"timestamp": "2026-12-03T00:17:00.100Z", "ordinal": 41, "type": "event_msg", "payload": payload})
+            .to_string()
+    };
+    let item = |item: serde_json::Value| {
+        event(
+            serde_json::json!({"type": "item_completed", "thread_id": "01a00000-0000-7000-8000-000000000001", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "item": item}),
+        )
+    };
+    let mcp = |status: &str, result: serde_json::Value| {
+        item(
+            serde_json::json!({"type": "McpToolCall", "id": "call_direct_cat", "server": "garden", "tool": "notes", "arguments": {}, "status": status, "result": result}),
+        )
+    };
+    let patch = |success: bool, status: &str| {
+        event(
+            serde_json::json!({"type": "patch_apply_end", "call_id": "call_direct_cat", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "stdout": "", "stderr": "Harbor patch rejected.", "success": success, "changes": {}, "status": status}),
+        )
+    };
+    let mcp_end = |result: serde_json::Value| {
+        event(
+            serde_json::json!({"type": "mcp_tool_call_end", "call_id": "call_direct_cat", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "invocation": {"server": "garden", "tool": "notes", "arguments": {}}, "duration": {"secs": 0, "nanos": 5}, "result": result}),
+        )
+    };
+    let text = serde_json::json!([{"type": "text", "text": "Garden notes missing."}]);
+    for (outcome, error) in [
+        (
+            command_execution(41, "call_direct_cat", "declined", ""),
+            true,
+        ),
+        (
+            command_execution(41, "call_direct_cat", "completed", "harbor\n"),
+            false,
+        ),
+        (command_execution(41, "call_other", "failed", ""), false),
+        (
+            mcp(
+                "completed",
+                serde_json::json!({"content": text, "isError": true}),
+            ),
+            true,
+        ),
+        (
+            mcp(
+                "completed",
+                serde_json::json!({"content": text, "is_error": true}),
+            ),
+            true,
+        ),
+        (mcp("failed", serde_json::json!(null)), true),
+        (
+            mcp(
+                "completed",
+                serde_json::json!({"content": text, "isError": false}),
+            ),
+            false,
+        ),
+        (patch(false, "failed"), true),
+        (patch(true, "completed"), false),
+        (
+            mcp_end(serde_json::json!({"Err": "Garden server gone."})),
+            true,
+        ),
+        (
+            mcp_end(serde_json::json!({"Ok": {"content": text, "isError": true}})),
+            true,
+        ),
+        (
+            mcp_end(serde_json::json!({"Ok": {"content": text, "is_error": true}})),
+            true,
+        ),
+        (
+            mcp_end(serde_json::json!({"Ok": {"content": text, "isError": false}})),
+            false,
+        ),
+    ] {
+        let rows = rows(&[META, DIRECT_CALL, &outcome, DIRECT_OUTPUT]);
+        assert_eq!(rows[2..], direct_result(error), "{outcome}");
+    }
+}
+
+#[test]
+fn an_outcome_item_after_the_output_of_its_call_changes_nothing() {
+    let late = command_execution(44, "call_direct_cat", "failed", "late harbor failure\n");
+    let rows = rows(&[META, DIRECT_CALL, DIRECT_OUTPUT, &late]);
+    assert_eq!(rows[2..], direct_result(false));
+}
+
+fn exec_result(error: bool, failures: &[&str]) -> Vec<Read> {
+    let mut rows = vec![
+        entry(
+            "18",
+            Some("15"),
+            "2026-12-03T00:14:40.401Z",
+            EntryKind::Other,
+        ),
+        result(
+            "18",
+            1,
+            "Script completed\nWall time 0.0 seconds\nOutput:\n",
+            "call_harbor_ls",
+            error,
+        ),
+        result("18", 2, "harbor.txt\n", "call_harbor_ls", error),
+    ];
+    rows.extend(
+        failures
+            .iter()
+            .zip(3..)
+            .map(|(text, ordinal)| result("18", ordinal, text, "call_harbor_ls", error)),
+    );
+    rows
+}
+
+#[test]
+fn a_failed_command_inside_an_exec_call_marks_its_result_and_adds_the_command_output_as_a_last_block()
+ {
+    let failed = command_execution(
+        17,
+        "exec-0e86a0b2-0000-4000-8000-000000000017",
+        "failed",
+        "cat: harbor-missing.txt: No such file or directory\n",
+    );
+    let rows = rows(&[META, EXEC_CALL, &failed, EXEC_OUTPUT]);
+    assert_eq!(
+        rows[2..],
+        exec_result(
+            true,
+            &["cat: harbor-missing.txt: No such file or directory\n"]
+        )
+    );
+}
+
+#[test]
+fn the_script_failed_header_of_codex_marks_the_result_of_an_exec_call_only() {
+    let failed_output = |call_id: &str| {
+        serde_json::json!({
+            "timestamp": "2026-12-03T00:14:40.401Z", "ordinal": 18, "type": "response_item",
+            "payload": {"type": "custom_tool_call_output", "call_id": call_id, "output": [
+                {"type": "input_text", "text": "Script failed\nWall time 0.0 seconds\nOutput:\n"},
+                {"type": "input_text", "text": "Script error:\napply_patch verification failed: garden.txt missing"}
+            ]}
+        })
+        .to_string()
+    };
+    let patch_call = EXEC_CALL
+        .replace(r#""name":"exec""#, r#""name":"apply_patch""#)
+        .replace("call_harbor_ls", "call_patch");
+    for (call, call_id, error) in [
+        (EXEC_CALL.to_owned(), "call_harbor_ls", true),
+        (patch_call, "call_patch", false),
+    ] {
+        let output = failed_output(call_id);
+        let rows = rows(&[META, &call, &output]);
+        assert_eq!(
+            rows[2..],
+            [
+                entry(
+                    "18",
+                    Some("15"),
+                    "2026-12-03T00:14:40.401Z",
+                    EntryKind::Other
+                ),
+                result(
+                    "18",
+                    1,
+                    "Script failed\nWall time 0.0 seconds\nOutput:\n",
+                    call_id,
+                    error
+                ),
+                result(
+                    "18",
+                    2,
+                    "Script error:\napply_patch verification failed: garden.txt missing",
+                    call_id,
+                    error
+                ),
+            ],
+            "{call_id}"
+        );
+    }
+}
+
+#[test]
+fn the_successful_calls_of_a_script_add_nothing_to_its_result() {
+    let completed = command_execution(
+        17,
+        "exec-79fa0b2c-0000-4000-8000-000000000017",
+        "completed",
+        "harbor.txt\n",
+    );
+    let rows = rows(&[META, EXEC_CALL, &completed, EXEC_OUTPUT]);
+    assert_eq!(rows[2..], exec_result(false, &[]));
+}
+
+#[test]
+fn each_failed_inner_call_adds_the_failure_text_that_codex_recorded_in_the_order_of_the_calls() {
+    let event = |ordinal: u32, payload: serde_json::Value| {
+        serde_json::json!({"timestamp": "2026-12-03T00:14:40.100Z", "ordinal": ordinal, "type": "event_msg", "payload": payload})
+            .to_string()
+    };
+    let item = |item: serde_json::Value| {
+        event(
+            16,
+            serde_json::json!({"type": "item_completed", "thread_id": "01a00000-0000-7000-8000-000000000001", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "item": item}),
+        )
+    };
+    let file_change = |stdout: &str, stderr: &str| {
+        item(
+            serde_json::json!({"type": "FileChange", "id": "exec-c875-0000-4000-8000-000000000016", "changes": {"/work/harbor/garden.txt": {"type": "add", "content": "rose\n"}}, "status": "failed", "stdout": stdout, "stderr": stderr}),
+        )
+    };
+    let mcp = |error: serde_json::Value, result: serde_json::Value| {
+        item(
+            serde_json::json!({"type": "McpToolCall", "id": "exec-aa11-0000-4000-8000-000000000016", "server": "garden", "tool": "notes", "arguments": {"page": 2}, "readOnlyHint": true, "status": "failed", "result": result, "error": error, "duration": {"secs": 0, "nanos": 5}}),
+        )
+    };
+    let patch = |stdout: &str, stderr: &str| {
+        event(
+            16,
+            serde_json::json!({"type": "patch_apply_end", "call_id": "exec-1fd7-0000-4000-8000-000000000016", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "stdout": stdout, "stderr": stderr, "success": false, "changes": {}, "status": "failed"}),
+        )
+    };
+    let mcp_end = |result: serde_json::Value| {
+        event(
+            16,
+            serde_json::json!({"type": "mcp_tool_call_end", "call_id": "exec-aa12-0000-4000-8000-000000000016", "turn_id": "01a00000-0000-7000-8000-0000000000a1", "invocation": {"server": "garden", "tool": "notes", "arguments": {}}, "duration": {"secs": 0, "nanos": 5}, "result": result}),
+        )
+    };
+    let content = serde_json::json!([
+        {"type": "text", "text": "Garden page missing."},
+        {"type": "image", "data": "AAAA", "mimeType": "image/png"},
+        {"type": "text", "text": "Try page one."}
+    ]);
+    let declined = command_execution(17, "exec-0e86-0000-4000-8000-000000000017", "declined", "");
+    for (outcomes, failures) in [
+        (
+            vec![file_change("Partial harbor patch.", "Garden file locked.")],
+            vec!["Garden file locked."],
+        ),
+        (
+            vec![file_change("Harbor patch rejected.", "")],
+            vec!["Harbor patch rejected."],
+        ),
+        (
+            vec![mcp(
+                serde_json::json!({"message": "Garden server timed out."}),
+                serde_json::json!(null),
+            )],
+            vec!["Garden server timed out."],
+        ),
+        (
+            vec![mcp(
+                serde_json::json!(null),
+                serde_json::json!({"content": content, "isError": true}),
+            )],
+            vec!["Garden page missing.", "Try page one."],
+        ),
+        (
+            vec![patch("", "Harbor hunk failed.")],
+            vec!["Harbor hunk failed."],
+        ),
+        (
+            vec![patch("Harbor hunk skipped.", "")],
+            vec!["Harbor hunk skipped."],
+        ),
+        (
+            vec![mcp_end(serde_json::json!({"Err": "Garden server gone."}))],
+            vec!["Garden server gone."],
+        ),
+        (
+            vec![mcp_end(
+                serde_json::json!({"Ok": {"content": content, "is_error": true}}),
+            )],
+            vec!["Garden page missing.", "Try page one."],
+        ),
+        (vec![declined.clone()], vec![]),
+        (
+            vec![
+                patch("", "Harbor hunk failed."),
+                declined,
+                file_change("Harbor patch rejected.", ""),
+            ],
+            vec!["Harbor hunk failed.", "Harbor patch rejected."],
+        ),
+    ] {
+        let mut lines = vec![META, EXEC_CALL];
+        lines.extend(outcomes.iter().map(String::as_str));
+        lines.push(EXEC_OUTPUT);
+        assert_eq!(
+            rows(&lines)[2..],
+            exec_result(true, &failures),
+            "{outcomes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_ends_after_the_output_of_its_exec_call_changes_nothing() {
+    let late = command_execution(
+        45,
+        "exec-f89d-0000-4000-8000-000000000045",
+        "failed",
+        "harbor sleep killed\n",
+    );
+    let rows = rows(&[META, EXEC_CALL, EXEC_OUTPUT, &late]);
+    assert_eq!(rows[2..], exec_result(false, &[]));
+}
+
+#[test]
+fn an_outcome_without_a_matching_call_belongs_to_the_latest_open_exec_call() {
+    let second_call = EXEC_CALL
+        .replace("call_harbor_ls", "call_harbor_cat")
+        .replace(r#""ordinal":15"#, r#""ordinal":16"#);
+    let second_output = EXEC_OUTPUT
+        .replace("call_harbor_ls", "call_harbor_cat")
+        .replace(r#""ordinal":18"#, r#""ordinal":19"#);
+    let failed = command_execution(
+        17,
+        "exec-0e86-0000-4000-8000-000000000017",
+        "failed",
+        "cat: garden: No such file\n",
+    );
+    let rows = rows(&[
+        META,
+        EXEC_CALL,
+        &second_call,
+        &failed,
+        &second_output,
+        EXEC_OUTPUT,
+    ]);
+    let second: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            Read::Block {
+                entry,
+                text,
+                tool: Some(Mark::Result { call_id, error }),
+                ..
+            } => Some((entry.as_str(), call_id.as_str(), *error, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        second,
+        [
+            (
+                "19",
+                "call_harbor_cat",
+                true,
+                "Script completed\nWall time 0.0 seconds\nOutput:\n"
+            ),
+            ("19", "call_harbor_cat", true, "harbor.txt\n"),
+            ("19", "call_harbor_cat", true, "cat: garden: No such file\n"),
+            (
+                "18",
+                "call_harbor_ls",
+                false,
+                "Script completed\nWall time 0.0 seconds\nOutput:\n"
+            ),
+            ("18", "call_harbor_ls", false, "harbor.txt\n"),
+        ]
+    );
+}
+
+#[test]
+fn an_outcome_with_the_id_of_a_direct_call_inside_an_exec_call_belongs_to_the_direct_call() {
+    let failed = command_execution(41, "call_direct_cat", "failed", "cat: garden\n");
+    let rows = rows(&[
+        META,
+        EXEC_CALL,
+        DIRECT_CALL,
+        &failed,
+        DIRECT_OUTPUT,
+        EXEC_OUTPUT,
+    ]);
+    let marks: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            Read::Block {
+                tool: Some(Mark::Result { call_id, error }),
+                ..
+            } => Some((call_id.as_str(), *error)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("call_direct_cat", true),
+            ("call_harbor_ls", false),
+            ("call_harbor_ls", false)
+        ]
+    );
+}
+
+#[test]
+fn a_legacy_shell_call_in_code_mode_has_no_outcome_whatever_its_output_says() {
+    let call = r#"{"timestamp":"2026-12-03T00:29:23.209Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_legacy_cat","name":"exec","input":"const r = await tools.exec_command({cmd:'cat garden-missing.txt'}); text(JSON.stringify({exit_code: r.exit_code, output: r.output}));\n"}}"#;
+    let output = r#"{"timestamp":"2026-12-03T00:29:23.295Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_legacy_cat","output":[{"type":"input_text","text":"Script completed\nWall time 0.1 seconds\nOutput:\n"},{"type":"input_text","text":"{\"exit_code\":1,\"output\":\"cat: garden-missing.txt: No such file or directory\\n\"}"}]}}"#;
+    let rows = rows(&[LEGACY_META, call, output]);
+    assert_eq!(
+        rows[2..],
+        [
+            entry("3", Some("2"), "2026-12-03T00:29:23.295Z", EntryKind::Other),
+            result(
+                "3",
+                1,
+                "Script completed\nWall time 0.1 seconds\nOutput:\n",
+                "call_legacy_cat",
+                false
+            ),
+            result(
+                "3",
+                2,
+                r#"{"exit_code":1,"output":"cat: garden-missing.txt: No such file or directory\n"}"#,
+                "call_legacy_cat",
+                false
+            ),
+        ]
+    );
+}
+
 const LEGACY_CONTEXT: &str = r##"{"timestamp":"2026-12-03T00:29:13.105Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /work/garden\n\n<INSTRUCTIONS>\nAgents notes.\n</INSTRUCTIONS>"},{"type":"input_text","text":"<environment_context>\n  <cwd>/work/garden</cwd>\n</environment_context>"}]}}"##;
 
 #[test]

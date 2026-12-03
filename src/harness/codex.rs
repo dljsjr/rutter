@@ -432,6 +432,20 @@ fn pieces<'a>(kind: Kind, parts: impl IntoIterator<Item = Part<'a>>) -> Vec<Piec
 }
 
 /// The output of a tool: one string, or a list of parts of which some hold text.
+/// Whether the output starts with the status line that Codex writes for a
+/// script that stopped with an error.
+fn script_failed(output: Option<&RawValue>) -> bool {
+    let header = match output {
+        Some(output) if output.get().starts_with('"') => string(output),
+        _ => parts(output)
+            .into_iter()
+            .next()
+            .and_then(|part| part.text)
+            .map(|Text(text)| text),
+    };
+    header.is_some_and(|header| header.split('\n').next() == Some("Script failed"))
+}
+
 fn output_texts(output: Option<&RawValue>) -> Vec<Cow<'_, str>> {
     match output {
         Some(output) if output.get().starts_with('"') => string(output).into_iter().collect(),
@@ -442,20 +456,67 @@ fn output_texts(output: Option<&RawValue>) -> Vec<Cow<'_, str>> {
     }
 }
 
-fn tool_output(item: Item<'_>) -> Vec<Piece<'_>> {
-    let call_id = item.call_id.map(|Text(call_id)| call_id);
-    output_texts(item.output)
-        .into_iter()
-        .filter(|text| !text.is_empty())
-        .map(|text| Piece {
-            kind: Kind::ToolResult,
-            text,
-            tool: call_id.clone().map(|call_id| Mark::Result {
-                call_id,
-                error: false,
-            }),
-        })
-        .collect()
+enum ItemRead<'a> {
+    Blocks(EntryKind<'static>, Vec<Piece<'a>>),
+    Output {
+        call_id: Option<Cow<'a, str>>,
+        texts: Vec<Cow<'a, str>>,
+        script_failed: bool,
+    },
+}
+
+fn item_blocks(item: Item<'_>) -> Option<ItemRead<'_>> {
+    const ASSISTANT: EntryKind<'static> = EntryKind::Message(Role::Assistant);
+    let (entry_kind, pieces) = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+        Some("message") => message(item)?,
+        Some("agent_message") => (EntryKind::Other, agent_message(item)),
+        Some("reasoning") => (ASSISTANT, reasoning(item)),
+        Some("custom_tool_call") => (ASSISTANT, custom_tool_call(item)),
+        Some("function_call") => (ASSISTANT, function_call(item)),
+        Some("local_shell_call") => (
+            ASSISTANT,
+            built_in_call(
+                "local_shell",
+                item.call_id.or(item.id),
+                tool_call_text("local_shell", item.action),
+            ),
+        ),
+        Some("web_search_call") => (
+            ASSISTANT,
+            built_in_call(
+                "web_search",
+                item.id,
+                tool_call_text("web_search", item.action),
+            ),
+        ),
+        Some("tool_search_call") => (
+            ASSISTANT,
+            built_in_call(
+                "tool_search",
+                item.call_id,
+                tool_call_text("tool_search", item.arguments),
+            ),
+        ),
+        Some("image_generation_call") => {
+            let text = match item.revised_prompt {
+                Some(Text(prompt)) => Cow::Owned(format!("image_generation {prompt}")),
+                None => Cow::Borrowed("image_generation"),
+            };
+            (
+                ASSISTANT,
+                built_in_call("image_generation", item.id, Some(text)),
+            )
+        }
+        Some("custom_tool_call_output" | "function_call_output") => {
+            return Some(ItemRead::Output {
+                call_id: item.call_id.map(|Text(call_id)| call_id),
+                texts: output_texts(item.output),
+                script_failed: script_failed(item.output),
+            });
+        }
+        _ => return None,
+    };
+    Some(ItemRead::Blocks(entry_kind, pieces))
 }
 
 /// A call of a tool with JSON arguments, which Codex writes as a JSON string.
@@ -543,6 +604,193 @@ pub(super) struct Reader {
     session: Option<SessionRow>,
     previous: Option<String>,
     line_number: u64,
+    pending: HashMap<String, Pending>,
+    /// The open `exec` calls, oldest first. The outcomes of the calls that a
+    /// script makes carry ids of their own, so they belong to the latest one.
+    scripts: Vec<String>,
+}
+
+/// A tool call whose output has not come yet, and what its outcomes recorded.
+#[derive(Default)]
+struct Pending {
+    /// A code-mode `exec` call, whose script calls other tools.
+    script: bool,
+    error: bool,
+    /// The failure texts of the calls that its script made.
+    failures: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Event<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    item: Option<&'a RawValue>,
+    #[serde(borrow)]
+    call_id: Option<Text<'a>>,
+    #[serde(borrow)]
+    success: Option<&'a RawValue>,
+    #[serde(borrow)]
+    stdout: Option<Text<'a>>,
+    #[serde(borrow)]
+    stderr: Option<Text<'a>>,
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+}
+
+/// A turn item that records how a tool call ended.
+#[derive(Deserialize)]
+struct OutcomeItem<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    id: Option<Text<'a>>,
+    #[serde(borrow)]
+    aggregated_output: Option<Text<'a>>,
+    #[serde(borrow)]
+    stdout: Option<Text<'a>>,
+    #[serde(borrow)]
+    stderr: Option<Text<'a>>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+    #[serde(borrow)]
+    status: Option<Text<'a>>,
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+}
+
+/// The result of an MCP tool, as Codex records it.
+#[derive(Deserialize)]
+struct ToolResult<'a> {
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+    #[serde(rename = "isError", borrow)]
+    is_error_camel: Option<&'a RawValue>,
+    #[serde(rename = "is_error", borrow)]
+    is_error_snake: Option<&'a RawValue>,
+}
+
+impl ToolResult<'_> {
+    fn is_error(&self) -> bool {
+        [self.is_error_camel, self.is_error_snake]
+            .into_iter()
+            .flatten()
+            .any(|flag| flag.get() == "true")
+    }
+}
+
+/// The legacy result of an MCP tool: a Rust `Result` as serde writes it.
+#[derive(Deserialize)]
+struct McpResult<'a> {
+    #[serde(rename = "Ok", borrow)]
+    ok: Option<&'a RawValue>,
+    #[serde(rename = "Err", borrow)]
+    err: Option<&'a RawValue>,
+}
+
+/// How one tool call ended, as an event of Codex records it.
+struct Outcome<'a> {
+    id: Cow<'a, str>,
+    failed: bool,
+    /// Why the call failed, when Codex wrote it.
+    failures: Vec<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct ToolError<'a> {
+    #[serde(borrow)]
+    message: Option<Text<'a>>,
+}
+
+fn is_error_result(result: Option<&RawValue>) -> bool {
+    result
+        .and_then(object::<ToolResult<'_>>)
+        .is_some_and(|result| result.is_error())
+}
+
+/// The text of an MCP result that is an error.
+fn error_result_texts(result: Option<&RawValue>) -> Vec<Cow<'_, str>> {
+    result
+        .and_then(object::<ToolResult<'_>>)
+        .filter(ToolResult::is_error)
+        .map(|result| {
+            parts(result.content)
+                .into_iter()
+                .filter_map(|part| part.text.map(|Text(text)| text))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What a patch printed: its errors, or else its summary.
+fn patch_output<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Vec<Cow<'a, str>> {
+    stderr
+        .filter(|Text(stderr)| !stderr.is_empty())
+        .or(stdout)
+        .map(|Text(text)| text)
+        .into_iter()
+        .collect()
+}
+
+impl<'a> Event<'a> {
+    fn outcome(self) -> Option<Outcome<'a>> {
+        match self.kind?.0.as_ref() {
+            "item_completed" => {
+                let item = self.item.and_then(object::<OutcomeItem<'a>>)?;
+                let failed = item
+                    .status
+                    .as_ref()
+                    .is_some_and(|Text(status)| status == "failed" || status == "declined")
+                    || is_error_result(item.result);
+                let failures = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+                    Some("CommandExecution") => item
+                        .aggregated_output
+                        .map(|Text(output)| output)
+                        .into_iter()
+                        .collect(),
+                    Some("FileChange") => patch_output(item.stdout, item.stderr),
+                    Some("McpToolCall") => match item
+                        .error
+                        .and_then(object::<ToolError<'a>>)
+                        .and_then(|error| error.message)
+                    {
+                        Some(Text(message)) => vec![message],
+                        None => error_result_texts(item.result),
+                    },
+                    _ => Vec::new(),
+                };
+                Some(Outcome {
+                    id: item.id?.0,
+                    failed,
+                    failures,
+                })
+            }
+            "patch_apply_end" => Some(Outcome {
+                id: self.call_id?.0,
+                failed: self.success.is_some_and(|success| success.get() == "false"),
+                failures: patch_output(self.stdout, self.stderr),
+            }),
+            "mcp_tool_call_end" => {
+                let result = self.result.and_then(object::<McpResult<'a>>);
+                let failed = result
+                    .as_ref()
+                    .is_some_and(|result| result.err.is_some() || is_error_result(result.ok));
+                let failures = match result {
+                    Some(McpResult {
+                        err: Some(error), ..
+                    }) => string(error).into_iter().collect(),
+                    Some(McpResult { ok, .. }) => error_result_texts(ok),
+                    None => Vec::new(),
+                };
+                Some(Outcome {
+                    id: self.call_id?.0,
+                    failed,
+                    failures,
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Reader {
@@ -557,6 +805,7 @@ impl Reader {
         match line.kind.0.as_ref() {
             "session_meta" => self.session_meta(line.payload),
             "response_item" => self.response_item(&line, visit),
+            "event_msg" => self.event(&line),
             _ => {}
         }
     }
@@ -568,54 +817,85 @@ impl Reader {
             return;
         };
         let ordinal = line.ordinal.unwrap_or(self.line_number);
-        const ASSISTANT: EntryKind<'static> = EntryKind::Message(Role::Assistant);
-        let read = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
-            Some("message") => message(item),
-            Some("agent_message") => Some((EntryKind::Other, agent_message(item))),
-            Some("reasoning") => Some((ASSISTANT, reasoning(item))),
-            Some("custom_tool_call") => Some((ASSISTANT, custom_tool_call(item))),
-            Some("function_call") => Some((ASSISTANT, function_call(item))),
-            Some("local_shell_call") => Some((
-                ASSISTANT,
-                built_in_call(
-                    "local_shell",
-                    item.call_id.or(item.id),
-                    tool_call_text("local_shell", item.action),
-                ),
-            )),
-            Some("web_search_call") => Some((
-                ASSISTANT,
-                built_in_call(
-                    "web_search",
-                    item.id,
-                    tool_call_text("web_search", item.action),
-                ),
-            )),
-            Some("tool_search_call") => Some((
-                ASSISTANT,
-                built_in_call(
-                    "tool_search",
-                    item.call_id,
-                    tool_call_text("tool_search", item.arguments),
-                ),
-            )),
-            Some("image_generation_call") => {
-                let text = match item.revised_prompt {
-                    Some(Text(prompt)) => Cow::Owned(format!("image_generation {prompt}")),
-                    None => Cow::Borrowed("image_generation"),
-                };
-                Some((
-                    ASSISTANT,
-                    built_in_call("image_generation", item.id, Some(text)),
-                ))
+        let script = item
+            .kind
+            .as_ref()
+            .is_some_and(|Text(kind)| kind == "custom_tool_call")
+            && item.name.as_ref().is_some_and(|Text(name)| name == "exec");
+        let read = match item_blocks(item) {
+            Some(ItemRead::Blocks(entry_kind, pieces)) => {
+                for piece in &pieces {
+                    if let Some(Mark::Call { id, .. }) = &piece.tool {
+                        self.pending.insert(
+                            id.to_string(),
+                            Pending {
+                                script,
+                                ..Pending::default()
+                            },
+                        );
+                        if script {
+                            self.scripts.push(id.to_string());
+                        }
+                    }
+                }
+                (entry_kind, pieces)
             }
-            Some("custom_tool_call_output" | "function_call_output") => {
-                Some((EntryKind::Other, tool_output(item)))
+            Some(ItemRead::Output {
+                call_id,
+                texts,
+                script_failed,
+            }) => {
+                let pending = call_id
+                    .as_deref()
+                    .and_then(|call_id| {
+                        self.scripts.retain(|script| script != call_id);
+                        self.pending.remove(call_id)
+                    })
+                    .unwrap_or_default();
+                let error = pending.error || (pending.script && script_failed);
+                let failures = pending.failures.into_iter().map(Cow::Owned);
+                let pieces = texts
+                    .into_iter()
+                    .chain(failures)
+                    .filter(|text| !text.is_empty())
+                    .map(|text| Piece {
+                        kind: Kind::ToolResult,
+                        text,
+                        tool: call_id
+                            .clone()
+                            .map(|call_id| Mark::Result { call_id, error }),
+                    })
+                    .collect();
+                (EntryKind::Other, pieces)
             }
-            _ => None,
+            None => return,
         };
-        if let Some((entry_kind, pieces)) = read {
-            self.entry(ordinal, timestamp, entry_kind, &pieces, visit);
+        self.entry(ordinal, timestamp, read.0, &read.1, visit);
+    }
+
+    fn event(&mut self, line: &Line<'_>) {
+        let Some(outcome) = line
+            .payload
+            .and_then(object::<Event<'_>>)
+            .and_then(Event::outcome)
+        else {
+            return;
+        };
+        if !outcome.failed {
+            return;
+        }
+        let call = if self.pending.contains_key(outcome.id.as_ref()) {
+            Some(outcome.id.as_ref())
+        } else {
+            self.scripts.last().map(String::as_str)
+        };
+        if let Some(pending) = call.and_then(|call| self.pending.get_mut(call)) {
+            pending.error = true;
+            if pending.script {
+                pending
+                    .failures
+                    .extend(outcome.failures.into_iter().map(Cow::into_owned));
+            }
         }
     }
 
