@@ -1,0 +1,10 @@
+---
+source: tests/sessions_output.rs
+expression: "marked_end(render(&[row(\"a\")], 1))"
+---
+1. 2026-01-02T09:00:00.000Z  session session-a  last entry entry-a
+    started 2026-01-01T09:00:00.000Z  cwd /proj  user 2  assistant 1
+    Hello there.
+
+1 session with entries.
+<end>

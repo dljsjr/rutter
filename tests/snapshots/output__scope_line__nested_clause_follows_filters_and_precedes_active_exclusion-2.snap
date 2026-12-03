@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: marked_end(scope_line(&line))
+---
+Scope: 1 session; harness pi; nested sessions included; active session excluded.
+<end>

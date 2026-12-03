@@ -1,0 +1,10 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+> time  entry anchor
+    assistant
+    It follows parent links.
+
+<end>

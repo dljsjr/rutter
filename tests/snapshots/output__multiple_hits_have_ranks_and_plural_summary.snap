@@ -1,0 +1,12 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(&hits, 2, &[Kind::User, Kind::Assistant], &[]))"
+---
+1. t  user  session s  entry e  score 2.00
+    a
+
+2. t  user  session s  entry e  score 0.50
+    b
+
+2 matches in user, assistant.
+<end>

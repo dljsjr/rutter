@@ -1,0 +1,29 @@
+---
+source: tests/output.rs
+expression: "forms.clone().map(marked_end).join(\"\\n\")"
+---
+No matches in user, thinking.
+<end>
+1. t  user  session s  entry e  score 1.00
+    x
+
+1 match in user, thinking.
+<end>
+1. t  user  session s  entry e  score 1.00
+    x
+
+Showing 1 of 2 matches in user, thinking.
+<end>
+1. t  user  session s  entry e  score 1.00
+    x
+
+1 match in user.
+<end>
+1. t  user  session s  entry e  score 1.00
+    x
+
+2. t  user  session s  entry e  score 1.00
+    x
+
+2 matches in user, thinking.
+<end>

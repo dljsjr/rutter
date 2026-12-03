@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: "marked_end(scope_line(&selection_scope(rutter::harness::Harness::Pi,\n&selection(), &scope, &TimeRange::default())))"
+---
+Scope: 1 session; harness pi; session chosen.
+<end>

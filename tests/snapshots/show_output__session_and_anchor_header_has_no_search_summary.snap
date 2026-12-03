@@ -1,0 +1,6 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session session-one around entry anchor-two
+<end>

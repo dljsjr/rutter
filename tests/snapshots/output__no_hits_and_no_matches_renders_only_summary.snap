@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: "marked_end(rutter::output::render(&[], 0,\n&[rutter::block::Kind::User, rutter::block::Kind::Assistant], &[]))"
+---
+No matches in user, assistant.
+<end>

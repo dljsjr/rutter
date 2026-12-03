@@ -2,6 +2,18 @@ use rutter::block::Kind;
 use rutter::context::{Boundary, ContextBlock, ContextEntry, ContextWindow, Fork};
 use rutter::show_output::render;
 
+// insta ignores whitespace at the end of a snapshot, so the snapshot marks
+// where the text ends.
+fn marked_end(text: String) -> String {
+    text + "<end>"
+}
+
+// insta reads CR LF as LF, and spaces at the end of a line are hard to see, so
+// a snapshot about whitespace holds the escaped text.
+fn escaped(text: &str) -> String {
+    format!("{text:?}")
+}
+
 #[test]
 fn session_and_anchor_header_has_no_search_summary() {
     let window = ContextWindow {
@@ -11,10 +23,7 @@ fn session_and_anchor_header_has_no_search_summary() {
         entries: vec![],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session session-one around entry anchor-two\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -34,16 +43,7 @@ fn narrowed_selection_names_selected_kinds_on_the_second_line() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        concat!(
-            "Session s around entry anchor\n",
-            "Kinds: user, assistant.\n",
-            "> time  entry anchor\n",
-            "    assistant\n",
-            "    Answer.\n\n",
-        ),
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -60,10 +60,7 @@ fn empty_anchor_has_marker_placeholder_and_final_blank_line() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n> 2026-01-01T09:00:02.000Z  entry anchor\n    [No conversation text.]\n\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -83,10 +80,7 @@ fn anchor_block_renders_kind_and_text_without_placeholder() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n> time  entry anchor\n    assistant\n    It follows parent links.\n\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -126,10 +120,7 @@ fn entries_keep_window_order_and_only_anchor_has_marker() {
         ],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n  2026-01-03  entry z-before\n    user\n    Before.\n\n> 2026-01-02  entry anchor\n    assistant\n    Anchor.\n\n  2026-01-01  entry a-after\n    user\n    After.\n\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -149,41 +140,31 @@ fn multiline_text_keeps_unicode_blank_lines_and_original_whitespace() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n> time  entry anchor\n    user\n    \n      École\t🦊\n    \n        last  \n\n"
-    );
+    insta::assert_snapshot!(escaped(&render(&window)));
 }
 
 #[test]
 fn trailing_newlines_and_blank_lines_are_preserved_without_an_extra_text_line() {
-    for (text, indented) in [
-        ("text\n", "    text\n"),
-        ("text\n\n\n", "    text\n    \n    \n"),
-        ("text\r\n\r\n", "    text\r\n    \r\n"),
-        ("\n", "    \n"),
-    ] {
-        let window = ContextWindow {
-            session_id: "s".into(),
-            anchor_id: "anchor".into(),
-            kinds: Kind::SHOWN.to_vec(),
-            entries: vec![ContextEntry {
-                id: "anchor".into(),
-                timestamp: "time".into(),
-                boundary: None,
-                blocks: vec![ContextBlock {
-                    kind: Kind::User,
-                    text: text.into(),
-                }],
+    let window = |text: &str| ContextWindow {
+        session_id: "s".into(),
+        anchor_id: "anchor".into(),
+        kinds: Kind::SHOWN.to_vec(),
+        entries: vec![ContextEntry {
+            id: "anchor".into(),
+            timestamp: "time".into(),
+            boundary: None,
+            blocks: vec![ContextBlock {
+                kind: Kind::User,
+                text: text.into(),
             }],
-            fork: None,
-        };
-        assert_eq!(
-            render(&window),
-            format!("Session s around entry anchor\n> time  entry anchor\n    user\n{indented}\n"),
-            "text: {text:?}"
-        );
-    }
+        }],
+        fork: None,
+    };
+    let rendered: Vec<String> = ["text\n", "text\n\n\n", "text\r\n\r\n", "\n"]
+        .into_iter()
+        .map(|text| escaped(&render(&window(text))))
+        .collect();
+    insta::assert_snapshot!(rendered.join("\n"));
 }
 
 #[test]
@@ -214,10 +195,7 @@ fn fork_notice_follows_final_entry_with_continuation_ids() {
             children: vec!["child-a".into(), "child-b".into(), "child-c".into()],
         }),
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n> one  entry anchor\n    [No conversation text.]\n\n  two  entry fork-point\n    assistant\n    Choose a branch.\n\nStopped at fork fork-point. Continuations: child-a, child-b, child-c.\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -263,10 +241,7 @@ fn all_block_kinds_and_repeated_kinds_keep_original_order_in_one_entry() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        "Session s around entry anchor\n> time  entry anchor\n    thinking\n    Consider links.\n    assistant\n    First answer.\n    tool_call\n    read {\"path\":\"notes.txt\"}\n    tool_result\n    Read result.\n    custom_message\n    A notification.\n    user\n    Continue.\n    assistant\n    Second answer.\n\n"
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -287,12 +262,7 @@ fn text_longer_than_a_search_snippet_is_rendered_in_full() {
         }],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        format!(
-            "Session s around entry anchor\n> time  entry anchor\n    assistant\n    {text}\n\n"
-        )
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }
 
 #[test]
@@ -319,17 +289,5 @@ fn boundaries_print_their_mark_in_place_of_blocks() {
         ],
         fork: None,
     };
-    assert_eq!(
-        render(&window),
-        concat!(
-            "Session s around entry none\n",
-            "Kinds: user.\n",
-            "  time  entry kept\n",
-            "    [Compaction: from here the model sees a summary in place of the entries before entry a1.]\n\n",
-            "  time  entry branch\n",
-            "    [Branch summary: from here the model sees a summary of another branch.]\n\n",
-            "> time  entry none\n",
-            "    [Compaction: from here the model sees a summary in place of all earlier entries.]\n\n",
-        )
-    );
+    insta::assert_snapshot!(marked_end(render(&window)));
 }

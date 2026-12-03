@@ -1,0 +1,10 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(std::slice::from_ref(&hit), 2, &[Kind::User],\n&[NotSearched { kind: Kind::Thinking, count: 1 }]))"
+---
+1. t  user  session s  entry e  score 1.00
+    x
+
+Showing 1 of 2 matches in user.
+Not searched: thinking 1.
+<end>

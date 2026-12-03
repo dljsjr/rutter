@@ -1,0 +1,16 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry none
+Kinds: user.
+  time  entry kept
+    [Compaction: from here the model sees a summary in place of the entries before entry a1.]
+
+  time  entry branch
+    [Branch summary: from here the model sees a summary of another branch.]
+
+> time  entry none
+    [Compaction: from here the model sees a summary in place of all earlier entries.]
+
+<end>

@@ -1,0 +1,5 @@
+---
+source: tests/show_output.rs
+expression: escaped(&render(&window))
+---
+"Session s around entry anchor\n> time  entry anchor\n    user\n    \n      École\t🦊\n    \n        last  \n\n"

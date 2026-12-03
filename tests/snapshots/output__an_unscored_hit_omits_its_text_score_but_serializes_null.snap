@@ -1,0 +1,5 @@
+---
+source: tests/output.rs
+expression: "serde_json::to_string(&hit).unwrap()"
+---
+{"session_id":"s1","entry_id":"e1","timestamp":"2026-01-01","kind":"assistant","score":null,"snippet":"hello"}

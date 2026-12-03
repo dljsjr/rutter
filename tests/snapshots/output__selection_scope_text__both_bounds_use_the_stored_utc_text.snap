@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: "marked_end(scope_line(&selection_scope(rutter::harness::Harness::Pi,\n&selection(), &scope, &range)))"
+---
+Scope: 1 session; harness pi; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.
+<end>

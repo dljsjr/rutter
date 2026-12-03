@@ -1,0 +1,7 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(&[], 0, &[Kind::User],\n&[NotSearched { kind: Kind::Thinking, count: 1 }, NotSearched\n{ kind: Kind::ToolResult, count: 2 }]))"
+---
+No matches in user.
+Not searched: thinking 1, tool_result 2.
+<end>

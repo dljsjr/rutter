@@ -1,0 +1,5 @@
+---
+source: tests/output.rs
+expression: "serde_json::to_string(&report).unwrap()"
+---
+{"sessions":1,"harness":"pi","project":"/home/me/proj-*","exclude_projects":["/work/z?","/home/me/proj-b"],"session":null,"since":null,"until":null,"nested":false,"active_excluded":false}

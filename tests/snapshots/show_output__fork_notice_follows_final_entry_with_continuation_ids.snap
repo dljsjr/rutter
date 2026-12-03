@@ -1,0 +1,14 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+> one  entry anchor
+    [No conversation text.]
+
+  two  entry fork-point
+    assistant
+    Choose a branch.
+
+Stopped at fork fork-point. Continuations: child-a, child-b, child-c.
+<end>

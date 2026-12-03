@@ -1,0 +1,13 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(&hits, 2, &[Kind::User],\n&[NotSearched { kind: Kind::Thinking, count: 1 }]))"
+---
+1. t  user  session s  entry e  score 1.00
+    x
+
+2. t  user  session s  entry e  score 1.00
+    x
+
+2 matches in user.
+Not searched: thinking 1.
+<end>

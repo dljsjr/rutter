@@ -1,0 +1,9 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(&[hit], 1, &[Kind::Assistant], &[]))"
+---
+1. 2026-01-01  assistant  session s1  entry e1
+    hello
+
+1 match in assistant.
+<end>

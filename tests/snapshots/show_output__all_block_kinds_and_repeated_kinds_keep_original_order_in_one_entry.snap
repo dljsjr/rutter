@@ -1,0 +1,22 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+> time  entry anchor
+    thinking
+    Consider links.
+    assistant
+    First answer.
+    tool_call
+    read {"path":"notes.txt"}
+    tool_result
+    Read result.
+    custom_message
+    A notification.
+    user
+    Continue.
+    assistant
+    Second answer.
+
+<end>

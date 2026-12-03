@@ -1,0 +1,10 @@
+---
+source: tests/output.rs
+expression: "serialized.join(\"\\n\")"
+---
+{"sessions":1,"harness":"pi","project":null,"exclude_projects":[],"session":null,"since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}
+{"sessions":1,"harness":"pi","project":null,"exclude_projects":[],"session":"chosen","since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}
+{"sessions":1,"harness":"pi","project":"/work/project","exclude_projects":[],"session":null,"since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}
+{"sessions":1,"harness":"claude-code","project":null,"exclude_projects":[],"session":null,"since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}
+{"sessions":1,"harness":"claude-code","project":null,"exclude_projects":[],"session":"chosen","since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}
+{"sessions":1,"harness":"claude-code","project":"/work/project","exclude_projects":[],"session":null,"since":"2026-01-01T09:00:00.000Z","until":"2026-01-02T09:00:00.000Z","nested":true,"active_excluded":true}

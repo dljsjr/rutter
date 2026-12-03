@@ -1,0 +1,9 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+> 2026-01-01T09:00:02.000Z  entry anchor
+    [No conversation text.]
+
+<end>

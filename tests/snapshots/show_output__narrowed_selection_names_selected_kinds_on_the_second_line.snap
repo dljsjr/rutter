@@ -1,0 +1,11 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+Kinds: user, assistant.
+> time  entry anchor
+    assistant
+    Answer.
+
+<end>

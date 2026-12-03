@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: "marked_end(render(&[], 0, &[Kind::User], &[]))"
+---
+No matches in user.
+<end>

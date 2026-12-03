@@ -1,3 +1,9 @@
+// insta ignores whitespace at the end of a snapshot, so the snapshot marks
+// where the text ends.
+fn marked_end(text: String) -> String {
+    text + "<end>"
+}
+
 fn snippet(text: &str, terms: &[&str]) -> String {
     let anchor = rutter::rank::terms(&terms.join(" "))
         .ok()
@@ -40,14 +46,12 @@ fn one_hit_renders_exactly() {
         Some(1.875),
         "hello".into(),
     )];
-    assert_eq!(
-        render(&hits, 1, &[Kind::User, Kind::Assistant], &[]),
-        "1. 2026-01-01  assistant  session s1  entry e1  score 1.88
-    hello
-
-1 match in user, assistant.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &hits,
+        1,
+        &[Kind::User, Kind::Assistant],
+        &[]
+    )));
 }
 
 #[test]
@@ -62,14 +66,8 @@ fn an_unscored_hit_omits_its_text_score_but_serializes_null() {
         None,
         "hello".into(),
     );
-    assert_eq!(
-        serde_json::to_string(&hit).unwrap(),
-        "{\"session_id\":\"s1\",\"entry_id\":\"e1\",\"timestamp\":\"2026-01-01\",\"kind\":\"assistant\",\"score\":null,\"snippet\":\"hello\"}"
-    );
-    assert_eq!(
-        render(&[hit], 1, &[Kind::Assistant], &[]),
-        "1. 2026-01-01  assistant  session s1  entry e1\n    hello\n\n1 match in assistant.\n"
-    );
+    insta::assert_snapshot!(serde_json::to_string(&hit).unwrap());
+    insta::assert_snapshot!(marked_end(render(&[hit], 1, &[Kind::Assistant], &[])));
 }
 
 #[test]
@@ -145,15 +143,12 @@ fn expanding_lowercase_before_term_preserves_character_position() {
 
 #[test]
 fn no_hits_and_no_matches_renders_only_summary() {
-    assert_eq!(
-        rutter::output::render(
-            &[],
-            0,
-            &[rutter::block::Kind::User, rutter::block::Kind::Assistant],
-            &[]
-        ),
-        "No matches in user, assistant.\n"
-    );
+    insta::assert_snapshot!(marked_end(rutter::output::render(
+        &[],
+        0,
+        &[rutter::block::Kind::User, rutter::block::Kind::Assistant],
+        &[]
+    )));
 }
 
 #[test]
@@ -164,14 +159,18 @@ fn multiple_hits_have_ranks_and_plural_summary() {
         Hit::new("s", "e", "t", Kind::User, Some(2.0), "a".into()),
         Hit::new("s", "e", "t", Kind::User, Some(0.5), "b".into()),
     ];
-    assert_eq!(
-        render(&hits, 2, &[Kind::User, Kind::Assistant], &[]),
-        "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\n2 matches in user, assistant.\n"
-    );
-    assert_eq!(
-        render(&hits, 5, &[Kind::User, Kind::Assistant], &[]),
-        "1. t  user  session s  entry e  score 2.00\n    a\n\n2. t  user  session s  entry e  score 0.50\n    b\n\nShowing 2 of 5 matches in user, assistant.\n"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &hits,
+        2,
+        &[Kind::User, Kind::Assistant],
+        &[]
+    )));
+    insta::assert_snapshot!(marked_end(render(
+        &hits,
+        5,
+        &[Kind::User, Kind::Assistant],
+        &[]
+    )));
 }
 
 #[test]
@@ -189,43 +188,26 @@ fn summary_names_searched_kinds_in_every_form() {
         block::Kind,
         output::{Hit, render},
     };
-    let hits = [Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into())];
-    let searched = [Kind::User, Kind::Thinking];
-    assert_eq!(
-        render(&[], 0, &searched, &[]),
-        "No matches in user, thinking.
-"
-    );
-    assert!(render(&hits, 1, &searched, &[]).ends_with(
-        "1 match in user, thinking.
-"
-    ));
-    assert!(render(&hits, 2, &searched, &[]).ends_with(
-        "Showing 1 of 2 matches in user, thinking.
-"
-    ));
-    assert!(render(&hits, 1, &[Kind::User], &[]).ends_with(
-        "1 match in user.
-"
-    ));
-    let hits = [
+    let one = [Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into())];
+    let two = [
         Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
         Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
     ];
-    assert!(render(&hits, 2, &searched, &[]).ends_with(
-        "2 matches in user, thinking.
-"
-    ));
+    let searched = [Kind::User, Kind::Thinking];
+    let forms = [
+        render(&[], 0, &searched, &[]),
+        render(&one, 1, &searched, &[]),
+        render(&one, 2, &searched, &[]),
+        render(&one, 1, &[Kind::User], &[]),
+        render(&two, 2, &searched, &[]),
+    ];
+    insta::assert_snapshot!(forms.map(marked_end).join("\n"));
 }
 
 #[test]
 fn empty_not_searched_adds_no_line() {
     use rutter::{block::Kind, output::render};
-    assert_eq!(
-        render(&[], 0, &[Kind::User], &[]),
-        "No matches in user.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(&[], 0, &[Kind::User], &[])));
 }
 
 #[test]
@@ -234,20 +216,15 @@ fn one_unsearched_kind_is_printed() {
         block::Kind,
         output::{NotSearched, render},
     };
-    assert_eq!(
-        render(
-            &[],
-            0,
-            &[Kind::User],
-            &[NotSearched {
-                kind: Kind::Thinking,
-                count: 1
-            }]
-        ),
-        "No matches in user.
-Not searched: thinking 1.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &[],
+        0,
+        &[Kind::User],
+        &[NotSearched {
+            kind: Kind::Thinking,
+            count: 1
+        }]
+    )));
 }
 
 #[test]
@@ -256,26 +233,21 @@ fn multiple_unsearched_kinds_and_counts_are_printed() {
         block::Kind,
         output::{NotSearched, render},
     };
-    assert_eq!(
-        render(
-            &[],
-            0,
-            &[Kind::User],
-            &[
-                NotSearched {
-                    kind: Kind::Thinking,
-                    count: 1
-                },
-                NotSearched {
-                    kind: Kind::ToolResult,
-                    count: 2
-                }
-            ]
-        ),
-        "No matches in user.
-Not searched: thinking 1, tool_result 2.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &[],
+        0,
+        &[Kind::User],
+        &[
+            NotSearched {
+                kind: Kind::Thinking,
+                count: 1
+            },
+            NotSearched {
+                kind: Kind::ToolResult,
+                count: 2
+            }
+        ]
+    )));
 }
 
 #[test]
@@ -284,20 +256,15 @@ fn unsearched_zero_count_is_printed() {
         block::Kind,
         output::{NotSearched, render},
     };
-    assert_eq!(
-        render(
-            &[],
-            0,
-            &[Kind::User],
-            &[NotSearched {
-                kind: Kind::Assistant,
-                count: 0
-            }]
-        ),
-        "No matches in user.
-Not searched: assistant 0.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &[],
+        0,
+        &[Kind::User],
+        &[NotSearched {
+            kind: Kind::Assistant,
+            count: 0
+        }]
+    )));
 }
 
 #[test]
@@ -307,23 +274,15 @@ fn not_searched_follows_single_match_summary() {
         output::{Hit, NotSearched, render},
     };
     let hit = Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into());
-    assert_eq!(
-        render(
-            &[hit],
-            1,
-            &[Kind::User],
-            &[NotSearched {
-                kind: Kind::Thinking,
-                count: 1
-            }]
-        ),
-        "1. t  user  session s  entry e  score 1.00
-    x
-
-1 match in user.
-Not searched: thinking 1.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &[hit],
+        1,
+        &[Kind::User],
+        &[NotSearched {
+            kind: Kind::Thinking,
+            count: 1
+        }]
+    )));
 }
 
 #[test]
@@ -336,26 +295,15 @@ fn not_searched_follows_plural_match_summary() {
         Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
         Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into()),
     ];
-    assert_eq!(
-        render(
-            &hits,
-            2,
-            &[Kind::User],
-            &[NotSearched {
-                kind: Kind::Thinking,
-                count: 1
-            }]
-        ),
-        "1. t  user  session s  entry e  score 1.00
-    x
-
-2. t  user  session s  entry e  score 1.00
-    x
-
-2 matches in user.
-Not searched: thinking 1.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &hits,
+        2,
+        &[Kind::User],
+        &[NotSearched {
+            kind: Kind::Thinking,
+            count: 1
+        }]
+    )));
 }
 
 #[test]
@@ -365,23 +313,15 @@ fn not_searched_follows_limited_match_summary() {
         output::{Hit, NotSearched, render},
     };
     let hit = Hit::new("s", "e", "t", Kind::User, Some(1.0), "x".into());
-    assert_eq!(
-        render(
-            &[hit],
-            2,
-            &[Kind::User],
-            &[NotSearched {
-                kind: Kind::Thinking,
-                count: 1
-            }]
-        ),
-        "1. t  user  session s  entry e  score 1.00
-    x
-
-Showing 1 of 2 matches in user.
-Not searched: thinking 1.
-"
-    );
+    insta::assert_snapshot!(marked_end(render(
+        &[hit],
+        2,
+        &[Kind::User],
+        &[NotSearched {
+            kind: Kind::Thinking,
+            count: 1
+        }]
+    )));
 }
 
 #[test]
@@ -401,10 +341,7 @@ fn empty_selection_scope_keeps_null_filters_and_false_exclusion() {
         },
         &rutter::time::TimeRange::default(),
     );
-    assert_eq!(
-        serde_json::to_string(&report).unwrap(),
-        "{\"sessions\":0,\"harness\":\"pi\",\"project\":null,\"exclude_projects\":[],\"session\":null,\"since\":null,\"until\":null,\"nested\":false,\"active_excluded\":false}"
-    );
+    insta::assert_snapshot!(serde_json::to_string(&report).unwrap());
 }
 
 #[test]
@@ -426,22 +363,19 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
         since: Some(rutter::time::since("2026-01-01T09:00:00Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: Some(rutter::time::until("2026-01-02T09:00:00Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
+    let mut serialized = Vec::new();
     for harness in [Harness::Pi, Harness::ClaudeCode] {
-        for (target, project, session) in [
-            (Target::All, None, None),
-            (Target::Session("chosen".into()), None, Some("chosen")),
-            (
-                Target::Project(
-                    Project::resolve(
-                        harness,
-                        std::path::Path::new("project"),
-                        std::path::Path::new("/work"),
-                        None,
-                    )
-                    .unwrap(),
-                ),
-                Some("/work/project"),
-                None,
+        for target in [
+            Target::All,
+            Target::Session("chosen".into()),
+            Target::Project(
+                Project::resolve(
+                    harness,
+                    std::path::Path::new("project"),
+                    std::path::Path::new("/work"),
+                    None,
+                )
+                .unwrap(),
             ),
         ] {
             let scope = Scope {
@@ -452,19 +386,14 @@ fn selection_scope_serializes_every_scope_line_fact_in_order() {
                 active_file: None,
             };
             let report = selection_scope(harness, &selection, &scope, &range);
-            assert_eq!(
-                serde_json::to_string(&report).unwrap(),
-                format!(
-                    "{{\"sessions\":1,\"harness\":\"{harness}\",\"project\":{},\"exclude_projects\":[],\"session\":{},\"since\":\"2026-01-01T09:00:00.000Z\",\"until\":\"2026-01-02T09:00:00.000Z\",\"nested\":true,\"active_excluded\":true}}",
-                    serde_json::to_string(&project).unwrap(),
-                    serde_json::to_string(&session).unwrap()
-                )
-            );
+            serialized.push(serde_json::to_string(&report).unwrap());
         }
     }
+    insta::assert_snapshot!(serialized.join("\n"));
 }
 
 mod selection_scope_text {
+    use super::marked_end;
     use rutter::output::{scope_line, selection_scope};
     use rutter::scope::{Project, Scope, Selection, SessionFile, Target};
     use rutter::time::TimeRange;
@@ -491,28 +420,22 @@ mod selection_scope_text {
             active: vec!["active".into()],
             active_file: None,
         };
-        assert_eq!(
-            scope_line(&selection_scope(
-                rutter::harness::Harness::Pi,
-                &selection(),
-                &scope,
-                &TimeRange::default()
-            )),
-            "Scope: 1 session; harness pi.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&selection_scope(
+            rutter::harness::Harness::Pi,
+            &selection(),
+            &scope,
+            &TimeRange::default()
+        ))));
         let selection = Selection {
             active_excluded: true,
             ..selection()
         };
-        assert_eq!(
-            scope_line(&selection_scope(
-                rutter::harness::Harness::Pi,
-                &selection,
-                &scope,
-                &TimeRange::default()
-            )),
-            "Scope: 1 session; harness pi; active session excluded.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&selection_scope(
+            rutter::harness::Harness::Pi,
+            &selection,
+            &scope,
+            &TimeRange::default()
+        ))));
     }
 
     #[test]
@@ -529,15 +452,12 @@ mod selection_scope_text {
             active: vec![],
             active_file: None,
         };
-        assert_eq!(
-            scope_line(&selection_scope(
-                rutter::harness::Harness::Pi,
-                &selection(),
-                &scope,
-                &range
-            )),
-            "Scope: 1 session; harness pi; since 2026-01-01T09:00:00.000Z; until 2026-01-02T09:00:00.000Z.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&selection_scope(
+            rutter::harness::Harness::Pi,
+            &selection(),
+            &scope,
+            &range
+        ))));
     }
 
     #[test]
@@ -560,14 +480,8 @@ mod selection_scope_text {
             nested: false,
         };
         let report = selection_scope(Harness::Pi, &selection(), &scope, &TimeRange::default());
-        assert_eq!(
-            scope_line(&report),
-            "Scope: 1 session; harness pi; project /home/me/proj-*; excluding /work/z?, /home/me/proj-b.\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&report).unwrap(),
-            r#"{"sessions":1,"harness":"pi","project":"/home/me/proj-*","exclude_projects":["/work/z?","/home/me/proj-b"],"session":null,"since":null,"until":null,"nested":false,"active_excluded":false}"#
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&report)));
+        insta::assert_snapshot!(serde_json::to_string(&report).unwrap());
     }
 
     #[test]
@@ -579,15 +493,12 @@ mod selection_scope_text {
             active: vec![],
             active_file: None,
         };
-        assert_eq!(
-            scope_line(&selection_scope(
-                rutter::harness::Harness::Pi,
-                &selection(),
-                &scope,
-                &TimeRange::default()
-            )),
-            "Scope: 1 session; harness pi; session chosen.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&selection_scope(
+            rutter::harness::Harness::Pi,
+            &selection(),
+            &scope,
+            &TimeRange::default()
+        ))));
     }
 
     #[test]
@@ -607,19 +518,17 @@ mod selection_scope_text {
             active: vec![],
             active_file: None,
         };
-        assert_eq!(
-            scope_line(&selection_scope(
-                rutter::harness::Harness::Pi,
-                &selection(),
-                &scope,
-                &TimeRange::default()
-            )),
-            "Scope: 1 session; harness pi; project /work/project.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&selection_scope(
+            rutter::harness::Harness::Pi,
+            &selection(),
+            &scope,
+            &TimeRange::default()
+        ))));
     }
 }
 
 mod scope_line {
+    use super::marked_end;
     use rutter::output::{ScopeLine, scope_line};
 
     fn base(sessions: usize) -> ScopeLine {
@@ -638,17 +547,17 @@ mod scope_line {
 
     #[test]
     fn zero_sessions_is_plural() {
-        assert_eq!(scope_line(&base(0)), "Scope: 0 sessions; harness pi.\n");
+        insta::assert_snapshot!(marked_end(scope_line(&base(0))));
     }
 
     #[test]
     fn one_session_is_singular() {
-        assert_eq!(scope_line(&base(1)), "Scope: 1 session; harness pi.\n");
+        insta::assert_snapshot!(marked_end(scope_line(&base(1))));
     }
 
     #[test]
     fn two_sessions_is_plural() {
-        assert_eq!(scope_line(&base(2)), "Scope: 2 sessions; harness pi.\n");
+        insta::assert_snapshot!(marked_end(scope_line(&base(2))));
     }
 
     #[test]
@@ -657,10 +566,7 @@ mod scope_line {
             project: Some("/Users/me/proj-b".into()),
             ..base(1)
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 1 session; harness pi; project /Users/me/proj-b.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 
     #[test]
@@ -669,10 +575,7 @@ mod scope_line {
             session: Some("abc".into()),
             ..base(1)
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 1 session; harness pi; session abc.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 
     #[test]
@@ -681,10 +584,7 @@ mod scope_line {
             since: Some("2026-01-02T06:00:00.000Z".into()),
             ..base(2)
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 2 sessions; harness pi; since 2026-01-02T06:00:00.000Z.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 
     #[test]
@@ -693,44 +593,32 @@ mod scope_line {
             until: Some("2026-01-02T06:00:00.000Z".into()),
             ..base(2)
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 2 sessions; harness pi; until 2026-01-02T06:00:00.000Z.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 
     #[test]
     fn nested_clause_follows_filters_and_precedes_active_exclusion() {
-        for (line, expected) in [
-            (
-                ScopeLine {
-                    nested: true,
-                    ..base(1)
-                },
-                "Scope: 1 session; harness pi; nested sessions included.\n",
-            ),
-            (
-                ScopeLine {
-                    nested: true,
-                    active_excluded: true,
-                    ..base(1)
-                },
-                "Scope: 1 session; harness pi; nested sessions included; active session excluded.\n",
-            ),
-            (
-                ScopeLine {
-                    project: Some("/p".into()),
-                    session: Some("s".into()),
-                    since: Some("A".into()),
-                    until: Some("B".into()),
-                    nested: true,
-                    active_excluded: true,
-                    ..base(1)
-                },
-                "Scope: 1 session; harness pi; project /p; session s; since A; until B; nested sessions included; active session excluded.\n",
-            ),
+        for line in [
+            ScopeLine {
+                nested: true,
+                ..base(1)
+            },
+            ScopeLine {
+                nested: true,
+                active_excluded: true,
+                ..base(1)
+            },
+            ScopeLine {
+                project: Some("/p".into()),
+                session: Some("s".into()),
+                since: Some("A".into()),
+                until: Some("B".into()),
+                nested: true,
+                active_excluded: true,
+                ..base(1)
+            },
         ] {
-            assert_eq!(scope_line(&line), expected);
+            insta::assert_snapshot!(marked_end(scope_line(&line)));
         }
     }
 
@@ -740,10 +628,7 @@ mod scope_line {
             active_excluded: true,
             ..base(1)
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 1 session; harness pi; active session excluded.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 
     #[test]
@@ -759,10 +644,7 @@ mod scope_line {
             nested: false,
             active_excluded: true,
         };
-        assert_eq!(
-            scope_line(&line),
-            "Scope: 3 sessions; harness pi; project /p*; excluding /tmp/*, /private/a; session s; since A; until B; active session excluded.\n"
-        );
+        insta::assert_snapshot!(marked_end(scope_line(&line)));
     }
 }
 
@@ -811,16 +693,13 @@ fn whitespace_collapsed_before_the_match_does_not_shift_the_window() {
 fn hit_serializes_its_coordinates_in_order_with_the_score_as_the_text_shows_it() {
     use rutter::block::Kind;
     use rutter::output::Hit;
-    assert_eq!(
-        serde_json::to_string(&Hit::new(
-            "s1",
-            "e1",
-            "2026-01-01",
-            Kind::ToolResult,
-            Some(1.875),
-            "hello".into()
-        ))
-        .unwrap(),
-        "{\"session_id\":\"s1\",\"entry_id\":\"e1\",\"timestamp\":\"2026-01-01\",\"kind\":\"tool_result\",\"score\":1.88,\"snippet\":\"hello\"}"
+    let hit = Hit::new(
+        "s1",
+        "e1",
+        "2026-01-01",
+        Kind::ToolResult,
+        Some(1.875),
+        "hello".into(),
     );
+    insta::assert_snapshot!(serde_json::to_string(&hit).unwrap());
 }

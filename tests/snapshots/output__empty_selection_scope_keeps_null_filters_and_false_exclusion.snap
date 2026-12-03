@@ -1,0 +1,5 @@
+---
+source: tests/output.rs
+expression: "serde_json::to_string(&report).unwrap()"
+---
+{"sessions":0,"harness":"pi","project":null,"exclude_projects":[],"session":null,"since":null,"until":null,"nested":false,"active_excluded":false}

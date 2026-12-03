@@ -1,0 +1,5 @@
+---
+source: tests/sessions_output.rs
+expression: "escaped(&render(&[spaced.clone()], 1))"
+---
+"1. 2026-01-02T09:00:00.000Z  session session-a  last entry entry-a\n    started 2026-01-01T09:00:00.000Z  cwd /proj  user 2  assistant 1\n     Amber garden plans \n\n1 session with entries.\n"

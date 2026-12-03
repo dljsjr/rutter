@@ -1,0 +1,6 @@
+---
+source: tests/output.rs
+expression: marked_end(scope_line(&line))
+---
+Scope: 3 sessions; harness pi; project /p*; excluding /tmp/*, /private/a; session s; since A; until B; active session excluded.
+<end>

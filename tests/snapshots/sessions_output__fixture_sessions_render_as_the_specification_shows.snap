@@ -1,0 +1,14 @@
+---
+source: tests/sessions_output.rs
+expression: "marked_end(render(&[first.clone(), second.clone()], 2))"
+---
+1. 2026-01-02T09:01:05.000Z  session aaaaaaaa-0000-4000-8000-000000000001  last entry a15
+    started 2026-01-01T09:00:00.000Z  cwd /Users/me/proj/a  user 5  assistant 3
+    Amber garden plans grow.
+
+2. 2026-01-02T09:00:13.000Z  session bbbbbbbb-0000-4000-8000-000000000002  last entry b13
+    started 2026-01-02T09:00:00.000Z  cwd /Users/me/proj/b  user 3  assistant 5
+    Shared ORCHARD meadow.
+
+2 sessions with entries.
+<end>

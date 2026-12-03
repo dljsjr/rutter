@@ -1,0 +1,18 @@
+---
+source: tests/show_output.rs
+expression: marked_end(render(&window))
+---
+Session s around entry anchor
+  2026-01-03  entry z-before
+    user
+    Before.
+
+> 2026-01-02  entry anchor
+    assistant
+    Anchor.
+
+  2026-01-01  entry a-after
+    user
+    After.
+
+<end>

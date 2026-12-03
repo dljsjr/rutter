@@ -1,0 +1,5 @@
+---
+source: tests/sessions_output.rs
+expression: "serde_json::to_string(&row).unwrap()"
+---
+{"session_id":"session-a","last_activity":"2026-01-02T09:00:00.000Z","last_entry_id":"entry-a","started":"2026-01-01T09:00:00.000Z","cwd":"/proj","name":"Garden plans","user_messages":2,"assistant_messages":1,"first_user_snippet":" Amber garden "}

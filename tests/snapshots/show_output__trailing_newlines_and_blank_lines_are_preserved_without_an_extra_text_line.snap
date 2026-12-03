@@ -1,0 +1,8 @@
+---
+source: tests/show_output.rs
+expression: "rendered.join(\"\\n\")"
+---
+"Session s around entry anchor\n> time  entry anchor\n    user\n    text\n\n"
+"Session s around entry anchor\n> time  entry anchor\n    user\n    text\n    \n    \n\n"
+"Session s around entry anchor\n> time  entry anchor\n    user\n    text\r\n    \r\n\n"
+"Session s around entry anchor\n> time  entry anchor\n    user\n    \n\n"

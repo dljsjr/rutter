@@ -1,0 +1,6 @@
+---
+source: tests/sessions_output.rs
+expression: "marked_end(render(&[], 0))"
+---
+No sessions with entries.
+<end>
