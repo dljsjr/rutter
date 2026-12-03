@@ -1,12 +1,16 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::collections::hash_map;
 use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
-use super::json::Text;
+use super::json::{Text, object, unicode_escapes_are_paired};
+use super::{Block, Entry, EntryKind, Role, Row, SessionRow};
+use crate::block::Kind;
 use crate::scope::{Location, SessionFile, read_or_missing};
 
 #[derive(Deserialize)]
@@ -25,6 +29,8 @@ struct Meta<'a> {
     session_id: Option<Text<'a>>,
     #[serde(borrow)]
     parent_thread_id: Option<Text<'a>>,
+    #[serde(borrow)]
+    timestamp: Option<Text<'a>>,
     #[serde(borrow)]
     cwd: Option<Text<'a>>,
 }
@@ -141,7 +147,7 @@ fn session_file(path: PathBuf) -> anyhow::Result<Option<SessionFile>> {
             None => session_id,
         },
         project_dir: meta.cwd.map(|Text(cwd)| cwd.into_owned()),
-        parent: parent.map(std::borrow::Cow::into_owned),
+        parent: parent.map(Cow::into_owned),
         path,
     }))
 }
@@ -174,12 +180,13 @@ pub(super) fn list(location: &Location) -> anyhow::Result<Vec<SessionFile>> {
         };
         let copy = (archived, compressed, path);
         match copies.entry(rollout) {
-            Entry::Occupied(mut best) if copy < *best.get() => {
-                best.insert(copy);
-            }
-            Entry::Occupied(_) => {}
-            Entry::Vacant(slot) => {
+            hash_map::Entry::Vacant(slot) => {
                 slot.insert(copy);
+            }
+            hash_map::Entry::Occupied(mut best) => {
+                if copy < *best.get() {
+                    best.insert(copy);
+                }
             }
         }
     }
@@ -202,4 +209,189 @@ pub(super) fn list(location: &Location) -> anyhow::Result<Vec<SessionFile>> {
         }
     }
     Ok(files)
+}
+
+#[derive(Deserialize)]
+struct Line<'a> {
+    #[serde(borrow)]
+    timestamp: Option<Text<'a>>,
+    ordinal: Option<u64>,
+    #[serde(rename = "type", borrow)]
+    kind: Text<'a>,
+    #[serde(borrow)]
+    payload: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct Item<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    role: Option<Text<'a>>,
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+    #[serde(rename = "internal_chat_message_metadata_passthrough", borrow)]
+    passthrough: Option<Passthrough<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Passthrough<'a> {
+    #[serde(borrow)]
+    content_item_kinds: Option<Vec<Text<'a>>>,
+}
+
+#[derive(Default, Deserialize)]
+struct Part<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    text: Option<Text<'a>>,
+}
+
+fn parts(content: Option<&RawValue>) -> Vec<Part<'_>> {
+    content
+        .and_then(|content| serde_json::from_str::<Vec<&RawValue>>(content.get()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|part| object::<Part<'_>>(part).unwrap_or_default())
+        .collect()
+}
+
+/// The searchable text of a message: what the user typed, in the parts that
+/// Codex marks as the user's, or the assistant's output text.
+fn message(item: Item<'_>) -> Option<(Role, Kind, Vec<Cow<'_, str>>)> {
+    let parts = parts(item.content);
+    let (role, kind, texts): (_, _, Vec<_>) = match item.role?.0.as_ref() {
+        "user" => {
+            let kinds = item
+                .passthrough
+                .and_then(|passthrough| passthrough.content_item_kinds)
+                .unwrap_or_default();
+            let typed = parts
+                .into_iter()
+                .zip(kinds)
+                .filter(|(_, Text(kind))| kind.starts_with("user."))
+                .filter_map(|(part, _)| part.text);
+            (Role::User, Kind::User, typed.collect())
+        }
+        "assistant" => {
+            let output = parts
+                .into_iter()
+                .filter(|part| {
+                    part.kind
+                        .as_ref()
+                        .is_some_and(|Text(kind)| kind == "output_text")
+                })
+                .filter_map(|part| part.text);
+            (Role::Assistant, Kind::Assistant, output.collect())
+        }
+        _ => return None,
+    };
+    let texts = texts
+        .into_iter()
+        .map(|Text(text)| text)
+        .filter(|text| !text.is_empty())
+        .collect();
+    Some((role, kind, texts))
+}
+
+#[derive(Default)]
+pub(super) struct Reader {
+    session: Option<SessionRow>,
+    previous: Option<String>,
+}
+
+impl Reader {
+    pub(super) fn line(&mut self, line: &str, visit: &mut impl FnMut(Row<'_>)) {
+        if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Line<'_>>(line) else {
+            return;
+        };
+        match line.kind.0.as_ref() {
+            "session_meta" => self.session_meta(line.payload),
+            "response_item" => self.response_item(&line, visit),
+            _ => {}
+        }
+    }
+
+    fn response_item(&mut self, line: &Line<'_>, visit: &mut impl FnMut(Row<'_>)) {
+        let (Some(ordinal), Some(Text(timestamp)), Some(item)) = (
+            line.ordinal,
+            &line.timestamp,
+            line.payload.and_then(object::<Item<'_>>),
+        ) else {
+            return;
+        };
+        if item
+            .kind
+            .as_ref()
+            .is_some_and(|Text(kind)| kind == "message")
+            && let Some((role, kind, texts)) = message(item)
+        {
+            self.entry(
+                ordinal,
+                timestamp,
+                EntryKind::Message(role),
+                kind,
+                &texts,
+                visit,
+            );
+        }
+    }
+
+    fn entry(
+        &mut self,
+        ordinal: u64,
+        timestamp: &str,
+        entry_kind: EntryKind<'_>,
+        kind: Kind,
+        texts: &[Cow<'_, str>],
+        visit: &mut impl FnMut(Row<'_>),
+    ) {
+        if texts.is_empty() {
+            return;
+        }
+        let id = ordinal.to_string();
+        visit(Row::Entry(Entry {
+            id: &id,
+            parent_id: self.previous.as_deref(),
+            timestamp,
+            kind: entry_kind,
+        }));
+        for (text, ordinal) in texts.iter().zip(1u32..) {
+            visit(Row::Block(Block {
+                entry_id: &id,
+                timestamp,
+                ordinal,
+                kind,
+                text,
+                tool: None,
+            }));
+        }
+        self.previous = Some(id);
+    }
+
+    fn session_meta(&mut self, payload: Option<&RawValue>) {
+        if self.session.is_some() {
+            return;
+        }
+        if let Some(Meta {
+            timestamp: Some(Text(started)),
+            cwd: Some(Text(cwd)),
+            ..
+        }) = payload.and_then(object::<Meta<'_>>)
+        {
+            self.session = Some(SessionRow {
+                started: started.into_owned(),
+                cwd: cwd.into_owned(),
+                name: None,
+            });
+        }
+    }
+
+    pub(super) fn finish(self, _visit: &mut impl FnMut(Row<'_>)) -> Option<SessionRow> {
+        self.session
+    }
 }

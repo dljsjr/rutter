@@ -154,8 +154,17 @@ impl Harness {
                     session: reader.finish(&mut visit),
                 })
             }
-            Self::ClaudeCode | Self::Codex => {
+            Self::ClaudeCode => {
                 let mut reader = claude_code::Reader::default();
+                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                    return Ok(FileRead::Missing);
+                }
+                Ok(FileRead::Read {
+                    session: reader.finish(&mut visit),
+                })
+            }
+            Self::Codex => {
+                let mut reader = codex::Reader::default();
                 if !read_lines(path, |line| reader.line(line, &mut visit))? {
                     return Ok(FileRead::Missing);
                 }

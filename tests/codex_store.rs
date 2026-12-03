@@ -598,3 +598,20 @@ fn a_sub_agent_caller_leaves_out_its_own_files_and_its_root_but_not_the_other_su
         assert!(selection.active_excluded);
     }
 }
+
+#[test]
+fn a_compressed_rollout_that_cannot_be_decoded_reports_its_path() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write(
+        home.path(),
+        &format!("sessions/2026/12/02/{}.zst", rollout(1)),
+        "not zstd",
+    );
+    let error = rutter::scope::list(&codex(Location::Root(home.path().to_path_buf())))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with(&format!("cannot read {}: ", path.display())),
+        "{error}"
+    );
+}
