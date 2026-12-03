@@ -1,12 +1,12 @@
 ---
 title: "tools result snippet covers all blocks of the result"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-12-03T18:38:23.908Z
-updated_at: 2026-12-03T18:39:19.363Z
+updated_at: 2026-12-03T19:14:47.878Z
 ---
 
 # tools result snippet covers all blocks of the result
@@ -21,3 +21,7 @@ Sprint 19 decision 22. src/tools.rs; tested through the result field of tools do
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-03T19:14:47.878Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW

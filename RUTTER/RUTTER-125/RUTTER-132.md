@@ -1,12 +1,12 @@
 ---
 title: "Test cleanup: tests check typed values, not rendered command output"
-status: IN PROGRESS
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
 assignee: AGENT
 reporter: USER
 created_at: 2026-12-03T18:38:23.976Z
-updated_at: 2026-12-03T18:39:19.363Z
+updated_at: 2026-12-03T19:14:47.878Z
 ---
 
 # Test cleanup: tests check typed values, not rendered command output
@@ -21,3 +21,7 @@ Sprint 19 decision 23. Groups: tests/cli.rs; search, sessions, show, regex, nest
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-03T19:14:47.878Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
