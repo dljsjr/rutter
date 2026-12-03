@@ -229,10 +229,10 @@ rutter skill install [--global] [--agent <AGENT>]... [--dir <DIR>] [--force]
 
 The build puts the agent skill into the binary: `skills/rutter/SKILL.md` and each file in `skills/rutter/references/`. Thus `skill` always shows the skill that matches the binary.
 
-| Option               | Effect                                                            |
-| -------------------- | ----------------------------------------------------------------- |
-| `--reference`        | List the names of the references, one name on each line           |
-| `--reference <NAME>` | Print the reference with this name, such as `pi` or `claude-code` |
+| Option               | Effect                                                                     |
+| -------------------- | -------------------------------------------------------------------------- |
+| `--reference`        | List the names of the references, one name on each line                    |
+| `--reference <NAME>` | Print the reference with this name, such as `pi`, `claude-code` or `codex` |
 
 Without an option, `skill` prints `SKILL.md`. A name that is not a reference is a usage error. The message lists the valid names. The global options do not change the output of `skill`.
 

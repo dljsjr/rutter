@@ -1,6 +1,6 @@
 # rutter Development Guidelines
 
-rutter is a Rust CLI that searches and reads the session JSONL files of coding agents: pi first, then other harnesses such as Claude Code. This file holds lasting rules only.
+rutter is a Rust CLI that searches and reads the session JSONL files of coding agents: pi, Claude Code and Codex. This file holds lasting rules only.
 
 ## Documentation Map
 

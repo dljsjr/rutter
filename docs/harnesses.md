@@ -135,7 +135,7 @@ A Codex sub-agent writes its own file in the same folders as its root session. T
 
 ### What rutter reads
 
-Codex writes one JSON line for each message, tool call, tool output and event. Newer Codex versions number the lines from 0. rutter uses that number as the entry id. In older files, the entry id is the line number, from 1. One line is one entry, so `show` counts lines.
+Codex writes one JSON line for each message, tool call, tool output and event. Newer Codex versions number the lines from 0. rutter uses that number as the entry id. In older files, the entry id is the line number, from 1. Each line that holds text or a mark is one entry, so `show` counts such lines.
 
 rutter reads the conversation from the lines that the model saw:
 

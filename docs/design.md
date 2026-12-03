@@ -54,7 +54,15 @@ A summary changes what the model saw. After a compaction, the model saw the summ
 
 A request to the model can fail, for example because of a rate limit or a network error. A harness often tries the request again, and the second attempt often succeeds. pi records each failed attempt as a reply, so most failed replies in a pi file are attempts that a retry repaired.
 
-rutter reads the error message of a failed request only when the request stopped the agent: no other reply follows it before the next message of the user. In one large history, this rule kept 128 of 333 failed replies. An aborted reply is not an error, because the user or the program stopped it. Claude Code tries a request again before it records anything, so each reply that it marks as an API error stopped the agent.
+rutter reads the error message of a failed request only when the request stopped the agent: no other reply follows it before the next message of the user. In one large history, this rule kept 128 of 333 failed replies. An aborted reply is not an error, because the user or the program stopped it. Claude Code and Codex try a request again before they record anything, so each failed request that they record stopped the agent.
+
+## Projects without project folders
+
+pi and Claude Code keep one folder for each working directory, so rutter selects a project by its folder name and opens no file. Codex keeps its sessions in folders by date. The working directory is only inside each file, in its first line. Thus `--project` reads the first line of every Codex file. The working directory comes in the first few hundred bytes, and in a measurement the listing of 2,000 Codex files took 0.04 s, so this costs little. Codex also records a sub-agent beside its root session, not below it, and names the root in the same first line, so rutter reads that link at the same time.
+
+## Failures inside script calls
+
+Some agents run tools from inside a script: one tool call runs a JavaScript program, and the program runs commands, edits files and calls other tools. pi calls this tool `codemode`, and Codex runs all tools this way with most models. The harness records the outcome of each call inside the script. A script can catch a failed command and finish normally, so the script's own result can look successful while a command in it failed. rutter marks the result of the script as failed when the harness recorded a failure inside it, and adds the failure text to the result. Thus `tools --errors` finds the failure, and the snippet of the result ends with its text. The calls inside a script are not rows of their own, because pi records their arguments but not their results.
 
 ## Output for agents
 

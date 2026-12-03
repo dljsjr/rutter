@@ -29,8 +29,7 @@ Codex sets `CODEX_THREAD_ID` for every command. Name your own session with `--se
 
 The Codex desktop app can import Claude Code sessions as Codex sessions. Count such a session once, from the Claude Code store, unless the copy is the only record. An imported session:
 
-- has its tool calls as text inside the assistant's replies, as `[external_agent_tool_call: NAME]`, so `tools` finds none;
-- ends with an assistant reply `<EXTERNAL SESSION IMPORTED>`;
+- has its tool calls and results as text inside the assistant's replies, starting with `[external_agent_tool_call: NAME]` and `[external_agent_tool_result]`, so `tools` finds none, and a search of `assistant` text finds tool output;
 - has the time of the import on every line, so its dates in `sessions` and `--since` are the day of the import, not the day of the work.
 
 ## The session file
