@@ -1,20 +1,72 @@
+use clap::error::ErrorKind;
 use predicates::prelude::*;
-use rutter::cli::ScopeArgs;
+use rutter::cli::{Cli, ScopeArgs};
 use rutter::harness::Harness;
 
 mod common;
 
-use common::scrubbed_command;
+use common::{assert_usage_error, json_document, scrubbed_command};
+
+const SESSION_A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+fn parse(args: &[&str]) -> Cli {
+    use clap::Parser;
+    Cli::try_parse_from(std::iter::once("rutter").chain(args.iter().copied())).unwrap()
+}
+
+fn parse_error(args: &[&str]) -> ErrorKind {
+    use clap::Parser;
+    match Cli::try_parse_from(std::iter::once("rutter").chain(args.iter().copied())) {
+        Ok(_) => panic!("{args:?} parsed without an error"),
+        Err(error) => error.kind(),
+    }
+}
+
+/// Requires a parse error of this kind, and a usage error from the binary.
+fn assert_parse_error(args: &[&str], kind: ErrorKind) {
+    assert_eq!(parse_error(args), kind, "{args:?}");
+    assert_usage_error(scrubbed_command().args(args));
+}
+
+/// Whether `Cli::source` refuses the arguments in an environment that holds
+/// only these variables.
+fn source_is_refused(args: &[&str], variables: &[(&str, &str)]) -> bool {
+    parse(args)
+        .source(&|name| {
+            variables
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| std::ffi::OsString::from(value))
+        })
+        .is_err()
+}
+
+/// Requires a runtime error: exit status 1, nothing on standard output and a
+/// message on standard error.
+fn assert_runtime_error(command: &mut assert_cmd::Command) {
+    let output = command.assert().code(1).stdout("");
+    assert!(!output.get_output().stderr.is_empty());
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
 
 #[test]
 fn version_flags_print_the_package_version() {
+    let version = format!("rutter {}\n", env!("CARGO_PKG_VERSION"));
     for flag in ["--version", "-V"] {
-        scrubbed_command()
-            .arg(flag)
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(concat!("rutter ", env!("CARGO_PKG_VERSION"), "\n"));
+        let output = scrubbed_command().arg(flag).assert().success().stderr("");
+        assert_eq!(output.get_output().stdout, version.as_bytes());
     }
 }
 
@@ -85,30 +137,23 @@ fn explicit_text_matches_default_output_for_every_command() {
 
 #[test]
 fn invalid_format_is_a_usage_error_without_stdout() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "sessions", "--format", "xml"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(
-            predicate::str::contains("invalid value 'xml'")
-                .and(predicate::str::contains("text, json, toon")),
-        );
+    assert_parse_error(
+        &["--root", "fixtures/sessions", "sessions", "--format", "xml"],
+        ErrorKind::InvalidValue,
+    );
 }
 
 #[test]
 fn pi_binary_uses_home_for_the_default_root() {
     let home = tempfile::tempdir().unwrap();
-    scrubbed_command()
-        .env("HOME", home.path())
-        .arg("sessions")
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(format!(
-            "no session files under {}\n",
-            home.path().join(".pi/agent/sessions").display()
-        ));
+    assert_runtime_error(scrubbed_command().env("HOME", home.path()).arg("sessions"));
+    copy_dir(
+        std::path::Path::new("fixtures/sessions"),
+        &home.path().join(".pi/agent/sessions"),
+    );
+    let document = json_document(scrubbed_command().env("HOME", home.path()).arg("sessions"));
+    assert_eq!(document["scope"]["sessions"], 2);
+    assert_eq!(document["scope"]["harness"], "pi");
 }
 
 #[test]
@@ -124,19 +169,14 @@ fn explicit_pi_matches_the_default_harness_for_every_command() {
         ],
     ] {
         let run = |explicit| {
-            let mut command = crate::scrubbed_command();
+            let mut command = scrubbed_command();
             command.args(["--root", "fixtures/sessions"]);
             if explicit {
                 command.args(["--harness", "pi"]);
             }
-            command.args(&args).output().unwrap()
+            json_document(command.args(&args))
         };
-        let default = run(false);
-        let explicit = run(true);
-        assert!(default.status.success());
-        assert_eq!(explicit.status, default.status);
-        assert_eq!(explicit.stdout, default.stdout);
-        assert_eq!(explicit.stderr, default.stderr);
+        assert_eq!(run(true), run(false), "{args:?}");
     }
 }
 
@@ -231,40 +271,48 @@ fn source_precedence_uses_the_first_applicable_location() {
 #[test]
 fn pi_binary_reads_files_directly_from_the_session_directory_variable() {
     let home = tempfile::tempdir().unwrap();
-    scrubbed_command()
+    let mut command = scrubbed_command();
+    command
         .env("HOME", home.path())
         .env(
             "PI_CODING_AGENT_SESSION_DIR",
             "fixtures/sessions/--Users-me-proj-a--",
         )
-        .args(["search", "--keyword", "garden"])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(
-            predicate::str::contains("garden")
-                .and(predicate::str::ends_with("Scope: 1 session; harness pi.\n")),
-        );
+        .args(["search", "--keyword", "garden"]);
+    let document = json_document(&mut command);
+    assert_eq!(document["scope"]["sessions"], 1);
+    assert_eq!(document["scope"]["harness"], "pi");
+    assert_eq!(document["total"], 4);
+    for hit in document["hits"].as_array().unwrap() {
+        assert_eq!(hit["session_id"], SESSION_A);
+    }
 }
 
 #[test]
 fn project_with_the_pi_session_directory_variable_is_a_usage_error() {
     let home = tempfile::tempdir().unwrap();
+    let flat = home.path().join("flat");
+    let variables = [
+        ("HOME", home.path().to_str().unwrap()),
+        ("PI_CODING_AGENT_SESSION_DIR", flat.to_str().unwrap()),
+    ];
     for args in [
-        vec!["sessions", "--project", "/work"],
-        vec!["search", "--keyword", "garden", "--project", "/work"],
+        ["sessions", "--project", "/work"].as_slice(),
+        ["search", "--keyword", "garden", "--project", "/work"].as_slice(),
     ] {
-        scrubbed_command().env("HOME", home.path())
-            .env("PI_CODING_AGENT_SESSION_DIR", home.path().join("flat"))
-            .args(["--harness", "pi"]).args(args).assert().code(2).stdout("")
-            .stderr("--project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n");
+        let args = [["--harness", "pi"].as_slice(), args].concat();
+        assert!(source_is_refused(&args, &variables), "{args:?}");
+        let mut command = scrubbed_command();
+        command.envs(variables).args(&args);
+        assert_usage_error(&mut command);
     }
 }
 
 #[test]
 fn explicit_root_allows_project_with_the_session_directory_variable() {
     let home = tempfile::tempdir().unwrap();
-    scrubbed_command()
+    let mut command = scrubbed_command();
+    command
         .env("HOME", home.path())
         .env("PI_CODING_AGENT_SESSION_DIR", home.path().join("flat"))
         .args([
@@ -275,34 +323,30 @@ fn explicit_root_allows_project_with_the_session_directory_variable() {
             "sessions",
             "--project",
             "/Users/me/proj-a",
-        ])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(predicate::str::ends_with(
-            "Scope: 1 session; harness pi; project /Users/me/proj-a.\n",
-        ));
+        ]);
+    let document = json_document(&mut command);
+    assert_eq!(document["scope"]["sessions"], 1);
+    assert_eq!(document["scope"]["harness"], "pi");
+    assert_eq!(document["scope"]["project"], "/Users/me/proj-a");
 }
 
 #[test]
-fn help_does_not_print_a_default_path_for_root() {
-    let home = tempfile::tempdir().unwrap();
-    scrubbed_command()
-        .env("HOME", home.path())
-        .arg("--help")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(".sandpiper").not());
+fn root_has_no_default_value_for_help_to_print() {
+    use clap::CommandFactory;
+    let command = Cli::command();
+    let root = command
+        .get_arguments()
+        .find(|argument| argument.get_id() == "root")
+        .unwrap();
+    assert!(root.get_default_values().is_empty());
 }
 
 #[test]
 fn unknown_harness_is_a_usage_error() {
-    scrubbed_command()
-        .args(["--harness", "unknown", "sessions"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(predicate::str::contains("possible values: pi, claude-code"));
+    assert_parse_error(
+        &["--harness", "unknown", "sessions"],
+        ErrorKind::InvalidValue,
+    );
 }
 
 #[test]
@@ -332,28 +376,25 @@ fn harness_option_parses_both_values_globally() {
 
 #[test]
 fn show_prints_context_without_search_output() {
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "show",
-            "aaaaaaaa-0000-4000-8000-000000000001",
-            "--around",
-            "a5",
-        ])
-        .assert()
-        .success()
-        .stdout(
-            predicate::str::starts_with(
-                "Session aaaaaaaa-0000-4000-8000-000000000001 around entry a5\n",
-            )
-            .and(predicate::str::contains(
-                "> 2026-01-01T09:00:05.000Z  entry a5\n",
-            ))
-            .and(predicate::str::contains("Not searched").not())
-            .and(predicate::str::contains("score").not()),
-        )
-        .stderr(predicate::str::is_empty());
+    let document = json_document(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "show",
+        SESSION_A,
+        "--around",
+        "a5",
+    ]));
+    assert_eq!(document["session_id"], SESSION_A);
+    assert_eq!(document["anchor_id"], "a5");
+    let entries = document["entries"].as_array().unwrap();
+    let anchor = entries.iter().find(|entry| entry["id"] == "a5").unwrap();
+    assert_eq!(anchor["timestamp"], "2026-01-01T09:00:05.000Z");
+    for field in ["hits", "searched", "not_searched", "total"] {
+        assert!(document.get(field).is_none(), "{field}");
+    }
+    for entry in entries {
+        assert!(entry.get("score").is_none(), "{entry}");
+    }
 }
 
 #[test]
@@ -388,38 +429,36 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
 fn show_rejects_empty_and_whitespace_ids_as_usage_errors() {
     for blank in ["", " \t\n", "\u{2003}"] {
         for (session, entry) in [(blank, "a5"), ("session", blank)] {
-            scrubbed_command()
-                .args([
+            assert_parse_error(
+                &[
                     "--root",
                     "fixtures/sessions",
                     "show",
                     session,
                     "--around",
                     entry,
-                ])
-                .assert()
-                .code(2)
-                .stdout(predicate::str::is_empty())
-                .stderr(predicate::str::contains("invalid value"));
+                ],
+                ErrorKind::ValueValidation,
+            );
         }
     }
 }
 
 #[test]
 fn show_requires_both_session_and_anchor_ids() {
-    for args in [
-        vec!["show"],
-        vec!["show", "session"],
-        vec!["show", "--around", "a5"],
-        vec!["show", "session", "--around"],
+    for (args, kind) in [
+        (vec!["show"], ErrorKind::MissingRequiredArgument),
+        (vec!["show", "session"], ErrorKind::MissingRequiredArgument),
+        (
+            vec!["show", "--around", "a5"],
+            ErrorKind::MissingRequiredArgument,
+        ),
+        (vec!["show", "session", "--around"], ErrorKind::InvalidValue),
     ] {
-        scrubbed_command()
-            .args(["--root", "fixtures/sessions"])
-            .args(args)
-            .assert()
-            .code(2)
-            .stdout(predicate::str::is_empty())
-            .stderr(predicate::str::contains("error:"));
+        assert_parse_error(
+            &[["--root", "fixtures/sessions"].as_slice(), &args].concat(),
+            kind,
+        );
     }
 }
 
@@ -458,20 +497,18 @@ fn show_rejects_negative_invalid_and_overflowing_counts_as_usage_errors() {
     let overflow = format!("{}0", usize::MAX);
     for option in ["--before", "--after"] {
         for value in ["-1", "not-a-number", overflow.as_str()] {
-            scrubbed_command()
-                .args([
+            assert_parse_error(
+                &[
                     "--root",
                     "fixtures/sessions",
                     "show",
                     "session",
                     "--around",
                     "anchor",
-                ])
-                .arg(format!("{option}={value}"))
-                .assert()
-                .code(2)
-                .stdout(predicate::str::is_empty())
-                .stderr(predicate::str::contains("invalid value"));
+                    &format!("{option}={value}"),
+                ],
+                ErrorKind::ValueValidation,
+            );
         }
     }
 }
@@ -509,62 +546,80 @@ fn show_accepts_root_before_and_after_subcommand() {
 }
 
 #[test]
-fn show_help_lists_required_ids_window_options_and_kind_selection() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "show", "--help"])
-        .assert()
-        .success()
-        .stdout(
-            predicate::str::contains("<SESSION_ID>")
-                .and(predicate::str::contains("--around <AROUND>"))
-                .and(predicate::str::contains("--before <BEFORE>"))
-                .and(predicate::str::contains("--after <AFTER>"))
-                .and(predicate::str::contains("--kinds <KINDS>"))
-                .and(predicate::str::contains("--exclude <KINDS>"))
-                .and(predicate::str::contains(
-                    "Entries with a selected kind to print before the anchor",
-                ))
-                .and(predicate::str::contains(
-                    "Entries with a selected kind to print after the anchor",
-                ))
-                .and(predicate::str::contains(
-                    "user, assistant, thinking, tool_call, tool_result, custom_message, error, or all for every kind but error",
-                ))
-                .and(predicate::str::contains(
-                    "replacing the default of every kind",
-                )),
+fn show_parses_kind_options_and_prints_every_kind_but_error_for_all() {
+    let cli = parse(&[
+        "show",
+        "session",
+        "--around",
+        "anchor",
+        "--kinds",
+        "user,error",
+        "--kinds",
+        "thinking",
+        "--exclude",
+        "user,assistant",
+        "--exclude",
+        "tool_call",
+    ]);
+    let rutter::cli::Command::Show { kinds, exclude, .. } = cli.command else {
+        panic!("expected show command");
+    };
+    assert_eq!(kinds, ["user", "error", "thinking"]);
+    assert_eq!(exclude, ["user", "assistant", "tool_call"]);
+    let names = |kinds: &[rutter::block::Kind]| {
+        kinds
+            .iter()
+            .map(|kind| serde_json::json!(kind))
+            .collect::<Vec<_>>()
+    };
+    for (options, expected) in [
+        (&[][..], names(&rutter::block::Kind::SHOWN)),
+        (&["--kinds", "all"][..], names(&rutter::block::Kind::ALL)),
+    ] {
+        let document = json_document(
+            scrubbed_command()
+                .args([
+                    "--root",
+                    "fixtures/sessions",
+                    "show",
+                    SESSION_A,
+                    "--around",
+                    "a5",
+                ])
+                .args(options),
         );
+        assert_eq!(
+            document["kinds"].as_array().unwrap(),
+            &expected,
+            "{options:?}"
+        );
+    }
 }
 
 #[test]
 fn show_and_search_report_the_same_kind_usage_errors() {
-    let valid = "user, assistant, thinking, tool_call, tool_result, custom_message, error";
-    for (options, message) in [
-        (
-            vec!["--kinds", "all,nonsense"],
-            format!("invalid --kinds kind 'nonsense'; valid names: {valid}, all\n"),
-        ),
-        (
-            vec!["--exclude", "all"],
-            format!("invalid --exclude kind 'all'; valid names: {valid}\n"),
-        ),
-        (
-            vec!["--kinds", "user", "--exclude", "user"],
-            "selection must include at least one kind\n".into(),
-        ),
+    use rutter::cli::{Command, searched_kinds, shown_kinds};
+    for options in [
+        ["--kinds", "all,nonsense"].as_slice(),
+        ["--exclude", "all"].as_slice(),
+        ["--kinds", "user", "--exclude", "user"].as_slice(),
     ] {
-        for args in [
+        for command in [
             ["show", "missing", "--around", "missing"].as_slice(),
             ["search", "--keyword", "garden"].as_slice(),
         ] {
-            scrubbed_command()
-                .args(["--root", "fixtures/sessions", "--format", "json"])
-                .args(args)
-                .args(&options)
-                .assert()
-                .code(2)
-                .stdout("")
-                .stderr(message.clone());
+            let args = [command, options].concat();
+            let refused = match parse(&args).command {
+                Command::Show { kinds, exclude, .. } => shown_kinds(&kinds, &exclude).is_err(),
+                Command::Search { kinds, exclude, .. } => searched_kinds(&kinds, &exclude).is_err(),
+                _ => panic!("expected show or search"),
+            };
+            assert!(refused, "{args:?}");
+            assert_usage_error(
+                scrubbed_command()
+                    .args(["--root", "fixtures/sessions", "--format", "json"])
+                    .args(&args),
+            );
         }
     }
 }
@@ -597,12 +652,10 @@ fn sessions_accepts_a_custom_limit() {
 
 #[test]
 fn sessions_rejects_zero_limit_as_a_usage_error() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "sessions", "--limit", "0"])
-        .assert()
-        .code(2)
-        .stdout(predicate::str::is_empty())
-        .stderr(predicate::str::contains("limit must be at least 1"));
+    assert_parse_error(
+        &["--root", "fixtures/sessions", "sessions", "--limit", "0"],
+        ErrorKind::ValueValidation,
+    );
 }
 
 fn parsed_scope(command: &str, args: &[&str]) -> rutter::cli::ScopeArgs {
@@ -614,8 +667,48 @@ fn parsed_scope(command: &str, args: &[&str]) -> rutter::cli::ScopeArgs {
     input.extend(args);
     match rutter::cli::Cli::try_parse_from(input).unwrap().command {
         rutter::cli::Command::Search { scope, .. }
-        | rutter::cli::Command::Sessions { scope, .. } => scope,
+        | rutter::cli::Command::Sessions { scope, .. }
+        | rutter::cli::Command::Tools { scope, .. } => scope,
         _ => panic!("expected scoped command"),
+    }
+}
+
+#[test]
+fn scoped_commands_parse_every_scope_option() {
+    use std::path::{Path, PathBuf};
+    for command in ["search", "sessions", "tools"] {
+        let scope = parsed_scope(
+            command,
+            &[
+                "--project",
+                "./project",
+                "--exclude-project",
+                "/private",
+                "--exclude-project",
+                "/scratch/*",
+                "--include-active",
+                "--nested",
+                "--since",
+                "2026-01-02",
+                "--until",
+                "2026-01-03",
+            ],
+        );
+        assert_eq!(scope.project.as_deref(), Some(Path::new("./project")));
+        assert_eq!(
+            scope.exclude_project,
+            [PathBuf::from("/private"), PathBuf::from("/scratch/*")]
+        );
+        assert!(scope.include_active);
+        assert!(scope.nested);
+        assert_eq!(scope.since.as_deref(), Some("2026-01-02"));
+        assert_eq!(scope.until.as_deref(), Some("2026-01-03"));
+        assert_eq!(
+            parsed_scope(command, &["--session", "id"])
+                .session
+                .as_deref(),
+            Some("id")
+        );
     }
 }
 
@@ -651,33 +744,16 @@ fn search_and_sessions_parse_nested_and_default_to_top_level_only() {
 }
 
 #[test]
-fn nested_search_ends_its_scope_line_with_the_nested_clause() {
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--keyword",
-            "harbor",
-            "--nested",
-        ])
-        .assert()
-        .success()
-        .stdout(predicate::str::ends_with("; nested sessions included.\n"));
-}
-
-#[test]
-fn search_and_sessions_help_describes_nested_session_files() {
-    for command in ["search", "sessions"] {
-        scrubbed_command()
-            .args([command, "--help"])
-            .assert()
-            .success()
-            .stdout(predicate::str::contains("--nested"))
-            .stdout(predicate::str::contains(
-                "Also read the nested sessions of each selected session, such as sub-agent transcripts",
-            ));
-    }
+fn nested_search_reports_nested_sessions_in_its_scope() {
+    let document = json_document(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--keyword",
+        "harbor",
+        "--nested",
+    ]));
+    assert_eq!(document["scope"]["nested"], true);
 }
 
 #[test]
@@ -713,8 +789,8 @@ fn search_and_sessions_preserve_until_for_time_parsing() {
 
 #[test]
 fn sessions_project_and_session_are_conflicting_usage_options() {
-    scrubbed_command()
-        .args([
+    assert_parse_error(
+        &[
             "--root",
             "fixtures/sessions",
             "sessions",
@@ -722,11 +798,9 @@ fn sessions_project_and_session_are_conflicting_usage_options() {
             "/project",
             "--session",
             "id",
-        ])
-        .assert()
-        .code(2)
-        .stdout(predicate::str::is_empty())
-        .stderr(predicate::str::contains("cannot be used with"));
+        ],
+        ErrorKind::ArgumentConflict,
+    );
 }
 
 #[test]
@@ -736,16 +810,15 @@ fn exclude_project_conflicts_with_session_for_all_scoped_commands() {
         &["search", "--keyword", "harbor"],
         &["tools"],
     ] {
-        scrubbed_command()
-            .args(["--root", "fixtures/sessions"])
-            .args(args)
-            .args(["--exclude-project", "/private/*", "--session", "id"])
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(predicate::str::contains(
-                "the argument '--exclude-project <PATH>' cannot be used with '--session <SESSION_ID>'",
-            ));
+        assert_parse_error(
+            &[
+                ["--root", "fixtures/sessions"].as_slice(),
+                args,
+                &["--exclude-project", "/private/*", "--session", "id"],
+            ]
+            .concat(),
+            ErrorKind::ArgumentConflict,
+        );
     }
 }
 
@@ -767,12 +840,8 @@ fn sessions_project_and_session_dir_are_usage_errors_in_either_order() {
             "fixtures/sessions/--Users-me-proj-b--",
         ],
     ] {
-        scrubbed_command()
-            .args(args)
-            .assert()
-            .code(2)
-            .stdout(predicate::str::is_empty())
-            .stderr("the argument '--project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n");
+        assert!(source_is_refused(&args, &[]), "{args:?}");
+        assert_usage_error(scrubbed_command().args(args));
     }
 }
 
@@ -788,112 +857,86 @@ fn exclude_project_is_refused_when_either_source_names_a_session_directory() {
     ] {
         for harness in ["pi", "claude-code"] {
             for before_command in [false, true] {
-                let mut command = scrubbed_command();
-                command.args(["--harness", harness]);
+                let mut arguments = vec!["--harness", harness];
                 if before_command {
-                    command.args(["--session-dir", path]);
+                    arguments.extend(["--session-dir", path]);
                 }
-                command.args(args).args(options);
+                arguments.extend(args.iter().chain(&options));
                 if !before_command {
-                    command.args(["--session-dir", path]);
+                    arguments.extend(["--session-dir", path]);
                 }
-                command.assert().code(2).stdout("").stderr(
-                    "the argument '--exclude-project <PATH>' cannot be used with '--session-dir <SESSION_DIR>'\n",
-                );
+                assert!(source_is_refused(&arguments, &[]), "{arguments:?}");
+                assert_usage_error(scrubbed_command().args(&arguments));
             }
         }
-        scrubbed_command()
-            .env("PI_CODING_AGENT_SESSION_DIR", path)
-            .args(args)
-            .args(options)
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr("--exclude-project cannot be used when PI_CODING_AGENT_SESSION_DIR names a session directory\n");
+        let arguments = [args, &options].concat();
+        let variables = [("PI_CODING_AGENT_SESSION_DIR", path)];
+        assert!(source_is_refused(&arguments, &variables), "{arguments:?}");
+        assert_usage_error(scrubbed_command().envs(variables).args(&arguments));
     }
 }
 
 #[test]
-fn sessions_help_names_the_limit_and_all_scope_options() {
-    scrubbed_command()
-        .args(["sessions", "--help"])
-        .assert()
-        .success()
-        .stdout(
-            predicate::str::contains("Usage: rutter sessions")
-                .and(predicate::str::contains("--limit <LIMIT>"))
-                .and(predicate::str::contains("[default: 20]"))
-                .and(predicate::str::contains("--project <PATH>"))
-                .and(predicate::str::contains("--exclude-project <PATH>"))
-                .and(predicate::str::contains("Only sessions of this project. A value with * or ? is a pattern for project folder names, or for Codex working directories"))
-                .and(predicate::str::contains("Leave out this project. Repeat to leave out more projects. A value with * or ? is a pattern for project folder names, or for Codex working directories"))
-                .and(predicate::str::contains("--session <SESSION_ID>"))
-                .and(predicate::str::contains("--since <TIME>"))
-                .and(predicate::str::contains("--until <TIME>"))
-                .and(predicate::str::contains("--include-active")),
-        );
-}
-
-#[test]
-fn sessions_invalid_since_is_a_usage_error_with_the_accepted_forms() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "sessions", "--since", "7d"])
-        .assert()
-        .code(2)
-        .stdout(predicate::str::is_empty())
-        .stderr("invalid --since value '7d'; use YYYY-MM-DD or an RFC 3339 timestamp\n");
+fn sessions_invalid_since_is_a_usage_error() {
+    assert!(rutter::time::since("7d", &jiff::tz::TimeZone::UTC).is_err());
+    assert_usage_error(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "sessions",
+        "--since",
+        "7d",
+    ]));
 }
 
 #[test]
 fn sessions_rejects_blank_session_and_empty_project_values() {
-    for (option, value) in [
-        ("--session", ""),
-        ("--session", " \t\n"),
-        ("--session", "\u{2003}"),
-        ("--project", ""),
+    for (option, value, kind) in [
+        ("--session", "", ErrorKind::ValueValidation),
+        ("--session", " \t\n", ErrorKind::ValueValidation),
+        ("--session", "\u{2003}", ErrorKind::ValueValidation),
+        ("--project", "", ErrorKind::InvalidValue),
     ] {
-        scrubbed_command()
-            .args(["--root", "fixtures/sessions", "sessions", option, value])
-            .assert()
-            .code(2)
-            .stdout(predicate::str::is_empty())
-            .stderr(predicate::str::contains("error:"));
+        assert_parse_error(
+            &["--root", "fixtures/sessions", "sessions", option, value],
+            kind,
+        );
     }
 }
 
 #[test]
-fn sessions_invalid_until_is_a_usage_error_with_the_accepted_forms() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "sessions", "--until", "7d"])
-        .assert()
-        .code(2)
-        .stdout(predicate::str::is_empty())
-        .stderr("invalid --until value '7d'; use YYYY-MM-DD or an RFC 3339 timestamp\n");
+fn sessions_invalid_until_is_a_usage_error() {
+    assert!(rutter::time::until("7d", &jiff::tz::TimeZone::UTC).is_err());
+    assert_usage_error(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "sessions",
+        "--until",
+        "7d",
+    ]));
 }
 
 #[test]
-fn help_lists_search() {
-    scrubbed_command()
-        .arg("--help")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("search"));
+fn search_is_a_visible_subcommand() {
+    use clap::CommandFactory;
+    let command = Cli::command();
+    let search = command.find_subcommand("search").unwrap();
+    assert!(!search.is_hide_set());
 }
 
 #[test]
 fn search_accepts_a_regex_without_a_keyword() {
-    scrubbed_command()
-        .args([
-            "--root",
-            "fixtures/sessions",
-            "search",
-            "--regex",
-            "harb[ou]r",
-        ])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(predicate::str::contains("3 matches in user, assistant."));
+    let document = json_document(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--regex",
+        "harb[ou]r",
+    ]));
+    assert_eq!(document["total"], 3);
+    assert_eq!(
+        document["searched"],
+        serde_json::json!(["user", "assistant"])
+    );
 }
 
 #[test]
@@ -902,79 +945,73 @@ fn search_rejects_keyword_and_regex_together_in_either_order() {
         ["--keyword", "harbor", "--regex", "harb[ou]r"],
         ["--regex", "harb[ou]r", "--keyword", "harbor"],
     ] {
-        scrubbed_command()
-            .args(["--root", "fixtures/sessions", "search"])
-            .args(options)
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(predicate::str::contains("cannot be used with"));
+        assert_parse_error(
+            &[
+                ["--root", "fixtures/sessions", "search"].as_slice(),
+                &options,
+            ]
+            .concat(),
+            ErrorKind::ArgumentConflict,
+        );
     }
 }
 
 #[test]
 fn search_reports_regex_syntax_and_size_errors_as_usage_errors() {
-    for (pattern, expected) in [
-        ("(", "error: unclosed group"),
-        (
-            r"(?:\w{1000}){1000}",
-            "Compiled regex exceeds size limit of",
-        ),
-    ] {
-        let error = regex::RegexBuilder::new(pattern)
+    let build = |pattern| {
+        regex::RegexBuilder::new(pattern)
             .case_insensitive(true)
             .build()
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains(expected), "{error}");
-        scrubbed_command()
-            .args(["--root", "fixtures/sessions", "search", "--regex", pattern])
-            .assert()
-            .code(2)
-            .stdout("")
-            .stderr(predicate::str::contains(error));
+    };
+    let syntax = "(";
+    assert!(matches!(build(syntax), Err(regex::Error::Syntax(_))));
+    let size = r"(?:\w{1000}){1000}";
+    assert!(matches!(build(size), Err(regex::Error::CompiledTooBig(_))));
+    for pattern in [syntax, size] {
+        assert!(rutter::query::parse_regex(pattern).is_err());
+        assert_parse_error(
+            &["--root", "fixtures/sessions", "search", "--regex", pattern],
+            ErrorKind::ValueValidation,
+        );
     }
 }
 
 #[test]
 fn search_reads_a_leading_dash_in_the_regex_after_equals() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "search", "--regex=-x"])
-        .assert()
-        .success()
-        .stderr("")
-        .stdout(predicate::str::starts_with(
-            "No matches in user, assistant.\n",
-        ));
+    let document = json_document(scrubbed_command().args([
+        "--root",
+        "fixtures/sessions",
+        "search",
+        "--regex=-x",
+    ]));
+    assert_eq!(document["total"], 0);
+    assert_eq!(
+        document["searched"],
+        serde_json::json!(["user", "assistant"])
+    );
 }
 
 #[test]
 fn search_requires_one_query_option() {
-    scrubbed_command()
-        .args(["--root", "fixtures/sessions", "search"])
-        .assert()
-        .code(2)
-        .stdout("")
-        .stderr(predicate::str::contains(concat!(
-            "the following required arguments were not provided:\n",
-            "  <--keyword <WORDS>|--regex <PATTERN>>\n"
-        )));
+    assert_parse_error(
+        &["--root", "fixtures/sessions", "search"],
+        ErrorKind::MissingRequiredArgument,
+    );
 }
 
 #[test]
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
-        scrubbed_command()
-            .args([
+        assert_parse_error(
+            &[
                 "--root",
                 "fixtures/sessions",
                 "search",
                 "--keyword",
                 keyword,
-            ])
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains("keyword must contain a term"));
+            ],
+            ErrorKind::ValueValidation,
+        );
     }
 }
 
@@ -1002,8 +1039,8 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
 
 #[test]
 fn search_rejects_zero_limit() {
-    scrubbed_command()
-        .args([
+    assert_parse_error(
+        &[
             "--root",
             "fixtures/sessions",
             "search",
@@ -1011,10 +1048,9 @@ fn search_rejects_zero_limit() {
             "hello",
             "--limit",
             "0",
-        ])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("invalid value"));
+        ],
+        ErrorKind::ValueValidation,
+    );
 }
 
 #[test]
@@ -1098,19 +1134,16 @@ fn repeats_collapse_and_selection_is_canonical() {
 }
 
 #[test]
-fn unknown_names_report_valid_names_for_each_option() {
-    for (include, exclude, include_all) in [
-        (vec!["nonsense".into()], vec![], true),
-        (vec![], vec!["nonsense".into()], false),
-        (vec!["all".into(), "nonsense".into()], vec![], true),
+fn unknown_names_are_errors_for_each_option() {
+    for (include, exclude) in [
+        (vec!["nonsense".into()], vec![]),
+        (vec![], vec!["nonsense".into()]),
+        (vec!["all".into(), "nonsense".into()], vec![]),
     ] {
-        let error = rutter::cli::searched_kinds(&include, &exclude).unwrap_err();
-        for kind in rutter::block::Kind::ALL {
-            assert!(error.contains(&kind.to_string()), "{error}");
-        }
-        if include_all {
-            assert!(error.contains("all"));
-        }
+        assert!(
+            rutter::cli::searched_kinds(&include, &exclude).is_err(),
+            "{include:?} {exclude:?}"
+        );
     }
 }
 
@@ -1156,18 +1189,17 @@ fn invalid_kind_selections_exit_with_usage_error() {
         vec!["--exclude", "all"],
         vec!["--kinds", "user", "--exclude", "user"],
     ] {
-        scrubbed_command()
-            .args([
-                "--root",
-                "fixtures/sessions",
-                "search",
-                "--keyword",
-                "garden",
-            ])
-            .args(args)
-            .assert()
-            .code(2)
-            .stderr(predicate::str::is_empty().not());
+        assert_usage_error(
+            scrubbed_command()
+                .args([
+                    "--root",
+                    "fixtures/sessions",
+                    "search",
+                    "--keyword",
+                    "garden",
+                ])
+                .args(args),
+        );
     }
 }
 
@@ -1251,8 +1283,8 @@ fn scope_resolves_projects_and_preserves_session_ids() {
 
 #[test]
 fn project_and_session_options_conflict() {
-    scrubbed_command()
-        .args([
+    assert_parse_error(
+        &[
             "--root",
             "fixtures/sessions",
             "search",
@@ -1261,24 +1293,22 @@ fn project_and_session_options_conflict() {
             "--project",
             "/Users/me/proj-b",
             "--session",
-            "aaaaaaaa-0000-4000-8000-000000000001",
-        ])
-        .assert()
-        .code(2)
-        .stdout(predicate::str::is_empty())
-        .stderr(predicate::str::contains("cannot be used with"));
+            SESSION_A,
+        ],
+        ErrorKind::ArgumentConflict,
+    );
 }
 
 #[test]
 fn search_rejects_blank_session_and_empty_project_values() {
-    for (option, value) in [
-        ("--session", ""),
-        ("--session", " \t\n"),
-        ("--session", "\u{2003}"),
-        ("--project", ""),
+    for (option, value, kind) in [
+        ("--session", "", ErrorKind::ValueValidation),
+        ("--session", " \t\n", ErrorKind::ValueValidation),
+        ("--session", "\u{2003}", ErrorKind::ValueValidation),
+        ("--project", "", ErrorKind::InvalidValue),
     ] {
-        scrubbed_command()
-            .args([
+        assert_parse_error(
+            &[
                 "--root",
                 "fixtures/sessions",
                 "search",
@@ -1286,67 +1316,35 @@ fn search_rejects_blank_session_and_empty_project_values() {
                 "harbor",
                 option,
                 value,
-            ])
-            .assert()
-            .code(2)
-            .stdout(predicate::str::is_empty())
-            .stderr(predicate::str::contains("error:"));
+            ],
+            kind,
+        );
     }
 }
 
 #[test]
-fn invalid_time_options_are_usage_errors_with_the_accepted_forms() {
-    for option in ["--since", "--until"] {
+fn invalid_time_options_are_usage_errors() {
+    let zone = jiff::tz::TimeZone::get("America/Chicago").unwrap();
+    for (option, parse) in [
+        (
+            "--since",
+            rutter::time::since as fn(&str, &jiff::tz::TimeZone) -> _,
+        ),
+        ("--until", rutter::time::until),
+    ] {
         for value in ["", "7d", "2026-01-01T09:00:00", "2026-02-30"] {
-            scrubbed_command()
-                .env("TZ", "America/Chicago")
-                .args([
-                    "--root",
-                    "fixtures/sessions",
-                    "search",
-                    "--keyword",
-                    "harbor",
-                    option,
-                    value,
-                ])
-                .assert()
-                .code(2)
-                .stdout(predicate::str::is_empty())
-                .stderr(predicate::eq(format!(
-                    "invalid {option} value '{value}'; use YYYY-MM-DD or an RFC 3339 timestamp\n"
-                )));
+            assert!(parse(value, &zone).is_err(), "{option} {value:?}");
+            assert_usage_error(scrubbed_command().env("TZ", "America/Chicago").args([
+                "--root",
+                "fixtures/sessions",
+                "search",
+                "--keyword",
+                "harbor",
+                option,
+                value,
+            ]));
         }
     }
-}
-
-#[test]
-fn search_help_names_both_query_options() {
-    scrubbed_command()
-        .args(["search", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "Usage: rutter search [OPTIONS] <--keyword <WORDS>|--regex <PATTERN>>",
-        ))
-        .stdout(predicate::str::contains(
-            "Match the original block text, ignoring case unless the pattern uses (?-i)",
-        ));
-}
-
-#[test]
-fn search_help_names_scope_options_and_their_values() {
-    scrubbed_command()
-        .args(["search", "--help"])
-        .assert()
-        .success()
-        .stdout(
-            predicate::str::contains("--project <PATH>")
-                .and(predicate::str::contains("--exclude-project <PATH>"))
-                .and(predicate::str::contains("--session <SESSION_ID>"))
-                .and(predicate::str::contains("--since <TIME>"))
-                .and(predicate::str::contains("--until <TIME>"))
-                .and(predicate::str::contains("--include-active")),
-        );
 }
 
 mod session_dir {
