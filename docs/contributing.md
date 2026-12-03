@@ -49,7 +49,7 @@ Some tests remove the read permission from a file or a folder and check the erro
 
 ## Change the fixtures
 
-The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests, and `fixtures/codex/` is a Codex home with Codex sessions. All their text is invented. Each set has a README with a table: of every searchable block in the first two, of every tool call and result in `fixtures/tools/`, and of every session file in `fixtures/codex/`. `tests/extract.rs`, `tests/claude_code_tables.rs`, `tests/tool_blocks.rs` and `tests/codex_store.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
+The fixtures are the invented sessions that the tests read. `fixtures/sessions/` holds pi sessions, `fixtures/claude-code/projects/` holds Claude Code sessions, `fixtures/tools/` holds pi and Claude Code sessions with tool calls and failed requests, and `fixtures/codex/` is a Codex home with Codex sessions. All their text is invented. Each set has a README with a table: of every searchable block in the first two, of every tool call and result in `fixtures/tools/`, and of every session file, searchable block and tool call in `fixtures/codex/`. `tests/extract.rs`, `tests/claude_code_tables.rs`, `tests/tool_blocks.rs`, `tests/codex_store.rs` and `tests/codex_tables.rs` compare those tables with what rutter extracts. If you change a fixture, update its table in the same change.
 
 ## Try a change in an agent session
 
