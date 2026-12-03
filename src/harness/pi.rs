@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use serde::de::{SeqAccess, Visitor};
@@ -45,10 +46,52 @@ struct Message<'a> {
     stop_reason: Option<&'a RawValue>,
     #[serde(rename = "errorMessage", borrow)]
     error_message: Option<&'a RawValue>,
+    #[serde(rename = "nestedCalls", borrow)]
+    nested_calls: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct NestedCalls<'a> {
+    #[serde(borrow)]
+    calls: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct NestedCall<'a> {
+    #[serde(borrow)]
+    status: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
+
+struct ToolResult<'a> {
+    call_id: Option<Cow<'a, str>>,
+    error: bool,
+    failures: Vec<Cow<'a, str>>,
 }
 
 impl<'a> Message<'a> {
-    fn failure(&self) -> Option<std::borrow::Cow<'a, str>> {
+    fn tool_result(&self) -> ToolResult<'a> {
+        let mut result = ToolResult {
+            call_id: self.tool_call_id.and_then(string),
+            error: self.is_error.is_some_and(|flag| flag.get() == "true"),
+            failures: Vec::new(),
+        };
+        let calls = self
+            .nested_calls
+            .and_then(object::<NestedCalls<'a>>)
+            .map(|nested| nested.calls)
+            .unwrap_or_default();
+        for call in calls.into_iter().filter_map(object::<NestedCall<'a>>) {
+            if call.status.and_then(string).as_deref() == Some("error") {
+                result.error = true;
+                result.failures.extend(call.error.and_then(string));
+            }
+        }
+        result
+    }
+
+    fn failure(&self) -> Option<Cow<'a, str>> {
         if self.stop_reason.and_then(string).as_deref() != Some("error") {
             return None;
         }
@@ -204,12 +247,7 @@ impl Reader {
                 Some("toolResult") => (
                     EntryKind::Other,
                     Some((Kind::ToolResult, message.content)),
-                    message.tool_call_id.and_then(string).map(|call_id| {
-                        (
-                            call_id,
-                            message.is_error.is_some_and(|flag| flag.get() == "true"),
-                        )
-                    }),
+                    Some(message.tool_result()),
                 ),
                 _ => (EntryKind::Other, None, None),
             },
@@ -255,12 +293,14 @@ impl Reader {
             kind,
         }));
         let mut ordinal = 0u32;
-        if let Some((kind, Some(content))) = blocks {
-            let result = result.as_ref().map(|(call_id, error)| Tool::Result {
-                call_id,
-                error: *error,
+        if let Some((kind, content)) = blocks {
+            let mark = result.as_ref().and_then(|result| {
+                Some(Tool::Result {
+                    call_id: result.call_id.as_deref()?,
+                    error: result.error,
+                })
             });
-            content_blocks(content, kind, |kind, text, tool| {
+            let mut emit = |kind: Kind, text: &str, tool: Option<Tool<'_>>| {
                 if !text.is_empty()
                     && let Some(next) = ordinal.checked_add(1)
                 {
@@ -271,10 +311,16 @@ impl Reader {
                         ordinal,
                         kind,
                         text,
-                        tool: tool.or(result),
+                        tool: tool.or(mark),
                     }));
                 }
-            });
+            };
+            if let Some(content) = content {
+                content_blocks(content, kind, &mut emit);
+            }
+            for failure in result.iter().flat_map(|result| &result.failures) {
+                emit(Kind::ToolResult, failure, None);
+            }
         }
         if let Some(message) = message.as_ref().and_then(Message::failure)
             && let Some(ordinal) = ordinal.checked_add(1)

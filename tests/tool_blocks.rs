@@ -220,3 +220,166 @@ fn both_harnesses_decode_tool_strings_and_keep_unmarked_text_without_ids() {
         );
     }
 }
+
+fn assert_script_blocks(is_error: bool, nested_calls: &str, expected: &[(u32, &str, bool)]) {
+    let line = format!(
+        r#"{{"type":"message","id":"r","timestamp":"t","message":{{"role":"toolResult","toolCallId":"call","toolName":"codemode","content":[{{"type":"text","text":"Script completed"}}],"isError":{is_error}{nested_calls}}}}}"#
+    );
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), line).unwrap();
+    let mut actual = Vec::new();
+    Harness::Pi
+        .read(file.path(), |row| {
+            if let Row::Block(block) = row {
+                assert_eq!((block.entry_id, block.kind), ("r", Kind::ToolResult));
+                let Some(Tool::Result {
+                    call_id: "call",
+                    error,
+                }) = block.tool
+                else {
+                    panic!("unexpected tool mark: {block:?}");
+                };
+                actual.push((block.ordinal, block.text.to_owned(), error));
+            }
+        })
+        .unwrap();
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|&(ordinal, text, error)| (ordinal, text.to_owned(), error))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn pi_failed_nested_call_without_error_text_marks_the_result_and_adds_no_block() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"bash","status":"error"}],"complete":true}"#,
+        &[(1, "Script completed", true)],
+    );
+}
+
+#[test]
+fn pi_failed_nested_call_adds_its_error_text_after_the_result_text() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"bash","status":"error","arguments":{"command":"ls missing"},"durationMs":3,"error":"ls: missing: No such file\n\n\nCommand exited with code 1"}],"complete":true}"#,
+        &[
+            (1, "Script completed", true),
+            (
+                2,
+                "ls: missing: No such file\n\n\nCommand exited with code 1",
+                true,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn pi_failed_nested_calls_add_their_error_texts_in_record_order() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"edit","status":"error","error":"first failure"},{"id":"call/2","name":"read","status":"ok"},{"id":"call/3","name":"bash","status":"error","error":"second failure"}],"complete":true}"#,
+        &[
+            (1, "Script completed", true),
+            (2, "first failure", true),
+            (3, "second failure", true),
+        ],
+    );
+}
+
+#[test]
+fn pi_unfinished_nested_call_is_not_a_failure() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"read","status":"ok","arguments":{"path":"a.txt"},"durationMs":2},{"id":"call/2","name":"bash","status":"unfinished","arguments":{"command":"sleep 60"}}],"complete":false}"#,
+        &[(1, "Script completed", false)],
+    );
+}
+
+#[test]
+fn pi_failed_call_in_details_alone_does_not_mark_the_result() {
+    assert_script_blocks(
+        false,
+        r#","details":{"calls":[{"id":"call/1","name":"bash","args":"{\"command\":\"ls missing\"}","status":"error","durationMs":3}]}"#,
+        &[(1, "Script completed", false)],
+    );
+}
+
+#[test]
+fn pi_error_flag_marks_a_script_result_without_a_failed_nested_call() {
+    assert_script_blocks(
+        true,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"read","status":"ok","arguments":{"path":"a.txt"},"durationMs":2}],"complete":true}"#,
+        &[(1, "Script completed", true)],
+    );
+}
+
+#[test]
+fn pi_failed_nested_call_without_arguments_still_marks_the_result() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"write","status":"error","argumentsBytes":9000,"durationMs":5,"error":"disk full"}],"complete":true}"#,
+        &[(1, "Script completed", true), (2, "disk full", true)],
+    );
+}
+
+#[test]
+fn pi_failed_nested_call_marks_the_result_of_any_tool() {
+    let lines = [
+        r#"{"type":"message","id":"a","timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"call","name":"batch","arguments":{"steps":2}}]}}"#,
+        r#"{"type":"message","id":"r","timestamp":"t","message":{"role":"toolResult","toolCallId":"call","toolName":"batch","content":[{"type":"text","text":"2 steps"}],"isError":false,"nestedCalls":{"calls":[{"id":"call/1","name":"read","status":"error","error":"not found"}],"complete":true}}}"#,
+    ];
+    let result = Some(Tool::Result {
+        call_id: "call",
+        error: true,
+    });
+    assert_marks(
+        Harness::Pi,
+        &lines.join("\n"),
+        &[
+            (
+                Kind::ToolCall,
+                r#"batch {"steps":2}"#,
+                Some(Tool::Call {
+                    id: "call",
+                    name: "batch",
+                }),
+            ),
+            (Kind::ToolResult, "2 steps", result),
+            (Kind::ToolResult, "not found", result),
+        ],
+    );
+}
+
+#[test]
+fn pi_empty_error_text_adds_no_block_and_leaves_no_gap() {
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[{"id":"call/1","name":"bash","status":"error","error":""},{"id":"call/2","name":"bash","status":"error","error":"exit 3"}],"complete":true}"#,
+        &[(1, "Script completed", true), (2, "exit 3", true)],
+    );
+}
+
+#[test]
+fn pi_nested_calls_outside_the_contract_give_no_failure() {
+    for nested_calls in [
+        "null",
+        "[]",
+        r#"{"calls":"error"}"#,
+        r#"{"calls":[null,"error",1]}"#,
+        r#"{"calls":[{"status":["error"],"error":"text"}]}"#,
+        r#"{"calls":[{"status":"ERROR","error":"text"}]}"#,
+    ] {
+        assert_script_blocks(
+            false,
+            &format!(r#","nestedCalls":{nested_calls}"#),
+            &[(1, "Script completed", false)],
+        );
+    }
+    assert_script_blocks(
+        false,
+        r#","nestedCalls":{"calls":[7,{"status":"error","error":42},{"status":"error","error":"text"}]}"#,
+        &[(1, "Script completed", true), (2, "text", true)],
+    );
+}
