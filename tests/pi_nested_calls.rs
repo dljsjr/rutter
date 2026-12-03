@@ -79,6 +79,46 @@ fn full_prints_the_failure_texts_of_nested_calls_after_the_script_output() {
 }
 
 #[test]
+fn the_result_snippet_of_a_script_call_joins_all_of_its_blocks() {
+    let report = common::json_document(rutter().args(["tools", "--call", "berths"]));
+    assert_eq!(report["total"], 1);
+    let call = &report["calls"][0];
+    assert_eq!(call["result_entry_id"], "s05");
+    assert_eq!(
+        call["result"],
+        "Script completed Wall time 0.2 seconds Output: No berth list. grep: berths.txt: No such file or directory Command exited with code 2"
+    );
+}
+
+#[test]
+fn a_long_script_result_snippet_keeps_the_first_and_last_eighty_characters_of_all_blocks() {
+    let report = common::json_document(rutter().args(["tools", "--call", "moorings"]));
+    assert_eq!(report["total"], 1);
+    let call = &report["calls"][0];
+    assert_eq!(call["result_entry_id"], "s07");
+    assert_eq!(
+        call["result"],
+        concat!(
+            "Script completed Wall time 0.3 seconds Output: undefined Could not find the exac",
+            "…",
+            "actly. wc: ropes.txt: open: No such file or directory Command exited with code 1",
+        )
+    );
+}
+
+#[test]
+fn a_result_filter_still_quotes_the_first_matching_block_of_a_script_result() {
+    let report = common::json_document(rutter().args(["tools", "--result", "ropes"]));
+    assert_eq!(report["total"], 1);
+    let call = &report["calls"][0];
+    assert_eq!(call["result_entry_id"], "s07");
+    assert_eq!(
+        call["result"],
+        "wc: ropes.txt: open: No such file or directory Command exited with code 1"
+    );
+}
+
+#[test]
 fn a_tool_result_search_finds_the_failure_text_of_a_nested_call() {
     let report = report(rutter().args([
         "search",

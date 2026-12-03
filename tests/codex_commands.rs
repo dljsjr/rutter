@@ -424,6 +424,24 @@ fn tools_errors_full_prints_the_failure_text_of_a_failed_inner_call_after_the_sc
 }
 
 #[test]
+fn the_result_snippet_of_a_code_mode_call_ends_with_the_failure_text_of_its_inner_call() {
+    let report =
+        common::json_document(command().args(["tools", "--errors", "--call", "garden-notes.txt'"]));
+    assert_eq!(report["total"], 1);
+    let call = &report["calls"][0];
+    assert_eq!(call["call_id"], "call_garden_cat");
+    assert_eq!(call["result_entry_id"], "24");
+    assert_eq!(
+        call["result"],
+        concat!(
+            r#"Script completed Wall time 0.0 seconds Output: {"chunk_id":"2c3d4e","wall_time_s"#,
+            "…",
+            r#" No such file or directory\n"} cat: garden-notes.txt: No such file or directory "#,
+        )
+    );
+}
+
+#[test]
 fn an_error_search_finds_the_failed_request_of_codex_0172_and_nothing_in_codex_0140_files() {
     let output = run(&["search", "--regex=.", "--kinds", "error"]);
     assert_eq!(

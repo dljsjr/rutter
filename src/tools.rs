@@ -154,11 +154,27 @@ fn arguments(text: &str, tool: &str, regex: Option<&Regex>, full: bool) -> Strin
     output::snippet(arguments, anchor)
 }
 
-fn result_snippet(text: &str, regex: Option<&Regex>) -> String {
-    if let Some(anchor) = regex.and_then(|regex| query::first_match(regex, text)) {
-        output::snippet(text, Some(anchor))
-    } else {
-        tools_output::ends_snippet(text)
+#[derive(Clone, Copy)]
+enum Excerpt<'a> {
+    Full,
+    Ends,
+    Match(&'a Regex),
+}
+
+impl<'a> Excerpt<'a> {
+    fn new(regex: Option<&'a Regex>, full: bool) -> Self {
+        match regex {
+            _ if full => Self::Full,
+            Some(regex) => Self::Match(regex),
+            None => Self::Ends,
+        }
+    }
+}
+
+fn match_snippet(text: &str, regex: &Regex) -> String {
+    match query::first_match(regex, text) {
+        Some(anchor) => output::snippet(text, Some(anchor)),
+        None => tools_output::ends_snippet(text),
     }
 }
 
@@ -168,17 +184,31 @@ struct ResultText<'a> {
 }
 
 impl ResultText<'_> {
-    fn capture(&mut self, block: &Block<'_>, regex: Option<&Regex>, full: bool) {
-        if full {
-            if let Some((_, text)) = &mut self.captured {
-                text.push_str("\n\n");
-                text.push_str(block.text);
-            } else {
-                self.captured = Some((block.entry_id.to_owned(), block.text.to_owned()));
+    fn capture(&mut self, block: &Block<'_>, excerpt: Excerpt<'_>) {
+        match excerpt {
+            Excerpt::Match(regex) => {
+                if self.quote.key() == (block.entry_id, block.ordinal) {
+                    self.captured =
+                        Some((block.entry_id.to_owned(), match_snippet(block.text, regex)));
+                }
             }
-        } else if self.quote.key() == (block.entry_id, block.ordinal) {
-            self.captured = Some((block.entry_id.to_owned(), result_snippet(block.text, regex)));
+            Excerpt::Full | Excerpt::Ends => {
+                if let Some((_, text)) = &mut self.captured {
+                    text.push_str("\n\n");
+                    text.push_str(block.text);
+                } else {
+                    self.captured = Some((block.entry_id.to_owned(), block.text.to_owned()));
+                }
+            }
         }
+    }
+
+    fn text(&self, excerpt: Excerpt<'_>) -> Option<(String, String)> {
+        let (entry_id, text) = self.captured.clone()?;
+        Some(match excerpt {
+            Excerpt::Ends => (entry_id, tools_output::ends_snippet(&text)),
+            Excerpt::Full | Excerpt::Match(_) => (entry_id, text),
+        })
     }
 }
 
@@ -189,6 +219,7 @@ fn read_file_calls(
     filters: &Filters<'_>,
     full: bool,
 ) -> anyhow::Result<Vec<(usize, CallRow)>> {
+    let excerpt = Excerpt::new(filters.result, full);
     let mut wanted_calls = HashMap::new();
     let mut wanted_results = HashMap::new();
     let mut kept_arguments = HashMap::new();
@@ -217,7 +248,7 @@ fn read_file_calls(
             }
             Some(Tool::Result { call_id, .. }) => {
                 if let Some(result) = wanted_results.get_mut(call_id) {
-                    result.capture(&block, filters.result, full);
+                    result.capture(&block, excerpt);
                 }
             }
             None => {}
@@ -229,7 +260,7 @@ fn read_file_calls(
         .filter_map(|(index, call)| {
             let arguments = kept_arguments.remove(&call.at.key())?;
             let (result_entry_id, result) = if call.result.is_some() {
-                let (entry_id, text) = wanted_results.get(call.id.as_str())?.captured.clone()?;
+                let (entry_id, text) = wanted_results.get(call.id.as_str())?.text(excerpt)?;
                 (Some(entry_id), Some(text))
             } else {
                 (None, None)

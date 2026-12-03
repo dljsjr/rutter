@@ -93,7 +93,7 @@ fn claude_code_keeps_results_in_the_same_entry_separate_by_call_id() {
                 "Read",
                 "ok",
                 "c03",
-                "Station log: the platform is open."
+                "Station log: the platform is open. The next train stops at Maple Junction."
             ]),
         ]
     );
@@ -427,7 +427,7 @@ fn a_later_error_makes_the_call_fail_even_when_an_earlier_block_is_quoted() {
         )
     };
     for (options, entry, output) in [
-        (&[][..], "first", "first output"),
+        (&[][..], "first", "first output failure output"),
         (&["--result", "failure"][..], "later", "failure output"),
         (
             &["--result", "failure", "--full"][..],
