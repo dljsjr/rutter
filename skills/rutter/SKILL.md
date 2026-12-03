@@ -70,7 +70,7 @@ Implementers' tool output lives in their transcripts, so `--nested` matters for 
 
 ## Find what failed
 
-`tools` lists tool calls, newest first. Each call has `call_id`, `tool`, its `outcome`, the `entry_id` of the call, the `result_entry_id`, and two snippets: `arguments`, the start of the arguments, and `result`, the start and end of the result. The outcome is `ok`, `error`, or `none` when no result with text came back, because the run stopped or the result was an image. `--full` prints the arguments and the result in full.
+`tools` lists tool calls, newest first. Each call has `call_id`, `tool`, its `outcome`, the `entry_id` of the call, the `result_entry_id`, and two snippets: `arguments`, the start of the arguments, and `result`, the start and end of the result, over all of its blocks. The outcome is `ok`, `error`, or `none` when no result with text came back, because the run stopped or the result was an image. `--full` prints the arguments and the result in full.
 
 1. List the calls that the harness marked as failed. `by_tool` counts them for each tool:
 

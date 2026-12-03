@@ -24,7 +24,7 @@ A sub-agent's session is nested below the session that started it, as `<SESSION>
 - A message that an extension or the harness puts into the conversation, such as a notification, is a `custom_message`. A user turn can also carry harness notices in its text.
 - The `bash` tool marks every command that exits with a status other than zero as failed, and its result ends with `Command exited with code N`.
 - Tool names are lower case, such as `bash`, `read` and `edit`.
-- `codemode` runs a JavaScript script that calls other tools. pi records those inner calls on the result, and rutter marks the `codemode` result as failed when one of them failed, also when the script caught the failure and its output says `Script completed`. `--full` prints the failure text of each failed inner call after the output of the script; the snippet of a `tools` row shows only the script's first line. The inner calls are not rows of their own: to find one, match the script with `--call`.
+- `codemode` runs a JavaScript script that calls other tools. pi records those inner calls on the result, and rutter marks the `codemode` result as failed when one of them failed, also when the script caught the failure and its output says `Script completed`. The failure text of each failed inner call follows the output of the script, so the end of a `tools` row's snippet shows it, and `--full` prints it whole. The inner calls are not rows of their own: to find one, match the script with `--call`.
 
 ## The session file
 
