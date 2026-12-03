@@ -18,11 +18,11 @@ Codex sets `CODEX_THREAD_ID` for every command. Name your own session with `--se
 ## What the sessions hold
 
 - **Code mode.** With most models, every tool call is one `exec` call whose argument is a JavaScript script. The script runs shell commands (`tools.exec_command`), patches, web searches and MCP tools. `tools` shows these as `exec` rows. To find a command, match the script: `rutter tools --call 'cargo test'`.
-- **Failures in code mode.** A result is marked failed when a command, a patch or an MCP call inside the script failed, or when the script stopped and Codex wrote `Script failed`. `--full` prints the failure text of each failed call after the output of the script. Codex versions before 0.147 recorded no outcome for shell commands, so their scripts are not marked.
+- **Failures in code mode.** A result is marked failed when a command, a patch or an MCP call inside the script failed, also when the script caught the failure and its output says `Script completed`, or when the script stopped and Codex wrote `Script failed`. `--full` prints the failure text of each failed call after the output of the script. Codex versions before 0.147 recorded no outcome for shell commands, so their scripts are not marked.
 - **Output headers.** The output of a script starts with Codex's header: `Script completed`, `Script failed` or `Script running with cell ID N`. The snippet of a `tools` row often shows only that header. Use `--full`, or match the text with `--result`.
 - AGENTS.md, the environment context, hook output and the note after an interrupt are `custom_message`, and so are messages between agents.
 - Thinking is a short summary. Codex writes one only when the model reasoned and summaries were on.
-- `error` is the error of a request that stopped the agent. Codex writes it since version 0.147.
+- `error` is the error of a request that stopped the agent. Codex writes it since version 0.147. Older versions printed such errors only in the terminal: a session with a user message and no reply can be one.
 - **Forks and rewinds are separate sessions.** `show` of a fork or a rewind starts where its file starts. The conversation before it is in the file of the original thread: find it with `sessions` in the same project.
 
 ## Imported sessions
