@@ -1,6 +1,6 @@
 # rutter
 
-rutter is a command-line tool that searches the session files of coding agents. A session file is the record of one agent session in JSONL. It contains each message, tool call and tool result of the session. rutter reads the session files that [pi](https://github.com/earendil-works/pi) and Claude Code write. Use rutter to find previous discussions, decisions and tool output.
+rutter is a command-line tool that searches the session files of coding agents. A session file is the record of one agent session in JSONL. It contains each message, tool call and tool result of the session. rutter reads the session files that [pi](https://github.com/earendil-works/pi), Claude Code and the [Codex CLI](https://github.com/openai/codex) write. Use rutter to find previous discussions, decisions and tool output.
 
 rutter reads the session files again for each query. It does not change the files, and it does not keep a cache. rutter gets the text from the files and then ranks the matches with BM25, a standard ranking method for text search.
 
@@ -40,7 +40,7 @@ You can use rutter to:
 - A count of the matches in the kinds of text that a search does not include. Thus an empty result does not hide a discussion in tool output.
 - Scope by project, by session and by time. `--since` and `--until` accept a local day or a timestamp.
 - No search of the active session. rutter does not search the session that operates it, so that an agent does not find its own prompt.
-- The session files of pi and of Claude Code, with the same commands and the same output.
+- The session files of pi, Claude Code and Codex, with the same commands and the same output.
 - The session files of sub-agents, with `--nested`.
 - Plain text to read, and JSON and TOON documents with a version number for scripts and agents.
 - No cache, no database and no background process. The session files are the only record, and rutter does not write to them.
@@ -55,12 +55,13 @@ The pi package and the Claude Code plugin build rutter from source. For them, yo
 
 To give rutter to your agents, install the package for your harness. A harness is the program that writes the session files.
 
-| Harness     | Install                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| pi          | `pi install git:github.com/dljsjr/rutter`                                                 |
-| Claude Code | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter` |
+| Harness     | Install                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| pi          | `pi install git:github.com/dljsjr/rutter`                                                      |
+| Claude Code | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter`      |
+| Codex       | Install rutter in your shell as the next table shows, then run `rutter skill install --global` |
 
-Each harness builds its own copy of rutter. pi builds rutter during the installation. Claude Code builds rutter in the background, when the first session after the installation starts. Until rutter is built, the `rutter` command shows a message that it is not built.
+The pi package and the Claude Code plugin build their own copy of rutter. pi builds rutter during the installation. Claude Code builds rutter in the background, when the first session after the installation starts. Until rutter is built, the `rutter` command shows a message that it is not built.
 
 To use rutter in your own shell, install it in one of these ways:
 
@@ -119,9 +120,9 @@ rutter show <SESSION_ID> --around <ENTRY_ID>
 
 ### Where rutter looks for sessions
 
-`--harness` selects the harness that wrote the sessions: `pi` or `claude-code`. If you do not give `--harness`, rutter gets the harness from the variable `AI_AGENT`. In a terminal without an agent, rutter uses `pi`.
+`--harness` selects the harness that wrote the sessions: `pi`, `claude-code` or `codex`. If you do not give `--harness`, rutter gets the harness from the variable `AI_AGENT`, or `codex` from `CODEX_THREAD_ID`, which Codex sets. In a terminal without an agent, rutter uses `pi`.
 
-For `--harness pi`, if you do not give `--root` or `--session-dir`, rutter uses the rules of pi. It tries `PI_CODING_AGENT_SESSION_DIR`, then `PI_CODING_AGENT_DIR`, then the store of the program that operates rutter. The default store is `~/.pi/agent/sessions`. [Default stores](docs/harnesses.md#default-stores) gives the full sequence. For `--harness claude-code`, the root is `~/.claude/projects`.
+For `--harness pi`, if you do not give `--root` or `--session-dir`, rutter uses the rules of pi. It tries `PI_CODING_AGENT_SESSION_DIR`, then `PI_CODING_AGENT_DIR`, then the store of the program that operates rutter. The default store is `~/.pi/agent/sessions`. [Default stores](docs/harnesses.md#default-stores) gives the full sequence. For `--harness claude-code`, the root is `~/.claude/projects`. For `--harness codex`, the root is the Codex home, `$CODEX_HOME` or `~/.codex`.
 
 ## Examples
 
@@ -144,6 +145,9 @@ rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0 --kinds 
 
 # Read the session files of Claude Code, not the session files of pi
 rutter --harness claude-code sessions --limit 5
+
+# Read the session files of Codex
+rutter --harness codex sessions --limit 5
 
 # Read a directory that contains the session files directly
 rutter --session-dir ~/agent-sessions search --keyword migration
@@ -202,9 +206,8 @@ In one measurement, a search of a full store of 584 sessions (700 MB) took appro
 At this time, rutter has these limits:
 
 - It does not do phrase searches.
-- One command reads the session files of one harness: pi or Claude Code.
+- One command reads the session files of one harness: pi, Claude Code or Codex.
 - `show` prints the full text, tool output included. Thus a large window can be long.
-- It does not read Codex sessions.
 
 ## Documentation
 

@@ -99,7 +99,7 @@ rutter tools --errors --project . --since 2026-11-19
 rutter tools --errors --project . --since 2026-11-19 --full --limit 5 > failures.txt
 ```
 
-Each call shows its tool, its arguments, and the start and end of its result, with the entry of the call and the entry of its result. `--full` prints the complete arguments and result. A failure is what the harness marked: the `bash` tool of pi marks every command that exits with a status other than zero. A command piped into `tail`, or an error that a tool reports inside a successful result, is not marked.
+Each call shows its tool, its arguments, and the start and end of its result, with the entry of the call and the entry of its result. `--full` prints the complete arguments and result. A failure is what the harness marked: the `bash` tool of pi marks every command that exits with a status other than zero. A script call, such as pi's `codemode` or Codex's `exec`, fails when a call inside it failed, and `--full` prints the failure text of that call after the output of the script. A command piped into `tail`, or an error that a tool reports inside a successful result, is not marked.
 
 To find the calls that hit an error message, marked or not, match the result and leave out `--errors`. `--call` matches the tool name and arguments:
 
@@ -120,14 +120,14 @@ The snippet of each hit is the error message. To see what came before and after 
 
 ## Search sub-agent transcripts
 
-A sub-agent is an agent that another agent starts for one task. Sub-agents write their transcripts below the session that started them. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:
+A sub-agent is an agent that another agent starts for one task. pi and Claude Code sub-agents write their transcripts below the session that started them, and Codex sub-agents name their root session. These transcripts are nested sessions. To search them, add `--nested`. You can also add it to `sessions` to list them:
 
 ```sh
 rutter search --keyword 'contrast ratio' --project . --nested
 rutter sessions --project . --nested --limit 8
 ```
 
-A nested session has an id such as `aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f`. Give that id to `show` or to `--session`.
+A nested session has an id such as `aaaaaaaa-0000-4000-8000-000000000001/subagents/worker-1a2b3c4d5e6f`, or `<root thread id>/<thread id>` for Codex. Give that id to `show` or to `--session`.
 
 ## Search another harness's sessions
 
@@ -136,10 +136,11 @@ Name the harness with `--harness`:
 ```sh
 rutter --harness claude-code sessions --project . --limit 5
 rutter --harness claude-code search --keyword 'compaction threshold'
+rutter --harness codex search --keyword 'compaction threshold'
 rutter --harness pi search --keyword 'compaction threshold'
 ```
 
-In Claude Code, rutter reads the store of Claude Code by default. To read the sessions of pi there, use `--harness pi`. One command reads one harness.
+In Claude Code, rutter reads the store of Claude Code by default, and in Codex the store of Codex. To read the sessions of pi there, use `--harness pi`. One command reads one harness.
 
 ## Search a directory of session files
 

@@ -33,6 +33,16 @@ The repository is its own marketplace, that is, a catalog of plugins for Claude 
 
 To update the plugin, run `claude plugin update rutter@rutter`. Claude Code does not update plugins from this marketplace automatically. To get automatic updates, turn on auto-update for the marketplace in the Marketplaces tab of `/plugin`. To remove the plugin, run `claude plugin uninstall rutter@rutter`.
 
+## Install for Codex
+
+Codex has no package for rutter. Install the `rutter` command for your shell as the next section shows, then install the skill where Codex reads skills:
+
+```sh
+rutter skill install --global
+```
+
+In a Codex session, rutter reads the sessions of Codex by default, because Codex sets `CODEX_THREAD_ID` for its commands. [Session stores](harnesses.md#codex-sessions) describes how rutter reads them.
+
 ## Install for your own shell
 
 Use one of these methods. Each one installs the `rutter` command for your shell.

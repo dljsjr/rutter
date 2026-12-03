@@ -18,13 +18,13 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 
 Global options can come before or after the command.
 
-| Option                        | Effect                                                                                                                          |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--format <FORMAT>`           | `text` (the default), `json` or `toon`. See [Output formats](#output-formats)                                                   |
-| `--harness <HARNESS>`         | The program that wrote the sessions: `pi` or `claude-code`. Default: the harness of the caller, from `AI_AGENT`, otherwise `pi` |
-| `--root <ROOT>`               | A root with one folder of sessions for each working directory. Default: the store of the harness                                |
-| `--session-dir <SESSION_DIR>` | A directory that holds session files directly. You cannot use it with `--root` or `--project`                                   |
-| `--version`, `-V`             | Print the version of rutter and exit                                                                                            |
+| Option                        | Effect                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format <FORMAT>`           | `text` (the default), `json` or `toon`. See [Output formats](#output-formats)                                                                                 |
+| `--harness <HARNESS>`         | The program that wrote the sessions: `pi`, `claude-code` or `codex`. Default: the harness of the caller, from `AI_AGENT` or `CODEX_THREAD_ID`, otherwise `pi` |
+| `--root <ROOT>`               | A root with one folder of sessions for each working directory, or for Codex a Codex home. Default: the store of the harness                                   |
+| `--session-dir <SESSION_DIR>` | A directory that holds session files directly, such as a folder of Codex rollouts. You cannot use it with `--root` or `--project`                             |
+| `--version`, `-V`             | Print the version of rutter and exit                                                                                                                          |
 
 [Session stores](harnesses.md) describes the harnesses, their default stores and the two types of source. The store of a harness is the directory where it keeps its session files.
 
@@ -191,6 +191,8 @@ Each call has one of three outcomes:
 
 rutter takes the outcome from the harness and does not read it from the text. The `bash` tool of pi marks every command that exits with a status other than zero, so a `grep` that finds nothing is a failure.
 
+Some tools run other tools from inside one call: pi's `codemode` and Codex's `exec`, which run a script. The harness records a failure of a call inside the script, and rutter marks the result of the script as failed when one of them failed. The failure text of each failed inner call follows the output of the script as one more block of the result, so `--full` shows it and a `tool_result` search finds it. The inner calls are not rows of their own. [Codex sessions](harnesses.md#tool-calls-in-code-mode) describes the Codex rules.
+
 The calls come newest first. A call is in the time range by its own time. Its result belongs to it even when the result comes after `--until`.
 
 ```text
@@ -291,11 +293,11 @@ $ rutter skill install --agent agents --agent claude-code
 | `--since <TIME>`           | Only entries at or after this time                                                                                                                                         |
 | `--until <TIME>`           | Only entries before this time                                                                                                                                              |
 | `--include-active`         | Also read the active session, the session that rutter runs in. By default, rutter leaves it out                                                                            |
-| `--nested`                 | Also read the session files nested under each selected session, such as sub-agent transcripts                                                                              |
+| `--nested`                 | Also read the nested sessions of each selected session, such as sub-agent transcripts                                                                                      |
 
-`--project` and `--exclude-project` build the folder name from the path as the harness does. They expand `~` alone or a leading `~/` to the home directory. They do not resolve symbolic links, and they do not make sure that the path exists on the disk.
+`--project` and `--exclude-project` build the folder name from the path as the harness does. For Codex, they compare the path with the working directory in the first line of each file. They expand `~` alone or a leading `~/` to the home directory. They do not resolve symbolic links, and they do not make sure that the path exists on the disk.
 
-In a pattern, `*` matches any text and `?` matches one character. rutter builds a folder-name pattern with the rule of the harness and keeps the wildcards. Thus `--project '~/git/app*'` selects the folders of `~/git/app`, `~/git/app-review` and `~/git/app/docs`. The rule of the harness changes `/` and some other characters to `-`, so `*` also matches across `/`, and a pattern can also match a path that is different only in those characters. A session that matches `--exclude-project` is left out, also when `--project` selects it. Its nested sessions are left out with it.
+In a pattern, `*` matches any text and `?` matches one character. rutter builds a folder-name pattern with the rule of the harness and keeps the wildcards. Thus `--project '~/git/app*'` selects the folders of `~/git/app`, `~/git/app-review` and `~/git/app/docs`. The rule of the harness changes `/` and some other characters to `-`, so `*` also matches across `/`, and a pattern can also match a path that is different only in those characters. For Codex, a pattern matches the working directory itself, so `*` also matches `/`. A session that matches `--exclude-project` is left out, also when `--project` selects it. Its nested sessions are left out with it.
 
 To leave out test runs in temporary directories, which macOS keeps under `/private`, use `--exclude-project '/private/*'`. [Session stores](harnesses.md) describes the active session and nested sessions.
 
