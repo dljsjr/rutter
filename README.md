@@ -1,77 +1,91 @@
 # rutter
 
-rutter searches the session files of coding agents: the JSONL record of each message, tool call and tool result. It reads the files that [pi](https://github.com/earendil-works/pi), Claude Code and the [Codex CLI](https://github.com/openai/codex) write. Use it to find previous discussions, decisions and tool output.
+> **rut·ter** /ˈrʌtər/ _noun_, historical
+>
+> A pilot's book of sailing directions, written from earlier voyages to plan the next one. From Middle French _routier_, from _route_.
 
-rutter reads the files again for each query. It keeps no cache and no database, and it never changes the files. In one measurement, a search of 700 MB of sessions took about 0.3 seconds.
+rutter searches and reads the session history of coding agents. It works on the files that [pi](https://github.com/earendil-works/pi), Claude Code and the [Codex CLI](https://github.com/openai/codex) already write: every message, tool call and tool result of every session.
 
-- Keyword search ranked with BM25, or regular expressions, over user and assistant text, thinking, tool calls, tool results and extension messages.
-- Unicode normalization, so `Harbor`, `ＨＡＲＢＯＲ` and `harbor` match the same text.
-- A count of matches in the kinds of text that a search left out, so an empty result does not hide a discussion in tool output.
-- Tool calls with their outcome, and the failed calls with `tools --errors`. Failed requests that stopped the agent, with `--kinds error`.
-- Scope by project, session and time. Sub-agent sessions with `--nested`. By default, the session that runs rutter is left out, so an agent does not find its own prompt.
-- Plain text for people, and JSON and TOON documents for scripts and agents.
+Each new session starts fresh, and compaction replaces the older part of a long session with a summary. The full record is still on your disk. With rutter installed, you can ask your agent "what did we decide about the retry limit?", and the agent runs a search like this one:
+
+```console
+$ rutter search --keyword 'retry limit backoff'
+1. 2026-11-18T15:04:52.610Z  user  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry c41e09d3  score 0.68
+    …ustomers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
+
+2. 2026-11-18T15:06:58.120Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry f2c8d7e3  score 0.58
+    Done. The retry limit is now 5. Backoff doubles from 30 seconds and stops growing at 5 minutes, and a delivery that still fails after five retries goes to the d…
+
+3. 2026-11-18T15:03:05.377Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry 7b2d4e81  score 0.51
+    …one dead endpoint can hold a worker indefinitely. I'd set a retry limit of 8, with backoff that doubles from 30 seconds, and move a delivery to the dead-letter …
+
+4. 2026-12-01T16:19:12.884Z  assistant  session 019ad3f0-81a4-7c22-b6e5-9f0a3d7c1e58  entry 6e3b9d42  score 0.48
+    Probably. With a retry limit of 5 and backoff from 30 seconds, a delivery gives up after about 12 minutes, so an hour-long outage sends every delivery in that w…
+
+4 matches in user, assistant.
+Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 0.
+Scope: 2 sessions; harness pi.
+```
+
+Each word is a separate keyword. A hit is one block of text, such as a message or a tool result, that contains all of them, and the first hit here is the message where you made the decision. `Not searched` counts the matches in kinds of text that the search skipped, such as thinking and tool output, and `--kinds all` searches those too. To read the conversation around a hit, give its session and entry to `show`:
+
+```console
+$ rutter show 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77 --around c41e09d3 --before 1 --after 1 --kinds user,assistant
+Session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77 around entry c41e09d3
+Kinds: user, assistant.
+  2026-11-18T15:03:05.377Z  entry 7b2d4e81
+    assistant
+    Right now a failed delivery retries forever, every 30 seconds, so one dead endpoint can hold a worker indefinitely. I'd set a retry limit of 8, with backoff that doubles from 30 seconds, and move a delivery to the dead-letter queue after its last attempt.
+
+> 2026-11-18T15:04:52.610Z  entry c41e09d3
+    user
+    8 is too many, customers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
+
+  2026-11-18T15:06:58.120Z  entry f2c8d7e3
+    assistant
+    Done. The retry limit is now 5. Backoff doubles from 30 seconds and stops growing at 5 minutes, and a delivery that still fails after five retries goes to the dead-letter queue. `cargo test delivery::retry` passes.
+```
+
+I built rutter because memory files and notes, such as Claude Code's `MEMORY.md` or my own [Agent Journal](https://github.com/dljsjr/agent-journal), help but miss things. Going back to the whole conversation often turns up context that would otherwise have been lost. You can grep the session files yourself, but that gets clumsy as soon as you need to narrow the search: to what the user said (`--kinds user`), or to the failed calls of one tool (`tools --errors --tool bash`). RAG can work well, but it needs an embedding model, a chunking strategy that suits your sessions, and the machinery around them. rutter sits between the two.
+
+It reads the session files again for every query. It keeps no cache, database or index, it never changes the files, and it makes no network connections. So it sees each new entry as soon as the agent writes it, and on my 16 GB M4 MacBook Air a search of 700 MB of sessions takes about a third of a second.
 
 | Command    | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
 | `search`   | Finds the blocks of text that contain each keyword or match a pattern |
-| `show`     | Shows all the messages around one entry of a session                  |
-| `sessions` | Shows the sessions, newest first, with the last entry of each one     |
-| `tools`    | Shows the tool calls, newest first, and which of them failed          |
-| `skill`    | Shows the agent skill that matches the binary, or installs it         |
+| `show`     | Shows the messages around one entry of a session                      |
+| `sessions` | Lists the sessions, newest first, with the last entry of each one     |
+| `tools`    | Lists the tool calls, newest first, and which of them failed          |
+| `skill`    | Prints the agent skill that matches the binary, or installs it        |
 
 ## Install
 
-rutter runs on macOS and Linux.
+rutter runs on macOS and Linux. Your agent needs rutter and its [skill](skills/rutter/SKILL.md), which tells the agent when and how to search:
 
-For your agents, install rutter and its [skill](skills/rutter/SKILL.md), which tells the agent when and how to search, for your harness: the program that writes the session files.
-
-| Harness     | Install                                                                                   |
+| Agent       | Install                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
 | pi          | `pi install git:github.com/dljsjr/rutter`                                                 |
 | Claude Code | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter` |
 | Codex       | Install rutter for your shell (below), then run `rutter skill install --global`           |
 
-The pi package and the Claude Code plugin put `rutter` on the agent's `PATH` and build it from source, so they need a Rust toolchain, for example from [rustup](https://rustup.rs).
+The pi package and the Claude Code plugin build rutter from source, so they need Rust 1.100 or later, for example from [rustup](https://rustup.rs).
 
-For your shell:
+To use it from your shell, `cargo binstall rutter` downloads a release binary, and `cargo install rutter --locked` builds one with Rust 1.100 or later. The [Releases](https://github.com/dljsjr/rutter/releases) page has archives for each platform. On Linux, the glibc build needs glibc 2.35 or later. The static musl build runs on any distribution, but a command can take up to three times as long. [Install rutter](docs/install.md) covers updates, removal and build problems.
 
-| Method                                                         | Install                                                                |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| A release archive, with no build                               | Download it from [Releases](https://github.com/dljsjr/rutter/releases) |
-| [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) | `cargo binstall rutter`                                                |
-| crates.io                                                      | `cargo install rutter --locked` (Rust 1.100 or later)                  |
+## Ask your agent
 
-Each Linux release has a glibc build, which needs glibc 2.35 or later, and a slower static musl build. `rutter skill install` copies the skill that matches the binary into your project. [Install rutter](docs/install.md) covers updates, removal and build problems.
+Once rutter and its skill are installed, ask in your own words:
 
-## Quick start
+- "Do you remember what we decided about the cache?"
+- "Where did we leave off on this project?"
+- "What failed in yesterday's session, and why?"
+- "When did the extension send each notification in this session?"
 
-The repository holds invented sessions in `fixtures/`. From the root of a clone:
+The agent chooses the commands, reads what they find, and tells you which session its answer comes from. By default, rutter leaves out the session that it runs in, so the agent doesn't find its own question. It reads that session when you ask about it.
 
-```sh
-cargo build --release
-./target/release/rutter --root fixtures/sessions search --keyword harbor
-```
+## Use it from your shell
 
-The output ends with the last hit and a summary:
-
-```text
-3. 2026-01-02T09:00:05.000Z  assistant  session bbbbbbbb-0000-4000-8000-000000000002  entry b5  score 0.33
-    …sand. The village wakes slowly as boats leave the sheltered harbor. At the lighthouse a brass bell hangs beside the door, and a narrow stair winds upward throug…
-
-3 matches in user, assistant.
-Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 1.
-Scope: 2 sessions; harness pi.
-```
-
-`Not searched` counts the matches in the kinds of text that the search left out. To read the messages around a hit, give its session id and entry id to `show`:
-
-```sh
-./target/release/rutter --root fixtures/sessions show bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 1 --after 1
-```
-
-## Examples
-
-Without `--root`, rutter reads the store of the harness that runs it: pi, Claude Code, or Codex. `--harness` names another. [Session stores](docs/harnesses.md) gives each default location.
+Inside an agent, rutter reads that agent's sessions. From a plain shell, it reads pi's sessions unless you name another harness, the agent program that wrote them: `--harness claude-code` or `--harness codex`. [Session stores](docs/harnesses.md) lists where each harness keeps its files.
 
 ```sh
 # Sessions of this project that contain both keywords
@@ -83,56 +97,41 @@ rutter search --keyword 'connection refused' --kinds all --project .
 # One day, sub-agent sessions included
 rutter search --keyword deploy --since 2026-11-10 --until 2026-11-10 --nested
 
-# Where did we leave off? List the latest sessions, then read the end of one
+# Where did we leave off? List the latest sessions, then read one from its last entry
 rutter sessions --project . --limit 5
 rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0 --kinds user,assistant
 
 # Failed tool calls since a day, with their full output
 rutter tools --errors --since 2026-11-10 --full
 
-# Another harness's store
-rutter --harness codex sessions --limit 5
+# Claude Code's sessions instead of pi's
+rutter --harness claude-code sessions --limit 5
 ```
 
-A keyword matches part of a word in any case, and a block must contain every keyword. One to three rare keywords work best. [Search past sessions](docs/search-history.md) has more examples.
+A keyword matches part of a word in any case, and a hit must contain every keyword. One to three rare keywords work best. `--regex` searches with a pattern instead. [Search past sessions](docs/search-history.md) has more examples.
 
 ## Output for scripts and agents
 
-`--format json` and `--format toon` print one document in place of text. TOON is a compact form of JSON for language models; in one measurement its documents were 26% to 34% smaller in tokens. Each document starts with `schema_version` and holds the ids that a later `show` needs:
+`--format json` and `--format toon` print one document instead of text. TOON is a compact form of JSON for language models. On rutter's documents, it used 26% to 34% fewer tokens than JSON. Each document starts with `schema_version` and holds the ids that a later `show` needs:
 
-```sh
-rutter --root fixtures/sessions --format toon sessions --limit 1
-```
-
-```text
+```console
+$ rutter --format toon search --keyword 'retry limit backoff' --limit 1
 schema_version: 1
-sessions[1]{session_id,last_activity,last_entry_id,started,cwd,name,user_messages,assistant_messages,first_user_snippet}:
-  aaaaaaaa-0000-4000-8000-000000000001,"2026-01-02T09:01:05.000Z",a15,"2026-01-01T09:00:00.000Z",/Users/me/proj/a,null,5,3,Amber garden plans grow.
-total: 2
-scope:
-  sessions: 2
-  harness: pi
-  …
+hits[1]{session_id,entry_id,timestamp,kind,score,snippet}:
+  019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77,c41e09d3,"2026-11-18T15:04:52.610Z",user,0.68,…ustomers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
+total: 4
+searched[2]: user,assistant
+…
 ```
 
-[Command reference](docs/commands.md) gives every key.
-
-## Use rutter from an agent
-
-With the package or the skill installed, ask your agent things like:
-
-- "Do you remember what we decided about the cache?"
-- "Where did we leave off on this project?"
-- "What did we do yesterday?"
-- "When did the extension send each notification in this session?"
-
-The agent answers from the sessions that it finds, and tells you when the evidence comes from a previous session.
+The [command reference](docs/commands.md) describes every key.
 
 ## Limits
 
-- No phrase search.
-- One command reads one harness.
-- `show` prints full text, tool output included, so a large window can be long.
+- There is no phrase search. A hit contains every keyword, in any order, so two common words can match far apart in a long block.
+- One command reads one harness. If you use pi and Claude Code, search each one.
+- rutter shows text only. It doesn't show token counts, model changes or images.
+- `show` prints full text, tool output included, so a wide window can be long.
 
 ## Documentation
 
@@ -143,7 +142,7 @@ The agent answers from the sessions that it finds, and tells you when the eviden
 | [Command reference](docs/commands.md)          | Look up each command, option, kind of text and output format      |
 | [Session stores](docs/harnesses.md)            | See where rutter finds the sessions of each harness               |
 | [How rutter works](docs/design.md)             | Understand why rutter reads the files directly and keeps no cache |
-| [Contributing](docs/contributing.md)           | Build rutter, run the checks, and see what CI checks              |
+| [Contributing](docs/contributing.md)           | Build rutter, run the checks and the tests, and see what CI runs  |
 | [Release rutter](docs/releasing.md)            | Make a release, as the maintainer                                 |
 
 ## License

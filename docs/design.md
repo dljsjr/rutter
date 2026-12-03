@@ -84,4 +84,4 @@ The pi package and the Claude Code plugin still install the skill from the repos
 
 ## How the measurements were made
 
-The measurements on this page come from one computer with macOS and 10 processor cores, in November 2026. They read one history of about 700 MB in about 600 session files. Other programs were running, and the times changed by 20% to 30% from one run to the next. The memory of a process is the largest amount of physical memory that it used.
+The measurements on this page come from a MacBook Air with an Apple M4 and 16 GB of memory, in November 2026. They read one history of about 700 MB in about 600 session files. Other programs were running, and the times changed by 20% to 30% from one run to the next. The memory of a process is the largest amount of physical memory that it used.
