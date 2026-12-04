@@ -6,11 +6,12 @@ use clap::Parser;
 use clap::error::ErrorKind;
 use rutter::cli::{Cli, Command, InstallArgs, SkillCommand};
 use rutter::error::{Error, UsageError};
-use rutter::skill::{Installation, Outcome, install};
+use rutter::format::Format;
+use rutter::skill::{Installation, Outcome, install, render_document};
 
 mod common;
 
-use common::{assert_usage_error, scrubbed_command};
+use common::{assert_usage_error, json_document, scrubbed_command, toon_document};
 
 #[test]
 fn skill_prints_the_skill_file() {
@@ -99,8 +100,40 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
+const MANIFEST: &str = ".rutter-skill.json";
+
 fn skill_tree() -> BTreeMap<PathBuf, Vec<u8>> {
-    tree(Path::new("skills/rutter"))
+    let mut files = tree(Path::new("skills/rutter"));
+    let manifest = expected_manifest(&files, env!("CARGO_PKG_VERSION"));
+    let bytes = format!(
+        r#"{{"version":{},"files":{}}}"#,
+        manifest["version"], manifest["files"]
+    );
+    files.insert(MANIFEST.into(), bytes.into_bytes());
+    files
+}
+
+fn file_hash(bytes: &[u8]) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u128;
+    for &byte in bytes {
+        hash = ((hash ^ u128::from(byte)) * 1_099_511_628_211) % (1 << 64);
+    }
+    format!("{hash:016x}")
+}
+
+fn expected_manifest(files: &BTreeMap<PathBuf, Vec<u8>>, version: &str) -> serde_json::Value {
+    let hashes: BTreeMap<_, _> = files
+        .iter()
+        .map(|(path, bytes)| {
+            let name = path
+                .iter()
+                .map(|part| part.to_str().unwrap())
+                .collect::<Vec<_>>()
+                .join("/");
+            (name, file_hash(bytes))
+        })
+        .collect();
+    serde_json::json!({"version": version, "files": hashes})
 }
 
 struct Sandbox {
@@ -194,7 +227,7 @@ fn install_args(args: &[&str]) -> InstallArgs {
 }
 
 #[test]
-fn install_into_a_new_folder_writes_the_skill_files_and_reports_them_installed() {
+fn a_fresh_install_writes_the_skill_files_and_a_manifest_with_every_file_hash() {
     let sandbox = Sandbox::new();
     let destination = sandbox.path("skills/rutter");
     assert_eq!(
@@ -205,13 +238,76 @@ fn install_into_a_new_folder_writes_the_skill_files_and_reports_them_installed()
 }
 
 #[test]
+fn the_json_install_document_reports_each_folder_and_outcome() {
+    let sandbox = Sandbox::new();
+    let agents = sandbox.path("work/.agents/skills/rutter");
+    let claude = sandbox.path("work/.claude/skills/rutter");
+    let args = ["--agent", "agents", "--agent", "claude-code"];
+    write_old_skill(&claude, &[("SKILL.md", b"An older skill.\n")]);
+    let document = |agents_outcome, claude_outcome| {
+        serde_json::json!({
+            "schema_version": 1,
+            "installations": [
+                {"destination": agents, "outcome": agents_outcome},
+                {"destination": claude, "outcome": claude_outcome},
+            ],
+        })
+    };
+    assert_eq!(
+        json_document(&mut sandbox.install(&args)),
+        document("installed", "updated")
+    );
+    assert_eq!(
+        json_document(&mut sandbox.install(&args)),
+        document("unchanged", "unchanged")
+    );
+    std::fs::write(claude.join("SKILL.md"), "A changed skill.\n").unwrap();
+    let mut command = sandbox.install(&args);
+    assert_eq!(
+        json_document(command.arg("--force")),
+        document("unchanged", "replaced")
+    );
+}
+
+#[test]
+fn the_toon_install_document_reports_an_updated_folder() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("work/.agents/skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    assert_eq!(
+        toon_document(&mut sandbox.install(&["--agent", "agents"])),
+        serde_json::json!({
+            "schema_version": 1,
+            "installations": [{"destination": destination, "outcome": "updated"}],
+        })
+    );
+}
+
+#[test]
 fn the_install_report_names_each_folder_with_its_outcome() {
-    let report = rutter::skill::render(&[
+    let report = rutter::skill::render(&sample_installations());
+    insta::assert_snapshot!(marked_end(report));
+}
+
+#[test]
+fn the_json_install_document_keeps_its_schema() {
+    let report = render_document(Format::Json, &sample_installations()).unwrap();
+    insta::assert_snapshot!("install_json", marked_end(report));
+}
+
+#[test]
+fn the_toon_install_document_keeps_its_schema() {
+    let report = render_document(Format::Toon, &sample_installations()).unwrap();
+    insta::assert_snapshot!("install_toon", marked_end(report));
+}
+
+fn sample_installations() -> [Installation; 4] {
+    [
         installation(Path::new("/work/.claude/skills/rutter"), Outcome::Installed),
         installation(Path::new("/work/.agents/skills/rutter"), Outcome::Replaced),
         installation(Path::new("/home/.agents/skills/rutter"), Outcome::Unchanged),
-    ]);
-    insta::assert_snapshot!(marked_end(report));
+        installation(Path::new("/home/.claude/skills/rutter"), Outcome::Updated),
+    ]
 }
 
 // insta ignores whitespace at the end of a snapshot, so the snapshot marks
@@ -229,51 +325,231 @@ fn install_with_dir_writes_the_skill_files_into_a_rutter_folder() {
 }
 
 #[test]
-fn second_install_reports_the_folder_unchanged() {
+fn second_install_reports_the_folder_unchanged_and_leaves_its_files_in_place() {
     let sandbox = Sandbox::new();
     let dir = sandbox.path("skills");
     let destination = dir.join("rutter");
     let args = ["--dir", dir.to_str().unwrap()];
     sandbox.install(&args).assert().success();
-    assert_installs(&mut sandbox.install(&args));
-    assert_eq!(tree(&destination), skill_tree());
+    let manifest = destination.join(MANIFEST);
+    let installed_at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400);
+    std::fs::File::options()
+        .write(true)
+        .open(&manifest)
+        .unwrap()
+        .set_modified(installed_at)
+        .unwrap();
     assert_eq!(
         install_one(&destination, false),
         [installation(&destination, Outcome::Unchanged)]
     );
     assert_eq!(tree(&destination), skill_tree());
+    assert_eq!(
+        std::fs::metadata(manifest).unwrap().modified().unwrap(),
+        installed_at
+    );
 }
 
-#[test]
-fn install_refuses_a_folder_with_a_changed_file_without_force() {
-    let sandbox = Sandbox::new();
-    let dir = sandbox.path("skills");
-    let destination = dir.join("rutter");
-    let args = ["--dir", dir.to_str().unwrap()];
-    sandbox.install(&args).assert().success();
-    std::fs::write(destination.join("SKILL.md"), "An older skill.\n").unwrap();
-    let before = tree(&destination);
-    assert_refused(&mut sandbox.install(&args));
-    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
-    assert_eq!(tree(&destination), before);
-}
-
-#[test]
-fn install_refuses_a_folder_with_an_extra_file_without_force() {
-    let sandbox = Sandbox::new();
-    let dir = sandbox.path("skills");
-    let destination = dir.join("rutter");
-    let args = ["--dir", dir.to_str().unwrap()];
-    sandbox.install(&args).assert().success();
+fn write_old_skill(destination: &Path, files: &[(&str, &[u8])]) {
+    let files = files
+        .iter()
+        .map(|&(name, bytes)| {
+            let path = destination.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+            (PathBuf::from(name), bytes.to_vec())
+        })
+        .collect();
+    let manifest = expected_manifest(&files, "0.1.0");
     std::fs::write(
-        destination.join("references/old.md"),
-        "A stale reference.\n",
+        destination.join(MANIFEST),
+        serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    let before = tree(&destination);
-    assert_refused(&mut sandbox.install(&args));
-    assert_holds_other_files(std::slice::from_ref(&destination), &destination);
-    assert_eq!(tree(&destination), before);
+}
+
+#[test]
+fn an_unmodified_older_skill_is_updated_without_force() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    assert_eq!(
+        install_one(&destination, false),
+        [installation(&destination, Outcome::Updated)]
+    );
+    assert_eq!(tree(&destination), skill_tree());
+}
+
+#[test]
+fn identical_skill_files_with_an_older_manifest_version_are_updated() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    install_one(&destination, false);
+    let path = destination.join(MANIFEST);
+    let manifest = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        path,
+        manifest.replacen(env!("CARGO_PKG_VERSION"), "0.1.0", 1),
+    )
+    .unwrap();
+    assert_updated(&destination);
+}
+
+#[test]
+fn updating_an_older_skill_removes_a_reference_listed_only_in_its_manifest() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(
+        &destination,
+        &[
+            ("SKILL.md", b"An older skill.\n"),
+            ("references/retired.md", b"A retired reference.\n"),
+        ],
+    );
+    assert_updated(&destination);
+}
+
+#[test]
+fn a_list_with_the_manifest_fields_does_not_mark_an_older_skill_unmodified() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    let manifest = serde_json::json!(["0.1.0", {"SKILL.md": file_hash(b"An older skill.\n")}]);
+    std::fs::write(
+        destination.join(MANIFEST),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert_force_required(&destination);
+}
+
+#[test]
+fn a_manifest_with_an_unknown_field_does_not_mark_an_older_skill_unmodified() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    edit_manifest(&destination, |manifest| {
+        manifest["unrecognized"] = true.into()
+    });
+    assert_force_required(&destination);
+}
+
+#[test]
+fn a_folder_with_an_invalid_manifest_and_other_content_requires_force() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    std::fs::write(destination.join(MANIFEST), b"{not JSON}").unwrap();
+    assert_force_required(&destination);
+}
+
+#[test]
+fn the_exact_skill_with_a_manifest_that_has_an_invalid_hash_is_updated() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    install_one(&destination, false);
+    edit_manifest(&destination, |manifest| {
+        manifest["files"]["SKILL.md"] = "not a hash".into();
+    });
+    assert_updated(&destination);
+}
+
+fn edit_manifest(destination: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+    let path = destination.join(MANIFEST);
+    let mut manifest = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    edit(&mut manifest);
+    std::fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+}
+
+#[test]
+fn the_exact_skill_with_a_manifest_listing_an_absolute_path_is_updated() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    install_one(&destination, false);
+    edit_manifest(&destination, |manifest| {
+        let files = manifest["files"].as_object_mut().unwrap();
+        let hash = files.remove("SKILL.md").unwrap();
+        files.insert("/SKILL.md".into(), hash);
+    });
+    assert_updated(&destination);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_exact_skill_with_an_unreadable_manifest_is_updated() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    install_one(&destination, false);
+    let path = destination.join(MANIFEST);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&path).is_ok() {
+        eprintln!("skipped: this user can read files without read permission, as root can");
+        return;
+    }
+    assert_updated(&destination);
+}
+
+#[test]
+fn the_exact_skill_without_a_manifest_is_updated() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    install_one(&destination, false);
+    std::fs::remove_file(destination.join(MANIFEST)).unwrap();
+    assert_updated(&destination);
+}
+
+fn assert_updated(destination: &Path) {
+    assert_eq!(
+        install_one(destination, false),
+        [installation(destination, Outcome::Updated)]
+    );
+    assert_eq!(tree(destination), skill_tree());
+}
+
+#[test]
+fn changing_a_file_in_an_older_skill_requires_force() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    std::fs::write(destination.join("SKILL.md"), "A changed skill.\n").unwrap();
+    assert_force_required(&destination);
+}
+
+fn assert_force_required(destination: &Path) {
+    let before = tree(destination);
+    assert_holds_other_files(&[destination.to_path_buf()], destination);
+    assert_eq!(tree(destination), before);
+    assert_eq!(
+        install_one(destination, true),
+        [installation(destination, Outcome::Replaced)]
+    );
+    assert_eq!(tree(destination), skill_tree());
+}
+
+#[test]
+fn removing_a_file_from_an_older_skill_requires_force() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(
+        &destination,
+        &[
+            ("SKILL.md", b"An older skill.\n"),
+            ("references/pi.md", b"Former pi reference.\n"),
+        ],
+    );
+    std::fs::remove_file(destination.join("references/pi.md")).unwrap();
+    assert_force_required(&destination);
+}
+
+#[test]
+fn adding_a_file_to_an_older_skill_requires_force() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("skills/rutter");
+    write_old_skill(&destination, &[("SKILL.md", b"An older skill.\n")]);
+    std::fs::write(destination.join("notes.md"), "Personal notes.\n").unwrap();
+    assert_force_required(&destination);
 }
 
 #[test]
@@ -343,6 +619,20 @@ fn a_file_in_place_of_the_rutter_folder_counts_as_other_files() {
         [installation(&destination, Outcome::Replaced)]
     );
     assert_eq!(tree(&destination), skill_tree());
+}
+
+#[cfg(unix)]
+#[test]
+fn updating_a_symbolic_link_to_an_older_skill_leaves_its_target_alone() {
+    let sandbox = Sandbox::new();
+    let destination = sandbox.path("rutter");
+    let target = sandbox.path("elsewhere");
+    write_old_skill(&target, &[("SKILL.md", b"An older skill.\n")]);
+    let before = tree(&target);
+    std::os::unix::fs::symlink(&target, &destination).unwrap();
+    assert_updated(&destination);
+    assert!(!destination.is_symlink());
+    assert_eq!(tree(&target), before);
 }
 
 #[cfg(unix)]
@@ -572,6 +862,19 @@ fn a_refused_folder_stops_the_install_before_any_folder_is_written() {
     let agents = sandbox.path("work/.agents/skills/rutter");
     assert_holds_other_files(&[agents, claude.clone()], &claude);
     assert!(!sandbox.path("work/.agents").exists());
+}
+
+#[test]
+fn a_refused_folder_stops_an_earlier_unmodified_folder_from_being_updated() {
+    let sandbox = Sandbox::new();
+    let older = sandbox.path("older");
+    let other = sandbox.path("other");
+    write_old_skill(&older, &[("SKILL.md", b"An older skill.\n")]);
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("notes.md"), "Personal notes.\n").unwrap();
+    let before = tree(&older);
+    assert_holds_other_files(&[older.clone(), other.clone()], &other);
+    assert_eq!(tree(&older), before);
 }
 
 #[test]

@@ -1,0 +1,26 @@
+---
+source: tests/skill.rs
+expression: marked_end(report)
+---
+{
+  "schema_version": 1,
+  "installations": [
+    {
+      "destination": "/work/.claude/skills/rutter",
+      "outcome": "installed"
+    },
+    {
+      "destination": "/work/.agents/skills/rutter",
+      "outcome": "replaced"
+    },
+    {
+      "destination": "/home/.agents/skills/rutter",
+      "outcome": "unchanged"
+    },
+    {
+      "destination": "/home/.claude/skills/rutter",
+      "outcome": "updated"
+    }
+  ]
+}
+<end>
