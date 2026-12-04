@@ -4,22 +4,22 @@
 >
 > A pilot's book of sailing directions, written from earlier voyages to plan the next one. From Middle French _routier_, from _route_.
 
-rutter searches and reads the session history of coding agents. It works on the files that [pi](https://github.com/earendil-works/pi), Claude Code and the [Codex CLI](https://github.com/openai/codex) already write: every message, tool call and tool result of every session.
+rutter searches and reads the session history of coding agents. It works on the files that [pi](https://github.com/earendil-works/pi), Claude Code and the [Codex CLI](https://github.com/openai/codex) already write: every message, tool call and tool result of every session. And it reads them the way the model saw them: along the branch you kept, with tool output left out unless you ask for it, and with each compaction marked.
 
 Each new session starts fresh, and compaction replaces the older part of a long session with a summary. The full record is still on your disk. With rutter installed, you can ask your agent "what did we decide about the retry limit?", and the agent runs a search like this one:
 
 ```console
 $ rutter search --keyword 'retry limit backoff'
-1. 2026-11-18T15:04:52.610Z  user  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry c41e09d3  score 0.68
+1. 2026-11-18T15:04:52.610Z  user  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry c41e09d3  score 1.79
     …ustomers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
 
-2. 2026-11-18T15:06:58.120Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry f2c8d7e3  score 0.58
+2. 2026-11-18T15:06:58.120Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry f2c8d7e3  score 1.57
     Done. The retry limit is now 5. Backoff doubles from 30 seconds and stops growing at 5 minutes, and a delivery that still fails after five retries goes to the d…
 
-3. 2026-11-18T15:03:05.377Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry 7b2d4e81  score 0.51
+3. 2026-11-18T15:03:05.377Z  assistant  session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77  entry 7b2d4e81  score 1.29
     …one dead endpoint can hold a worker indefinitely. I'd set a retry limit of 8, with backoff that doubles from 30 seconds, and move a delivery to the dead-letter …
 
-4. 2026-12-01T16:19:12.884Z  assistant  session 019ad3f0-81a4-7c22-b6e5-9f0a3d7c1e58  entry 6e3b9d42  score 0.48
+4. 2026-12-01T16:19:12.884Z  assistant  session 019ad3f0-81a4-7c22-b6e5-9f0a3d7c1e58  entry 6e3b9d42  score 1.21
     Probably. With a retry limit of 5 and backoff from 30 seconds, a delivery gives up after about 12 minutes, so an hour-long outage sends every delivery in that w…
 
 4 matches in user, assistant.
@@ -27,12 +27,16 @@ Not searched: thinking 1, tool_call 1, tool_result 1, custom_message 0.
 Scope: 2 sessions; harness pi.
 ```
 
-Each word is a separate keyword. A hit is one block of text, such as a message or a tool result, that contains all of them, and the first hit here is the message where you made the decision. `Not searched` counts the matches in kinds of text that the search skipped, such as thinking and tool output, and `--kinds all` searches those too. To read the conversation around a hit, give its session and entry to `show`:
+Each word is a separate keyword. A hit is one block of text, such as a message or a tool result, that contains all of them, and the first hit here is the message where you made the decision. `Not searched` counts the matches in the kinds of text that the search skipped, such as thinking and tool output, so an empty result doesn't hide a discussion there; `--kinds all` searches those too. To read the conversation around a hit, give its session and entry to `show`:
 
 ```console
-$ rutter show 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77 --around c41e09d3 --before 1 --after 1 --kinds user,assistant
+$ rutter show 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77 --around c41e09d3 --before 2 --after 2 --kinds user,assistant
 Session 019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77 around entry c41e09d3
 Kinds: user, assistant.
+  2026-11-18T15:02:41.902Z  entry 3f9a1c2e
+    user
+    Deliveries to slow endpoints keep piling up in the queue. What retry limit makes sense for our webhooks?
+
   2026-11-18T15:03:05.377Z  entry 7b2d4e81
     assistant
     Right now a failed delivery retries forever, every 30 seconds, so one dead endpoint can hold a worker indefinitely. I'd set a retry limit of 8, with backoff that doubles from 30 seconds, and move a delivery to the dead-letter queue after its last attempt.
@@ -44,11 +48,29 @@ Kinds: user, assistant.
   2026-11-18T15:06:58.120Z  entry f2c8d7e3
     assistant
     Done. The retry limit is now 5. Backoff doubles from 30 seconds and stops growing at 5 minutes, and a delivery that still fails after five retries goes to the dead-letter queue. `cargo test delivery::retry` passes.
+
+  2026-11-18T16:41:07.322Z  entry b7c3e1f9
+    [Compaction: from here the model sees a summary in place of the entries before entry f2c8d7e3.]
+
+  2026-11-18T16:41:30.118Z  entry 2a8d5f61
+    user
+    Now add a metric for dead-lettered deliveries.
 ```
+
+The window left out an exchange that you abandoned with a rewind ("What if we never give up…?"), skipped the edit and the test run between your decision and the reply, and marked where a compaction replaced the older history with a summary.
 
 I built rutter because memory files and notes, such as Claude Code's `MEMORY.md` or my own [Agent Journal](https://github.com/dljsjr/agent-journal), help but miss things. Going back to the whole conversation often turns up context that would otherwise have been lost. You can grep the session files yourself, but that gets clumsy as soon as you need to narrow the search: to what the user said (`--kinds user`), or to the failed calls of one tool (`tools --errors --tool bash`). RAG can work well, but it needs an embedding model, a chunking strategy that suits your sessions, and the machinery around them. rutter sits between the two.
 
-It reads the session files again for every query. It keeps no cache, database or index, it never changes the files, and it makes no network connections. So it sees each new entry as soon as the agent writes it, and on my 16 GB M4 MacBook Air a search of 700 MB of sessions takes about a third of a second.
+## What sets rutter apart
+
+- It reads a session as the model saw it. A `show` window follows the branch that led to its entry, stops at a fork and names each branch, and marks each compaction with the first entry that the model still saw in full.
+- A window counts only the kinds of text that you select. `--kinds user,assistant --before 10` gives the ten nearest turns of the conversation, however much tool output lies between them.
+- A search reports what it skipped. `Not searched` counts the matches in thinking, tool calls, tool results and extension messages, so an empty result doesn't pass for "never discussed".
+- It finds failed tool calls, including commands that failed inside a script call, such as pi's `codemode` or Codex's `exec`, when the script itself finished normally. `tools --errors` lists them, and `--call` and `--result` match their text.
+- It keeps nothing. It reads the session files again for every query, never changes them, and makes no network connections. On my 16 GB M4 MacBook Air, a search of 700 MB of sessions takes about a third of a second.
+- It's built for agents. Each command that reports results can print JSON or TOON, the binary carries the skill that matches it, and rutter leaves out the session that runs it, so an agent doesn't find its own question.
+
+## Commands
 
 | Command    | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
@@ -123,7 +145,7 @@ A keyword matches part of a word in any case, and a hit must contain every keywo
 $ rutter --format toon search --keyword 'retry limit backoff' --limit 1
 schema_version: 1
 hits[1]{session_id,entry_id,timestamp,kind,score,snippet}:
-  019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77,c41e09d3,"2026-11-18T15:04:52.610Z",user,0.68,…ustomers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
+  019a97c2-5e1b-7d40-8f3a-2c6e9b1d4a77,c41e09d3,"2026-11-18T15:04:52.610Z",user,1.79,…ustomers would rather hear about a failure sooner. Make the retry limit 5 and cap the backoff at 5 minutes.
 total: 4
 searched[2]: user,assistant
 …
@@ -137,6 +159,17 @@ The [command reference](docs/commands.md) describes every key.
 - One command reads one harness. If you use pi and Claude Code, search each one.
 - rutter shows text only. It doesn't show token counts, model changes or images.
 - `show` prints full text, tool output included, so a wide window can be long.
+
+## See also
+
+Other tools search the history of coding agents in other ways, such as with an index, semantic search or a graphical interface:
+
+- [agentsview](https://github.com/kenn-io/agentsview): local session search, analytics and token statistics for many agents, with a web UI, a CLI and MCP.
+- [cass](https://github.com/Dicklesworthstone/coding_agent_session_search): a TUI and CLI that index the histories of many agents, with lexical, semantic and hybrid search.
+- [deja-vu](https://github.com/vshulcz/deja-vu): local memory over the session logs of many coding agents, with a CLI, a TUI, MCP and hooks.
+- [episodic-memory](https://github.com/obra/episodic-memory): semantic search of past conversations, installable as a plugin.
+- [claude-history](https://github.com/raine/claude-history): a history browser and search for Claude Code, Codex, pi and Oh My Pi.
+- [smc](https://github.com/scalecode-solutions/smc-cli-cc): index-free search of Claude Code logs, with JSONL output.
 
 ## Documentation
 
