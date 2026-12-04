@@ -238,7 +238,7 @@ Without an option, `skill` prints `SKILL.md`. A name that is not a reference is 
 
 ### skill install
 
-`skill install` copies the skill into a folder where agents read skills. It writes a folder with the name `rutter`, which holds `SKILL.md` and the `references/` folder.
+`skill install` copies the skill into a folder where agents read skills. It writes a folder with the name `rutter`, which holds `SKILL.md`, the `references/` folder and a manifest, `.rutter-skill.json`. The manifest names the version of rutter and lists each file that rutter wrote with a 64-bit FNV-1a hash of its bytes, so that a later install can tell whether anyone changed the folder.
 
 | Option            | Effect                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------ |
@@ -261,8 +261,9 @@ Without `--agent`, the harness that runs rutter selects the layout. If `AI_AGENT
 The command copies the files. It does not make symbolic links, because the source of the files is the binary. For each folder, rutter does one of these:
 
 - If the folder does not exist, rutter writes it.
-- If the folder holds the same files, rutter changes nothing.
-- If the folder holds other files, rutter stops with an error that names the folder. It then writes none of the folders. A missing file, a changed file and an extra file are all other files.
+- If the folder holds the same files and the same manifest, rutter changes nothing.
+- If the folder holds a copy that nobody changed, rutter deletes the folder and writes it again. A copy that nobody changed has a manifest, and its other files are exactly the files that the manifest lists, with the same hashes. This is how an earlier version's copy gets updated. A folder with exactly the binary's files and no manifest, such as a copy from rutter 0.10 or earlier when the skill has not changed since, is updated in the same way.
+- If the folder holds other files, rutter stops with an error that names the folder. It then writes none of the folders. A changed file, a missing file and an extra file are all other files, and so is any file in a folder without a valid manifest.
 - If the folder holds other files and you give `--force`, rutter deletes the whole folder and writes it again. So no file of an older skill stays behind.
 
 A file in the place of the folder counts as other files. If a symbolic link is in the place of the folder, rutter compares the files in the folder that the link points to. `--force` then deletes the link, not that folder. rutter does not change the files and folders next to the `rutter` folder.
@@ -275,11 +276,14 @@ $ rutter skill install --agent agents --agent claude-code
 /Users/me/proj/.claude/skills/rutter: unchanged
 ```
 
-| Result      | Meaning                                                |
-| ----------- | ------------------------------------------------------ |
-| `installed` | The folder did not exist, and rutter wrote it          |
-| `replaced`  | The folder held other files, and `--force` replaced it |
-| `unchanged` | The folder held the same files already                 |
+| Result      | Meaning                                                               |
+| ----------- | --------------------------------------------------------------------- |
+| `installed` | The folder did not exist, and rutter wrote it                         |
+| `replaced`  | The folder held other files, and `--force` replaced it                |
+| `unchanged` | The folder held the same files already                                |
+| `updated`   | The folder held a copy that nobody changed, and rutter wrote it again |
+
+With `--format json` or `--format toon`, the outcomes come as one document. [Output formats](#output-formats) lists its keys.
 
 ## Scope options
 
@@ -330,12 +334,13 @@ Scope: 12 sessions; harness pi; excluding /private/*, /Users/me/tmp/*.
 
 A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`. Each command has its own number: `2` for `tools`, and `1` for the other commands. The number changes if a release renames or removes a key of that command, or changes the meaning of a value. A new key does not change the number.
 
-| Command    | Keys                                                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`   | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                             |
-| `sessions` | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`   |
-| `show`     | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)               |
-| `tools`    | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope` |
+| Command         | Keys                                                                                                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`        | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                             |
+| `sessions`      | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`   |
+| `show`          | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)               |
+| `tools`         | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope` |
+| `skill install` | `schema_version`, `installations` (`destination`, `outcome`)                                                                                                                             |
 
 `total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`. A `kind` in a hit or a block can also be `error`, and a `show` document lists it in `kinds` by default. A `show` entry's `boundary` is `null`, or for a mark an object with `kind`, `compaction` or `branch_summary`, and `entry_id`, the entry that a compaction mark names. `entry_id` is `null` for a branch summary and for a compaction that kept no entry.
 

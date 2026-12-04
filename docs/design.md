@@ -90,7 +90,7 @@ The agent skill tells an agent which commands answer which questions. A skill th
 
 That is also why rutter ships no agent packages or plugins. A package for pi, Claude Code or Codex would deliver the skill from the repository, which follows `main`, while the user's binary follows whatever release they installed, so the two would drift apart. The user installs the binary, and `rutter skill install` gives every agent the skill that matches it.
 
-`rutter skill install` copies the files and makes no symbolic links, because the source of the files is the binary. It replaces a folder that holds other files only with `--force`, because that folder can hold changes that the user made.
+`rutter skill install` copies the files and makes no symbolic links, because the source of the files is the binary. It also writes a manifest with a hash of each file, so that a later install, after an upgrade of the binary, can replace a copy that nobody changed. It replaces a folder that holds other files only with `--force`, because that folder can hold changes that the user made. The hash only has to notice edits, not attacks, so it is a simple 64-bit FNV-1a and adds no dependency.
 
 ## How the measurements were made
 
