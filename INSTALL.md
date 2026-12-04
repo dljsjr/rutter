@@ -11,7 +11,7 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
 ## If you are an agent
 
 - Do the steps in order, and do each check.
-- Show the user each command before you run it. Ask before you install software or write outside the current project.
+- Show the user each command before you run it. Ask before you install software, change a startup file of the shell, or write anything else outside the current project.
 - A command that is not found in steps 1 and 2 is an answer, not a failure: it selects the way to install. A failure is a checksum or an attestation that does not match, an install command that fails, or a binary that does not run afterwards. If one happens, stop and tell the user what failed. Never skip a checksum that does not match.
 - Use only the sources in this guide: crates.io and the releases of `github.com/dljsjr/rutter`.
 
@@ -33,7 +33,7 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
    | `cargo --version`     | `cargo install rutter --locked`, which builds rutter                       |
    | Neither of them       | A release archive, as [the next section](#install-a-release-archive) shows |
 
-   `cargo install` needs Rust 1.100 or later and takes a few minutes. Both cargo commands put the binary in `~/.cargo/bin`.
+   `cargo install` needs Rust 1.100 or later and takes a few minutes. Both cargo commands put the binary in `~/.cargo/bin`. `cargo binstall` asks for a confirmation, and on its first run it asks whether it can collect statistics. Where nobody can answer a prompt, add `--no-confirm`, and add `--disable-telemetry` if the user does not want the statistics.
 
 3. Install, then make sure that the new binary runs:
 
