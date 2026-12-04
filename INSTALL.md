@@ -12,7 +12,7 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
 
 - Do the steps in order, and do each check.
 - Show the user each command before you run it. Ask before you install software or write outside the current project.
-- If a check fails, stop and tell the user what failed. Never skip a checksum that does not match.
+- A command that is not found in steps 1 and 2 is an answer, not a failure: it selects the way to install. A failure is a checksum or an attestation that does not match, an install command that fails, or a binary that does not run afterwards. If one happens, stop and tell the user what failed. Never skip a checksum that does not match.
 - Use only the sources in this guide: crates.io and the releases of `github.com/dljsjr/rutter`.
 
 ## Steps
@@ -41,7 +41,14 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
    rutter --version
    ```
 
-   If the shell does not find `rutter`, add the folder of the binary, such as `~/.cargo/bin` or `~/.local/bin`, to `PATH`.
+   If the shell does not find `rutter`, its folder is not on `PATH` yet. Add it for the current shell, then check again:
+
+   ```sh
+   export PATH="$HOME/.cargo/bin:$PATH"     # cargo; for an archive: $HOME/.local/bin
+   rutter --version
+   ```
+
+   This changes only the current shell. To keep it, add the same line to the startup file of your shell. Make sure that the version is the one that you installed: an older copy elsewhere on `PATH` can answer instead.
 
 4. Copy the skill for the agents that you use:
 
@@ -49,9 +56,15 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
    rutter skill install --global --agent agents --agent claude-code
    ```
 
-   `--agent agents` writes `~/.agents/skills/rutter/`, which pi, Sandpiper, Codex, Cursor, Copilot and other agents read. `--agent claude-code` writes `~/.claude/skills/rutter/` for Claude Code, which reads only its own folder. Leave out the one that you do not need. Without `--global`, rutter writes the skill into the current project instead.
+   `--agent agents` writes `~/.agents/skills/rutter/`, which pi, Sandpiper, Codex, Cursor, Copilot and other agents read. `--agent claude-code` writes `~/.claude/skills/rutter/` for Claude Code, which reads only its own folder. Leave out the one that you do not need, for example `rutter skill install --global --agent claude-code` if Claude Code is your only agent. Without `--global`, rutter writes the skill into the current project instead.
 
-5. Make sure that the skill is in place. The command prints one line for each folder, with `installed`, `updated` or `unchanged`. A new agent session then finds the skill. To try it, ask the agent "Where did we leave off on this project?"
+5. Make sure that the skill is in place. The command prints one line for each folder, with `installed`, `updated` or `unchanged`. Check each folder that it names:
+
+   ```sh
+   test -s ~/.agents/skills/rutter/SKILL.md && echo ok
+   ```
+
+   A new agent session then finds the skill. To try it, open a project where you used an agent before, and ask "Where did we leave off on this project?"
 
 ## Install a release archive
 
@@ -70,33 +83,48 @@ On Linux, if `uname -m` prints `x86_64` but `getconf LONG_BIT` prints `32`, the 
 - The glibc build is for most distributions. It needs glibc 2.35 or later, which Ubuntu 22.04, Debian 12, Fedora 36 and their later versions have. `ldd --version` shows the version of glibc.
 - The musl build is static, so it runs on every distribution, Alpine Linux and older glibc included. A command can take up to three times as long as with the glibc build.
 
-In the commands below, replace `<VERSION>` with the latest version, which the [latest release](https://github.com/dljsjr/rutter/releases/latest) names, without its `v`. Replace `<TARGET>` with your target.
+The commands below are for `sh`, `bash` and `zsh`. Run them in one shell, because they share variables.
 
-1. Download the archive and its checksum file. Use `curl` or the GitHub CLI, not a web browser: on macOS, a binary that a browser downloaded can be stopped from running, because Apple did not notarize it.
+1. Find the latest version. This prints the address of the latest release, which ends in the tag, such as `v0.10.0`:
 
    ```sh
-   curl -fLO https://github.com/dljsjr/rutter/releases/download/v<VERSION>/rutter-<VERSION>-<TARGET>.tar.gz
-   curl -fLO https://github.com/dljsjr/rutter/releases/download/v<VERSION>/rutter-<VERSION>-<TARGET>.tar.gz.sha256
+   curl -fsSLI -o /dev/null -w '%{url_effective}\n' https://github.com/dljsjr/rutter/releases/latest
    ```
 
-2. Make sure that the archive is not damaged. The command must print `OK`:
+2. Set the version, without its `v`, and your target, then work in a temporary folder:
 
    ```sh
-   shasum -a 256 --check rutter-<VERSION>-<TARGET>.tar.gz.sha256
+   version=0.10.0
+   target=aarch64-apple-darwin
+   cd "$(mktemp -d)"
    ```
 
-3. If the GitHub CLI is installed, also make sure that the release workflow of rutter built the archive:
+3. Download the archive and its checksum file. Use `curl` or the GitHub CLI, not a web browser: on macOS, a binary that a browser downloaded can be stopped from running, because Apple did not notarize it.
 
    ```sh
-   gh attestation verify rutter-<VERSION>-<TARGET>.tar.gz --repo dljsjr/rutter
+   base="https://github.com/dljsjr/rutter/releases/download/v$version"
+   curl -fLO "$base/rutter-$version-$target.tar.gz"
+   curl -fLO "$base/rutter-$version-$target.tar.gz.sha256"
    ```
 
-4. Extract the archive, and copy the binary into a folder on `PATH`, such as `~/.local/bin`:
+4. Make sure that the archive is not damaged. The command must print `OK`:
 
    ```sh
-   tar -xzf rutter-<VERSION>-<TARGET>.tar.gz
+   shasum -a 256 --check "rutter-$version-$target.tar.gz.sha256"
+   ```
+
+5. If `command -v gh` finds the GitHub CLI, also make sure that the release workflow of rutter built the archive. Without the GitHub CLI, skip this step; the checksum of step 4 is still required.
+
+   ```sh
+   gh attestation verify "rutter-$version-$target.tar.gz" --repo dljsjr/rutter
+   ```
+
+6. Extract the archive, and copy the binary into `~/.local/bin`, which can be missing from `PATH`:
+
+   ```sh
+   tar -xzf "rutter-$version-$target.tar.gz"
    mkdir -p ~/.local/bin
-   cp rutter-<VERSION>-<TARGET>/rutter ~/.local/bin/
+   cp "rutter-$version-$target/rutter" ~/.local/bin/
    ```
 
 Then continue with step 3 of [Steps](#steps).
