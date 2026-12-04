@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-139.md
++++ b/RUTTER-139.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "skill install: the manifest, updated, and replacing an unmodified older copy without --force"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-12-04T20:00:27.247Z
+-updated_at: 2026-12-04T22:20:07.108Z
++updated_at: 2026-12-04T23:00:01.254Z
+ ---
+ 
+ # skill install: the manifest, updated, and replacing an unmodified older copy without --force
+ 
+@@ -18,4 +18,9 @@
+ 
+ ## 2026-12-04T22:20:07.108Z
+ 
+ - **title**: The Codex plugin manifest and the scratch-CODEX_HOME install test → skill install: the manifest, updated, and replacing an unmodified older copy without --force
++
++## 2026-12-04T23:00:01.254Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

@@ -1,0 +1,30 @@
+===================================================================
+--- a/RUTTER-142.md
++++ b/RUTTER-142.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "INSTALL.md, the README's install section and agent prompt, and the other documentation"
+-status: NOT STARTED
++status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: UNASSIGNED
++assignee: AGENT
+ reporter: AGENT
+ created_at: 2026-12-04T20:00:27.456Z
+-updated_at: 2026-12-04T22:20:07.185Z
++updated_at: 2026-12-04T23:04:47.793Z
+ ---
+ 
+ # INSTALL.md, the README's install section and agent prompt, and the other documentation
+ 
+@@ -18,4 +18,9 @@
+ 
+ ## 2026-12-04T22:20:07.185Z
+ 
+ - **title**: The documentation: README, install, contributing, design, AGENTS.md, the PRD → INSTALL.md, the README's install section and agent prompt, and the other documentation
++
++## 2026-12-04T23:04:47.793Z
++
++- **status**: NOT STARTED → IN PROGRESS
++- **assignee**: UNASSIGNED → AGENT

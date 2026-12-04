@@ -1,14 +1,14 @@
 ---
 title: "Cross-compiled Apple silicon release builds and the native nightly job"
-status: NOT STARTED
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: AGENT
 created_at: 2026-12-04T20:00:27.387Z
 related:
   - RUTTER-136
-updated_at: 2026-12-04T20:00:27.603Z
+updated_at: 2026-12-04T23:13:52.882Z
 ---
 
 # Cross-compiled Apple silicon release builds and the native nightly job
@@ -21,3 +21,12 @@ updated_at: 2026-12-04T20:00:27.603Z
 ## 2026-12-04T20:00:27.603Z
 
 - **related**: (none) → RUTTER-136
+
+## 2026-12-04T23:02:28.863Z
+
+- **status**: NOT STARTED → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-04T23:13:52.882Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW

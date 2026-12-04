@@ -1,0 +1,27 @@
+===================================================================
+--- a/RUTTER-139.md
++++ b/RUTTER-139.md
+@@ -2,12 +2,12 @@
+ title: "skill install: the manifest, updated, and replacing an unmodified older copy without --force"
+ status: IN PROGRESS
+ kind: SUBTASK
+ priority: MEDIUM
+-assignee: AGENT
++assignee: "rutter-dev-skill"
+ reporter: AGENT
+ created_at: 2026-12-04T20:00:27.247Z
+-updated_at: 2026-12-04T23:00:01.254Z
++updated_at: 2026-12-04T23:00:01.381Z
+ ---
+ 
+ # skill install: the manifest, updated, and replacing an unmodified older copy without --force
+ 
+@@ -23,4 +23,8 @@
+ ## 2026-12-04T23:00:01.254Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-12-04T23:00:01.381Z
++
++- **assignee**: AGENT → rutter-dev-skill
