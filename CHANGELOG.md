@@ -2,6 +2,30 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.11.0] - 2026-12-05
+
+### Added
+
+- Support updating unmodified installations of the skill
+
+### Changed
+
+- Cross-compile the Apple silicon release on the Intel macOS runner
+
+### Removed
+
+- Remove the pi package and the Claude Code plugin
+
+### Documentation
+
+- Revise the skill for a rutter that the user installs
+- Document installation in INSTALL.md, for people and agents
+- Document the skill manifest, the updated outcome and the install document
+- Document the fixes from the first field test of INSTALL.md
+- Document the prompts of cargo binstall and the rule on startup files
+- Document how to recover from a quarantined download and a stale cargo record
+- Document how the show window follows what the model saw
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
@@ -250,6 +274,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.11.0]: https://github.com/dljsjr/rutter/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dljsjr/rutter/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dljsjr/rutter/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dljsjr/rutter/compare/v0.7.2...v0.8.0
