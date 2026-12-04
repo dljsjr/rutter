@@ -23,7 +23,7 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
    rutter --version
    ```
 
-   If it prints a version, rutter is installed. To update it, do the next steps anyway: each install method replaces the old binary.
+   If it prints a version, rutter is installed. To update it, do the next steps anyway: each install method replaces an older binary. If a cargo command says that rutter is already installed but the shell does not find it, the record of cargo is out of date: add `--force`.
 
 2. Select a way to install, from the tools on the computer:
 
@@ -99,7 +99,7 @@ The commands below are for `sh`, `bash` and `zsh`. Run them in one shell, becaus
    cd "$(mktemp -d)"
    ```
 
-3. Download the archive and its checksum file. Use `curl` or the GitHub CLI, not a web browser: on macOS, a binary that a browser downloaded can be stopped from running, because Apple did not notarize it.
+3. Download the archive and its checksum file. Use `curl` or the GitHub CLI, not a web browser. On macOS, a browser marks the download as quarantined, and macOS then kills rutter when it starts, because Apple did not notarize it. If that already happened, remove the mark from the binary with `xattr -d com.apple.quarantine ~/.local/bin/rutter`.
 
    ```sh
    base="https://github.com/dljsjr/rutter/releases/download/v$version"
