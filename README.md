@@ -60,17 +60,22 @@ It reads the session files again for every query. It keeps no cache, database or
 
 ## Install
 
-rutter runs on macOS and Linux. Your agent needs rutter and its [skill](skills/rutter/SKILL.md), which tells the agent when and how to search:
+rutter runs on macOS and Linux. Install the binary, then give your agents the [skill](skills/rutter/SKILL.md) that it carries, which tells them when and how to search:
 
-| Agent       | Install                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| pi          | `pi install git:github.com/dljsjr/rutter`                                                 |
-| Claude Code | `claude plugin marketplace add dljsjr/rutter`, then `claude plugin install rutter@rutter` |
-| Codex       | Install rutter for your shell (below), then run `rutter skill install --global`           |
+```sh
+cargo binstall rutter        # or: cargo install rutter --locked
+rutter skill install --global --agent agents --agent claude-code
+```
 
-The pi package and the Claude Code plugin build rutter from source, so they need Rust 1.100 or later, for example from [rustup](https://rustup.rs).
+The second command writes the skill to `~/.agents/skills/rutter/`, where pi, Sandpiper, Codex, Cursor and Copilot read skills, and to `~/.claude/skills/rutter/` for Claude Code. Without Rust, install a release archive instead. [INSTALL.md](INSTALL.md) shows how, and covers updates and removal.
 
-To use it from your shell, `cargo binstall rutter` downloads a release binary, and `cargo install rutter --locked` builds one with Rust 1.100 or later. The [Releases](https://github.com/dljsjr/rutter/releases) page has archives for each platform. On Linux, the glibc build needs glibc 2.35 or later. The static musl build runs on any distribution, but a command can take up to three times as long. [Install rutter](docs/install.md) covers updates, removal and build problems.
+Or let your agent do it. Paste this into it:
+
+```text
+Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up rutter for me.
+```
+
+The agent follows the same steps, shows you each command, and asks before it installs anything.
 
 ## Ask your agent
 
@@ -137,7 +142,7 @@ The [command reference](docs/commands.md) describes every key.
 
 | Page                                           | Use it to                                                         |
 | ---------------------------------------------- | ----------------------------------------------------------------- |
-| [Install rutter](docs/install.md)              | Install, update or remove rutter, and fix a build problem         |
+| [Install rutter](INSTALL.md)                   | Install, update or remove rutter and its skill                    |
 | [Search past sessions](docs/search-history.md) | Find a discussion, the end of a session, or failed tool calls     |
 | [Command reference](docs/commands.md)          | Look up each command, option, kind of text and output format      |
 | [Session stores](docs/harnesses.md)            | See where rutter finds the sessions of each harness               |
