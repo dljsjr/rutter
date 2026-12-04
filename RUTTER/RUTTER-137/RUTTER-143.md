@@ -1,12 +1,12 @@
 ---
 title: "The test drive and the field tests: an agent sets rutter up from INSTALL.md in pi, Claude Code and Codex"
-status: NOT STARTED
+status: NEEDS REVIEW
 kind: SUBTASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: AGENT
 reporter: AGENT
 created_at: 2026-12-04T20:00:27.527Z
-updated_at: 2026-12-04T22:20:07.261Z
+updated_at: 2026-12-04T23:33:26.994Z
 ---
 
 # The test drive and the field tests: an agent sets rutter up from INSTALL.md in pi, Claude Code and Codex
@@ -19,3 +19,16 @@ updated_at: 2026-12-04T22:20:07.261Z
 ## 2026-12-04T22:20:07.261Z
 
 - **title**: The test drive and the field tests in pi, Claude Code and Codex → The test drive and the field tests: an agent sets rutter up from INSTALL.md in pi, Claude Code and Codex
+
+## 2026-12-04T23:33:26.548Z
+
+- **status**: NOT STARTED → NEEDS REVIEW
+
+## 2026-12-04T23:33:26.722Z
+
+- **status**: NEEDS REVIEW → IN PROGRESS
+- **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-04T23:33:26.994Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
