@@ -1,12 +1,13 @@
 ---
 title: "Sprint 20: install rutter in two commands, or by asking your agent"
-status: IN PROGRESS
+status: COMPLETE
+resolution: DONE
 kind: TASK
 priority: HIGH
 assignee: AGENT
 reporter: USER
 created_at: 2026-12-04T20:00:27.100Z
-updated_at: 2026-12-04T23:00:01.254Z
+updated_at: 2026-12-04T23:35:40.943Z
 related:
   - RUTTER-136
 ---
@@ -28,3 +29,12 @@ Drop the pi package and the Claude Code plugin; the user installs the binary and
 
 - **status**: NOT STARTED → IN PROGRESS
 - **assignee**: UNASSIGNED → AGENT
+
+## 2026-12-04T23:35:40.786Z
+
+- **status**: IN PROGRESS → NEEDS REVIEW
+
+## 2026-12-04T23:35:40.943Z
+
+- **status**: NEEDS REVIEW → COMPLETE
+- **resolution**: UNRESOLVED → DONE

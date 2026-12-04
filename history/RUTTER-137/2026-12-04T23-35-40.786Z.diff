@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-137.md
++++ b/RUTTER-137.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 20: install rutter in two commands, or by asking your agent"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-12-04T20:00:27.100Z
+-updated_at: 2026-12-04T23:00:01.254Z
++updated_at: 2026-12-04T23:35:40.786Z
+ related:
+   - RUTTER-136
+ ---
+ 
+@@ -27,4 +27,8 @@
+ ## 2026-12-04T23:00:01.254Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-12-04T23:35:40.786Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
