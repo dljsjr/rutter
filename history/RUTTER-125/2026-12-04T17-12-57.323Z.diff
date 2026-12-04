@@ -1,0 +1,28 @@
+===================================================================
+--- a/RUTTER-125.md
++++ b/RUTTER-125.md
+@@ -1,13 +1,13 @@
+ ---
+ title: "Sprint 19: Codex sessions and script tool calls"
+-status: IN PROGRESS
++status: NEEDS REVIEW
+ kind: TASK
+ priority: HIGH
+ assignee: AGENT
+ reporter: USER
+ created_at: 2026-12-03T00:44:33.456Z
+-updated_at: 2026-12-03T15:37:45.187Z
++updated_at: 2026-12-04T17:12:57.323Z
+ ---
+ 
+ # Sprint 19: Codex sessions and script tool calls
+ 
+@@ -25,4 +25,8 @@
+ ## 2026-12-03T15:37:45.187Z
+ 
+ - **status**: NOT STARTED → IN PROGRESS
+ - **assignee**: UNASSIGNED → AGENT
++
++## 2026-12-04T17:12:57.323Z
++
++- **status**: IN PROGRESS → NEEDS REVIEW
