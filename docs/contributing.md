@@ -124,7 +124,7 @@ GitHub Actions runs three workflows from `.github/workflows/`:
 
 `ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT`, `PI_SESSION_FILE` and `CODEX_THREAD_ID` have the values that must not matter. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
 
-`nightly.yml` runs on Linux and on macOS, for each target in [Release archives](releasing.md#release-archives). To start it by hand, run `gh workflow run nightly.yml`. It checks the security advisories each night, and not for each commit, because the advisory database changes independently of the code.
+`nightly.yml` runs on Linux and on macOS, for each target in [Release archives](releasing.md#release-archives). It cross-compiles Apple silicon as the release does, uploads that binary for a week so that you can try it on an Apple silicon Mac, and tests Apple silicon natively in a separate job, `test-apple-silicon`, which can wait a long time for a runner. To start it by hand, run `gh workflow run nightly.yml`. It checks the security advisories each night, and not for each commit, because the advisory database changes independently of the code.
 
 `ci.yml` and `nightly.yml` cache the Rust build. Only the runs on `main` save the cache. Pull requests only read it. `release.yml` uses no cache.
 

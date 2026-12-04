@@ -3,7 +3,7 @@
 A release starts when you push a version tag, such as `v0.9.0`. The release workflow, `.github/workflows/release.yml`, then does these steps:
 
 1. It makes sure that the tag matches the version in `Cargo.toml`.
-2. It builds rutter with `cargo auditable` and tests it on each release target. `cargo auditable` records the dependencies in the binary.
+2. It builds rutter with `cargo auditable` on each release target, and tests it on each target except Apple silicon, which it cross-compiles. `cargo auditable` records the dependencies in the binary.
 3. It packs an archive and a SHA-256 checksum file for each target.
 4. It attests the archives. An attestation is a signed record of the workflow run that built a file.
 5. It creates the GitHub release, with the changelog of the version as its notes.
@@ -13,11 +13,11 @@ A release starts when you push a version tag, such as `v0.9.0`. The release work
 
 - A minor release, such as 0.9.0, holds everything that a sprint changes. This includes the skill and the revisions after its field tests.
 - A patch release, such as 0.9.1, is only for a fix to something that is already released.
-- A change to the skill or to the documentation alone needs no release. The pi package and the Claude Code plugin install them from the default branch.
+- A change to the documentation alone needs no release. A change to the skill reaches users with the next release, because users install the skill from their binary with `rutter skill install`.
 
 ## Release archives
 
-Each release has eight archives. Each archive is built and tested on a GitHub runner of its own platform:
+Each release has eight archives. Seven are built and tested on a GitHub runner of their own platform. The Apple silicon archive is cross-compiled on an Intel macOS runner, because GitHub's hosted Apple silicon runners have often had no capacity for a release. That job cannot run arm64 code, so it checks that the binary is for arm64 and has a valid signature instead of running the tests. The nightly workflow still tests Apple silicon natively, in a separate job that nothing waits for.
 
 | Target                       | Platform                             | Runner             |
 | ---------------------------- | ------------------------------------ | ------------------ |
@@ -28,7 +28,7 @@ Each release has eight archives. Each archive is built and tested on a GitHub ru
 | `aarch64-unknown-linux-gnu`  | Linux on 64-bit ARM, glibc           | `ubuntu-22.04-arm` |
 | `aarch64-unknown-linux-musl` | Linux on 64-bit ARM, musl            | `ubuntu-24.04-arm` |
 | `x86_64-apple-darwin`        | macOS on Intel                       | `macos-15-intel`   |
-| `aarch64-apple-darwin`       | macOS on Apple silicon               | `macos-26`         |
+| `aarch64-apple-darwin`       | macOS on Apple silicon               | `macos-15-intel`   |
 
 For each Linux processor, a release has two builds:
 

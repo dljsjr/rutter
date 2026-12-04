@@ -56,7 +56,8 @@ jobs:
           - target: x86_64-apple-darwin
             runner: macos-15-intel
           - target: aarch64-apple-darwin
-            runner: macos-26
+            runner: macos-15-intel # cross-compiled: hosted arm64 runners starve
+            cross: true
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read # to check out the repository
@@ -80,7 +81,9 @@ jobs:
           fallback: none
       - run: cargo auditable build --locked --release --target "$TARGET"
       - run: cargo nextest run --locked --target "$TARGET"
+        if: ${{ !matrix.cross }}
       - name: Check the release binary
+        if: ${{ !matrix.cross }}
         run: |
           binary="target/$TARGET/release/rutter"
           version=$("$binary" --version)
@@ -89,6 +92,16 @@ jobs:
             exit 1
           fi
           "$binary" --root fixtures/sessions search --keyword harbor
+      - name: Check the architecture and signature of the cross-compiled binary
+        if: ${{ matrix.cross }}
+        run: |
+          binary="target/$TARGET/release/rutter"
+          archs=$(lipo -archs "$binary")
+          if [ "$archs" != "arm64" ]; then
+            echo "::error::The binary is for '$archs', not arm64."
+            exit 1
+          fi
+          codesign --verify --verbose "$binary"
       - name: Check the glibc version that the binary needs
         if: endsWith(matrix.target, '-linux-gnu')
         shell: bash # sets pipefail, so that a failed objdump or grep fails the step
