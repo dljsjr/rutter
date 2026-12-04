@@ -2,6 +2,61 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.10.0] - 2026-12-04
+
+### Added
+
+- Support failed nested calls in pi tool results
+- Add the Codex harness and the listing of its store
+- Add Codex projects and the Codex active caller
+- Add a first Codex reader for the session row and the conversation text
+- Add the Codex fixtures and the commands over the Codex store
+- Add the Codex reference to the skill
+- Add Codex reader fixtures with the tables of their blocks and tool marks
+- Add test helpers for JSON documents and usage errors
+
+### Changed
+
+- Move the Apple silicon jobs to macos-26
+- Cover pi nested calls with a fixture root and binary tests
+- Make Harness::session_id give the Codex session id
+- Run the tests with a Codex thread id that must not matter
+- Name Codex in the help of --project and --nested
+- Read the harness context of Codex messages and legacy line numbers
+- Read reasoning, agent messages, tool calls and tool outputs of Codex
+- Mark Codex tool results with the failures that Codex recorded
+- Read Codex turn errors and compaction marks
+- Test that Codex files without ordinals read every kind alike
+- Name the Codex fixture tables in the contributor rules
+- Make the tools result snippet cover all blocks of the result
+- Test the tools and Codex commands through their JSON documents
+- Test skill install through typed outcomes and a report snapshot
+- Test the tools renderer and the document schemas with snapshots
+- Pin the search, show and sessions text layouts with snapshots
+- Name insta snapshots in the test rules
+- Test CLI parsing and usage errors without matching output
+- Test session directories, harnesses and tools options through documents
+- Test the kind options and default kinds of show separately
+- Test sessions, show and regex through their documents
+- Test nested sessions and Claude Code through their documents
+- Test search through its documents
+- Share the TOON and runtime-error test helpers
+- State the error convention: thiserror in the library, anyhow in the binary
+- Replace anyhow in the library with typed thiserror errors
+
+### Documentation
+
+- Document the setting that requires trusted publishing
+- Document Codex sessions and script tool calls
+- Revise the skill from the sprint 19 field tests
+- Document the result snippet over all blocks
+- Describe the typed errors for contributors
+- Bring the documentation and the skill up to date with sprint 19
+- Document rutter in a shorter README
+- Describe what rutter is for in the README, with a worked search
+- Explain the design in a plainer, more personal voice
+- Prune AGENTS.md and move the workflow rules into the documentation
+
 ## [0.9.0] - 2026-12-01
 
 ### Added
@@ -195,6 +250,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.10.0]: https://github.com/dljsjr/rutter/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dljsjr/rutter/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dljsjr/rutter/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/dljsjr/rutter/compare/v0.7.1...v0.7.2
