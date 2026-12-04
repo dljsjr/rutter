@@ -127,7 +127,7 @@ Codex can compress a file that did not change for seven days to `.jsonl.zst`. ru
 
 The session id of a Codex session is the thread id in its file name. Codex shows this id, and it sets `CODEX_THREAD_ID` to it.
 
-A rewind, which Codex reports as "Conversation reverted to this point", writes a new file for the same thread: `rollout-<time>-<thread id>_<rollout id>.jsonl`. Its session id is `<thread id>_<rollout id>`. A fork starts a new thread with its own id. rutter reads each file as its own session. Thus `show` of a fork or a rewind starts where the new file starts. It does not follow the file back to the conversation before the fork. Older Codex versions copied the lines of the original thread into a fork, so a search finds that text in both files.
+A rewind, which Codex reports as "Conversation reverted to this point", writes a new file for the same thread: `rollout-<time>-<thread id>_<rollout id>.jsonl`. Its session id is `<thread id>_<rollout id>`. A fork starts a new thread with its own id. rutter reads each file as its own session. So `show` of a fork or a rewind starts where the new file starts. It does not follow the file back to the conversation before the fork. Older Codex versions copied the lines of the original thread into a fork, so a search finds that text in both files.
 
 ### Sub-agents
 

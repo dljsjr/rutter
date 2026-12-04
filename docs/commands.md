@@ -48,7 +48,7 @@ Give `--keyword` or `--regex`, but not both. `search` also takes the [scope opti
 
 ### Matching and ranking
 
-A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. Thus a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches.
+A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. So a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches.
 
 BM25, a standard ranking method for text search, ranks keyword hits. It weighs how often the terms occur against the length of the block.
 
@@ -110,7 +110,7 @@ rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>] [--kin
 
 The window is the part of the session that `show` prints. The anchor is the entry that you give to `--around`. The two counts accept zero. `show` takes a top-level or a nested session id.
 
-The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, except the marks that are described below, and it does not count them in `--before` and `--after`. Thus `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If it is not a mark and none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not every kind, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of every kind, without truncation. By default it also prints the `error` of a failed request that stopped the agent, so the failed reply appears in the window even when it has no other text. With `--kinds all`, or with a list that leaves out `error`, it does not. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
+The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, except the marks that are described below, and it does not count them in `--before` and `--after`. So `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If it is not a mark and none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not every kind, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of every kind, without truncation. By default it also prints the `error` of a failed request that stopped the agent, so the failed reply appears in the window even when it has no other text. With `--kinds all`, or with a list that leaves out `error`, it does not. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
 
 A compaction or a branch summary replaces part of the session with a summary in the model's context. The window marks each one that it passes, with one line in place of text. The mark does not count in `--before` and `--after`, and `--kinds` does not hide it:
 
@@ -160,7 +160,7 @@ Scope: 1 session; harness pi; project /Users/me/proj-a.
 
 A session with a name has a `name:` line before the last line. To open the end of the session, give the session id and the last entry id to `show`.
 
-With `--since` or `--until`, the last activity, the last entry, the counts and the first user message describe only the entries in that time. Thus `--until` shows where a session stood at that time.
+With `--since` or `--until`, the last activity, the last entry, the counts and the first user message describe only the entries in that time. So `--until` shows where a session stood at that time.
 
 ## tools
 
@@ -179,7 +179,7 @@ rutter tools [--errors] [--tool <PATTERN>] [--call <REGEX>] [--result <REGEX>] [
 
 `tools` also takes the [scope options](#scope-options). `--tool` ignores case, so `--tool bash` matches both `bash` and `Bash`.
 
-`--call` and `--result` follow the regex rules of [`search`](#matching-and-ranking). The call text is the tool name, a space and the arguments as JSON, as `search --kinds tool_call` shows it. A call without a result never matches `--result`. With both options, a call must match both. Thus `--tool bash --call '\bjj\b' --result 'working copy is stale'` lists the jj commands that stopped with that error, whatever their outcome.
+`--call` and `--result` follow the regex rules of [`search`](#matching-and-ranking). The call text is the tool name, a space and the arguments as JSON, as `search --kinds tool_call` shows it. A call without a result never matches `--result`. With both options, a call must match both. So `--tool bash --call '\bjj\b' --result 'working copy is stale'` lists the jj commands that stopped with that error, whatever their outcome.
 
 Each call has one of three outcomes:
 
@@ -227,7 +227,7 @@ rutter skill [--reference [<NAME>]]
 rutter skill install [--global] [--agent <AGENT>]... [--dir <DIR>] [--force]
 ```
 
-The build puts the agent skill into the binary: `skills/rutter/SKILL.md` and each file in `skills/rutter/references/`. Thus `skill` always shows the skill that matches the binary.
+The build puts the agent skill into the binary: `skills/rutter/SKILL.md` and each file in `skills/rutter/references/`. So `skill` always shows the skill that matches the binary.
 
 | Option               | Effect                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
@@ -263,7 +263,7 @@ The command copies the files. It does not make symbolic links, because the sourc
 - If the folder does not exist, rutter writes it.
 - If the folder holds the same files, rutter changes nothing.
 - If the folder holds other files, rutter stops with an error that names the folder. It then writes none of the folders. A missing file, a changed file and an extra file are all other files.
-- If the folder holds other files and you give `--force`, rutter deletes the whole folder and writes it again. Thus no file of an older skill stays behind.
+- If the folder holds other files and you give `--force`, rutter deletes the whole folder and writes it again. So no file of an older skill stays behind.
 
 A file in the place of the folder counts as other files. If a symbolic link is in the place of the folder, rutter compares the files in the folder that the link points to. `--force` then deletes the link, not that folder. rutter does not change the files and folders next to the `rutter` folder.
 
@@ -297,11 +297,11 @@ $ rutter skill install --agent agents --agent claude-code
 
 `--project` and `--exclude-project` build the folder name from the path as the harness does. For Codex, they compare the path with the working directory in the first line of each file. They expand `~` alone or a leading `~/` to the home directory. They do not resolve symbolic links, and they do not make sure that the path exists on the disk.
 
-In a pattern, `*` matches any text and `?` matches one character. rutter builds a folder-name pattern with the rule of the harness and keeps the wildcards. Thus `--project '~/git/app*'` selects the folders of `~/git/app`, `~/git/app-review` and `~/git/app/docs`. The rule of the harness changes `/` and some other characters to `-`, so `*` also matches across `/`, and a pattern can also match a path that is different only in those characters. For Codex, a pattern matches the working directory itself, so `*` also matches `/`. A session that matches `--exclude-project` is left out, also when `--project` selects it. Its nested sessions are left out with it.
+In a pattern, `*` matches any text and `?` matches one character. rutter builds a folder-name pattern with the rule of the harness and keeps the wildcards. So `--project '~/git/app*'` selects the folders of `~/git/app`, `~/git/app-review` and `~/git/app/docs`. The rule of the harness changes `/` and some other characters to `-`, so `*` also matches across `/`, and a pattern can also match a path that is different only in those characters. For Codex, a pattern matches the working directory itself, so `*` also matches `/`. A session that matches `--exclude-project` is left out, also when `--project` selects it. Its nested sessions are left out with it.
 
 To leave out test runs in temporary directories, which macOS keeps under `/private`, use `--exclude-project '/private/*'`. [Session stores](harnesses.md) describes the active session and nested sessions.
 
-`<TIME>` is a day, `YYYY-MM-DD`, or an RFC 3339 timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day, and `--until` stops at its end. Thus the same day in the two options selects exactly that day. Output times are UTC.
+`<TIME>` is a day, `YYYY-MM-DD`, or an RFC 3339 timestamp with `Z` or an offset, such as `2026-11-10T14:00:00-06:00`. A day is a day in the machine's time zone. `--since` starts at the start of the day, and `--until` stops at its end. So the same day in the two options selects exactly that day. Output times are UTC.
 
 ## The Scope line
 

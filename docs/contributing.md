@@ -1,7 +1,5 @@
 # Contributing
 
-This page shows you how to build rutter, run its checks, and try a change in an agent session.
-
 ## Set up
 
 You need:
@@ -187,7 +185,7 @@ The `test` job builds the glibc targets on `ubuntu-22.04` and `ubuntu-22.04-arm`
 
 act has these limits:
 
-- It cannot get OIDC tokens. Thus it cannot attest files or publish on crates.io.
+- It cannot get OIDC tokens. So it cannot attest files or publish on crates.io.
 - It gets the actions itself from the `uses:` lines, not from `actions.lock`. A passing act run shows that the logic is correct, not that the locked actions are.
 - Do not run the macOS jobs with act. act runs them directly on your computer, with no isolation, so their steps can change your system. Test the macOS jobs on GitHub with `gh workflow run nightly.yml`.
 

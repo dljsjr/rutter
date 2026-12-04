@@ -1,6 +1,6 @@
 # Install rutter
 
-This page shows you how to install rutter for an agent harness or for your own shell. A harness is the agent program that writes the session files, such as pi or Claude Code. The page also shows you how to keep rutter current and how to correct a build problem.
+You can install rutter for an agent harness or for your own shell, keep it current, and fix a build problem. A harness is the agent program that writes the session files, such as pi or Claude Code.
 
 The pi package and the Claude Code plugin build rutter from source. Before you install them, install a Rust toolchain, for example from [rustup](https://rustup.rs). For your own shell, you can also install a prebuilt binary.
 
@@ -29,7 +29,7 @@ claude plugin marketplace add dljsjr/rutter
 claude plugin install rutter@rutter
 ```
 
-The repository is its own marketplace, that is, a catalog of plugins for Claude Code. The plugin is at the root of the repository. Claude Code runs no installation scripts. Thus the plugin builds rutter with a `SessionStart` hook, a command that Claude Code runs when a session starts. In the first session after an installation or an update, the hook runs `scripts/setup.sh` in the background. If the build fails, Claude Code tells the agent. Until the build finishes, `rutter` says that it is not built yet.
+The repository is its own marketplace, that is, a catalog of plugins for Claude Code. The plugin is at the root of the repository. Claude Code runs no installation scripts. So the plugin builds rutter with a `SessionStart` hook, a command that Claude Code runs when a session starts. In the first session after an installation or an update, the hook runs `scripts/setup.sh` in the background. If the build fails, Claude Code tells the agent. Until the build finishes, `rutter` says that it is not built yet.
 
 To update the plugin, run `claude plugin update rutter@rutter`. Claude Code does not update plugins from this marketplace automatically. To get automatic updates, turn on auto-update for the marketplace in the Marketplaces tab of `/plugin`. To remove the plugin, run `claude plugin uninstall rutter@rutter`.
 

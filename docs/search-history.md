@@ -1,6 +1,6 @@
 # Search past sessions
 
-This page shows you how to answer common questions about past agent sessions with rutter. The [command reference](commands.md) gives each option.
+Each section answers one common question about past agent sessions, with the commands that answer it. The [command reference](commands.md) gives every option.
 
 Run the examples in the project directory that the sessions belong to. A harness is the agent program that writes the sessions, such as pi or Claude Code. Its store is the directory where it keeps its session files. If you give neither `--root` nor `--session-dir`, rutter reads the store of the harness that runs it. [Session stores](harnesses.md) tells you which store that is.
 

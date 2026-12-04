@@ -1,6 +1,6 @@
 # Release rutter
 
-This page shows the maintainer how to release rutter. A release starts when you push a version tag, such as `v0.9.0`. The release workflow, `.github/workflows/release.yml`, then does these steps:
+A release starts when you push a version tag, such as `v0.9.0`. The release workflow, `.github/workflows/release.yml`, then does these steps:
 
 1. It makes sure that the tag matches the version in `Cargo.toml`.
 2. It builds rutter with `cargo auditable` and tests it on each release target. `cargo auditable` records the dependencies in the binary.
@@ -32,7 +32,7 @@ Each release has eight archives. Each archive is built and tested on a GitHub ru
 
 For each Linux processor, a release has two builds:
 
-- The glibc build uses the glibc C library of the system. A glibc binary operates only with the glibc version that it was built with, or with a newer one. Thus the workflow builds it on `ubuntu-22.04`, the oldest Ubuntu runner, and the binary needs glibc 2.35 or later. After the build, the workflow reads the glibc versions that the binary needs. If one is newer than 2.35, the build fails. This is the archive for most Linux users.
+- The glibc build uses the glibc C library of the system. A glibc binary operates only with the glibc version that it was built with, or with a newer one. So the workflow builds it on `ubuntu-22.04`, the oldest Ubuntu runner, and the binary needs glibc 2.35 or later. After the build, the workflow reads the glibc versions that the binary needs. If one is newer than 2.35, the build fails. This is the archive for most Linux users.
 - The musl build is static. It holds the musl C library, so it operates on each Linux distribution, Alpine Linux and systems with an older glibc included. The memory allocator of musl is slow when many threads get memory at the same time, and rutter reads files on many threads. At this time, the musl build takes two and a half to three times as long as the glibc build for the same command.
 
 On Linux, `cargo binstall rutter` installs the glibc build if the system has glibc, and the musl build if it does not. [Install rutter](install.md#install-a-release-archive) tells users which archive to select.
@@ -133,7 +133,7 @@ Do these steps once, before the first release:
 
 ## Publish on crates.io for the first time
 
-crates.io trusted publishing lets the workflow publish without a stored token. crates.io gives the workflow a token that is valid for a short time. Trusted publishing operates only for a crate that already exists. Thus you publish the first version yourself, with a token:
+crates.io trusted publishing lets the workflow publish without a stored token. crates.io gives the workflow a token that is valid for a short time. Trusted publishing operates only for a crate that already exists. So you publish the first version yourself, with a token:
 
 1. Push the tag of the first version, as in [Make a release](#make-a-release). When the job "Publish to crates.io" waits for approval, reject it. The GitHub release stays.
 2. On crates.io, create an API token with the scope `publish-new` and a short expiry date.
