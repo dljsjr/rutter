@@ -88,7 +88,7 @@ Each harness writes its own file format, and all knowledge of a format lives in 
 
 The agent skill tells an agent which commands answer which questions. A skill that doesn't match the binary misleads the agent: it can show an option that the binary doesn't have, or leave out one that it does. So the build puts the skill into the binary, and `rutter skill` prints it. Every copy of the binary carries the skill that matches it, a copy from `cargo install` or a release archive included. `rutter skill install` copies that skill into the folder where an agent reads skills.
 
-The pi package and the Claude Code plugin still install the skill from the repository themselves. They build the binary from the same checkout, so the skill and the binary match. When the skill changes, `scripts/setup.sh` builds the binary again, so the copy inside the binary stays current.
+That is also why rutter ships no agent packages or plugins. A package for pi, Claude Code or Codex would deliver the skill from the repository, which follows `main`, while the user's binary follows whatever release they installed, so the two would drift apart. The user installs the binary, and `rutter skill install` gives every agent the skill that matches it.
 
 `rutter skill install` copies the files and makes no symbolic links, because the source of the files is the binary. It replaces a folder that holds other files only with `--force`, because that folder can hold changes that the user made.
 

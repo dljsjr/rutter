@@ -1,9 +1,0 @@
-#!/bin/sh
-# Runs the rutter binary that scripts/setup.sh builds in this package.
-root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-binary="$root/target/release/rutter"
-if [ ! -x "$binary" ]; then
-	echo "rutter is not built yet in $root. It builds at session start, which takes up to a few minutes. If it stays unbuilt, run: sh $root/scripts/setup.sh" >&2
-	exit 1
-fi
-exec "$binary" "$@"

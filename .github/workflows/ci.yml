@@ -84,23 +84,6 @@ jobs:
           fallback: none
       - run: cargo deny --locked check licenses bans sources
 
-  package:
-    name: Package checks
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read # to check out the repository
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@v2.90.11
-        with:
-          tool: shellcheck,shfmt
-          fallback: none
-      - run: sh tests/package_test.sh
-      - run: shellcheck -s sh scripts/setup.sh bin/rutter tests/package_test.sh
-      - run: shfmt -d scripts/setup.sh bin/rutter tests/package_test.sh
-
   changes:
     name: Find workflow changes
     runs-on: ubuntu-24.04

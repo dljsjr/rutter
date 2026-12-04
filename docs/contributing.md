@@ -7,8 +7,6 @@ You need:
 - Rust 1.100.0 with `rustfmt` and `clippy`. `rust-toolchain.toml` pins this version, and rustup installs it when you first run `cargo` in the repository. 1.100 is also the minimum version that `Cargo.toml` declares.
 - [cargo-nextest](https://nexte.st), which runs the tests.
 
-For the package checks, you also need `shellcheck`, `shfmt` and the `claude` command. If `bun` is installed, `tests/package_test.sh` also uses it to load the pi extension.
-
 To check the dependencies, you need [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). To check a change to a workflow, you need [zizmor](https://docs.zizmor.sh), [actionlint](https://github.com/rhysd/actionlint) and the GitHub CLI extension [gh-actions-lock](https://github.com/github/gh-actions-lock).
 
 ## Build
@@ -55,29 +53,21 @@ The fixtures are the invented sessions that the tests read. `fixtures/sessions/`
 
 ## Try a change in an agent session
 
-The repository is a pi package and a Claude Code plugin. To load your checkout for one session, run one of these from the repository root:
+Agents run the `rutter` on their `PATH` and read the skill from a skills folder, so a change needs both:
 
-```sh
-pi -e .
-claude --plugin-dir .
-```
+1. Install your build. It replaces the `rutter` in `~/.cargo/bin`, and its version still names the last release:
 
-The two commands load the checkout in place and copy nothing. At the start of each session, `scripts/setup.sh` rebuilds `target/release/rutter` if a source file is newer than the binary. A pi package that you install from the path of your checkout behaves the same way in every session. Agents then run whatever the checkout holds.
+   ```sh
+   cargo install --path . --locked
+   ```
 
-Do not install the checkout through a Claude Code marketplace that you added from a local path. If you do, Claude Code copies the whole checkout, `target/` included, into its plugin cache.
+2. In a scratch project, install the skill that the build embeds:
 
-## Check a change to the package
+   ```sh
+   rutter skill install
+   ```
 
-If you change `scripts/setup.sh`, `bin/rutter`, `package.json`, `extensions/rutter.ts`, `.claude-plugin/` or `hooks/hooks.json`, run:
-
-```sh
-sh tests/package_test.sh
-shellcheck -s sh scripts/setup.sh bin/rutter tests/package_test.sh
-shfmt -d scripts/setup.sh bin/rutter tests/package_test.sh
-claude plugin validate .
-```
-
-`claude plugin validate .` warns that `version` is missing from the plugin manifest. The manifest leaves it out on purpose. Without it, Claude Code takes the commit as the version, and installations follow new commits.
+To try changes to the skill without a build after each one, link the checkout's skill folder into a skills folder instead, for example `ln -s "$PWD/skills/rutter" ~/.agents/skills/rutter`. The agent then reads the files as you edit them.
 
 ## Check the dependencies
 
@@ -126,13 +116,13 @@ A summary that starts with "Revise the skill", or that names "the documentation"
 
 GitHub Actions runs three workflows from `.github/workflows/`:
 
-| Workflow      | When it runs                                  | What it does                                                                                                                                                                                            |
-| ------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`      | For each push to `main` and each pull request | It checks the format, runs clippy and the tests, checks the licenses, bans and sources of the dependencies, and runs the package checks. If the change touches `.github/`, it also checks the workflows |
-| `nightly.yml` | Each night, and when you start it by hand     | It builds and tests rutter on each release target, checks the security advisories of the dependencies, runs `cargo publish --dry-run`, and runs zizmor                                                  |
-| `release.yml` | When you push a tag that starts with `v`      | It builds, tests and publishes a release. [Release rutter](releasing.md) describes it                                                                                                                   |
+| Workflow      | When it runs                                  | What it does                                                                                                                                                               |
+| ------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | For each push to `main` and each pull request | It checks the format, runs clippy and the tests, checks the licenses, bans and sources of the dependencies. If the change touches `.github/`, it also checks the workflows |
+| `nightly.yml` | Each night, and when you start it by hand     | It builds and tests rutter on each release target, checks the security advisories of the dependencies, runs `cargo publish --dry-run`, and runs zizmor                     |
+| `release.yml` | When you push a tag that starts with `v`      | It builds, tests and publishes a release. [Release rutter](releasing.md) describes it                                                                                      |
 
-`ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT`, `PI_SESSION_FILE` and `CODEX_THREAD_ID` have the values that must not matter. It runs the package checks without `claude plugin validate .`, because that command needs Claude Code. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
+`ci.yml` runs on Linux, and its jobs run at the same time. It runs the tests twice. The second time, `AI_AGENT`, `PI_SESSION_FILE` and `CODEX_THREAD_ID` have the values that must not matter. A new push cancels the run of `ci.yml` that is in progress for the same branch or pull request.
 
 `nightly.yml` runs on Linux and on macOS, for each target in [Release archives](releasing.md#release-archives). To start it by hand, run `gh workflow run nightly.yml`. It checks the security advisories each night, and not for each commit, because the advisory database changes independently of the code.
 
@@ -180,7 +170,7 @@ act pull_request -W .github/workflows/ci.yml -j test \
   -P ubuntu-24.04=ghcr.io/catthehacker/ubuntu:act-24.04
 ```
 
-The job IDs of `ci.yml` are `format`, `clippy`, `test`, `deny`, `package`, `changes` and `workflow-lint`. The act image does not hold the GitHub CLI, so `workflow-lint` fails in act. The commands in [Change a workflow](#change-a-workflow) make the same checks on your computer.
+The job IDs of `ci.yml` are `format`, `clippy`, `test`, `deny`, `changes` and `workflow-lint`. The act image does not hold the GitHub CLI, so `workflow-lint` fails in act. The commands in [Change a workflow](#change-a-workflow) make the same checks on your computer.
 
 To run one Linux target of `nightly.yml`, select the job and the target:
 

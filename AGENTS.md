@@ -45,7 +45,6 @@ AI_AGENT=claude-code_test_agent PI_SESSION_FILE=/nonexistent/file \
 - Behavior or design: update the documentation that describes it in the same change. For a command, an option or an output, that is `docs/commands.md`, the other pages in `docs/` that show it, `README.md` and `skills/rutter/SKILL.md`.
 - How rutter reads, selects or ranks text: read `docs/design.md` first.
 - A fixture: update its table in the fixture's README in the same change. Five test files compare the tables with what rutter extracts.
-- The pi package or the Claude Code plugin (`package.json`, `extensions/`, `.claude-plugin/`, `hooks/`, `scripts/`, `bin/`): run the package checks in `docs/contributing.md`. The scripts are POSIX `sh`. Leave `version` out of the plugin manifests, so that installs follow new commits. `claude plugin validate .` warns about it; the warning is expected.
 - A dependency: run `cargo deny check`. Before you allow another license in `deny.toml`, make sure that the AGPL-3.0 accepts it.
 - `.github/`: follow the rules and run the checks in "Change a workflow" in `docs/contributing.md`. Never edit `.github/workflows/actions.lock` by hand, and never run `gh actions-lock --accept-moved`. Ask the maintainer before you add an action from another source or an ignore rule for zizmor. If an `owner_id` or a `repo_id` changes, stop and tell the maintainer.
 
