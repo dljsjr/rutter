@@ -1,16 +1,25 @@
 ---
-title: "Sprint 20: rutter from the user's own install"
+title: "Sprint 20: install rutter in two commands, or by asking your agent"
 status: NOT STARTED
 kind: TASK
 priority: HIGH
 assignee: UNASSIGNED
 reporter: USER
 created_at: 2026-12-04T20:00:27.100Z
-updated_at: 2026-12-04T20:00:27.100Z
+updated_at: 2026-12-04T22:20:06.961Z
 related:
   - RUTTER-136
 ---
 
-# Sprint 20: rutter from the user's own install
+# Sprint 20: install rutter in two commands, or by asking your agent
 
-Agent packages carry the skill only; the user installs the binary (cargo binstall, cargo install, release archive). A Codex plugin manifest. Apple silicon release builds cross-compiled on macos-15-intel. Spec: .sandpiper/docs/sprints/sprint-20.md
+Drop the pi package and the Claude Code plugin; the user installs the binary and runs rutter skill install. INSTALL.md for people and agents, with a README prompt. skill install updates an unmodified older copy without --force. Apple silicon release builds cross-compiled on macos-15-intel. Spec: .sandpiper/docs/sprints/sprint-20.md
+
+---
+
+# Activity Log
+
+## 2026-12-04T22:20:06.961Z
+
+- **title**: Sprint 20: rutter from the user's own install → Sprint 20: install rutter in two commands, or by asking your agent
+- **description**: updated
