@@ -5,7 +5,7 @@ description: Searches and reads coding-agent session transcripts (pi, Claude Cod
 
 # rutter
 
-rutter searches the session files of coding agents on every query and never changes them. The rutter package for pi or Claude Code puts the `rutter` command on `PATH` and builds it at session start. An install with `cargo install` or from a release archive, which is how Codex gets rutter, puts a built `rutter` on `PATH` instead. If `rutter` says that it is not built yet, the package is still building it: show the user its message instead of building or installing anything yourself. If `rutter` rejects an option that this skill shows, this skill does not match the `rutter` on `PATH`: run `rutter skill` to read the skill that matches the installed binary, and follow it. If `rutter skill` fails too, tell the user, and do not work around it.
+rutter searches the session files of coding agents on every query and never changes them. The user installs the `rutter` command, and `rutter skill install` copies this skill from it. If `rutter` is not on `PATH`, tell the user, and offer to set it up by following https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md. Install nothing until the user agrees. If `rutter` rejects an option that this skill shows, this skill does not match the `rutter` on `PATH`: run `rutter skill` to read the skill that matches the installed binary, and follow it, and tell the user that `rutter skill install` updates the installed copy. If `rutter skill` fails too, tell the user, and do not work around it.
 
 rutter has two uses:
 
