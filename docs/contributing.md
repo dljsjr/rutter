@@ -38,7 +38,7 @@ Work test first, one behavior at a time. Test through public functions or throug
 
 Library code returns typed errors from `src/error.rs`, made with `thiserror`: `UsageError` for mistakes on the command line, which exit with status 2, and `Error` for everything else, which exits with 1. Only `src/main.rs` uses `anyhow`. A test matches the variant and its fields, not the message; `tests/errors.rs` holds a snapshot of every message.
 
-Check behavior through typed values, not through text that a command prints. A test of the binary checks the exit status, and reads what the command found from its `--format json` document with `common::json_document`. A usage error is exit status 2 with nothing on standard output: use `common::assert_usage_error`. Test argument parsing with `Cli::try_parse_from`, not through help text. Only snapshot tests compare text. The text renderers and the JSON and TOON documents of each command have [insta](https://insta.rs) snapshots in `tests/snapshots/`, so a change of layout or schema shows as a snapshot diff. Review a changed snapshot with `cargo insta review` from [cargo-insta](https://crates.io/crates/cargo-insta), and commit it with the change that caused it.
+Check behavior through typed values, not through text that a command prints. A test of the binary checks the exit status, and reads what the command found from its `--format json` document with `common::json_document`. A usage error is exit status 2 with nothing on standard output: use `common::assert_usage_error`. Test argument parsing with `Cli::try_parse_from`, not through help text. Only snapshot tests compare text. The text renderers and the JSON and TOON documents of each command have [insta](https://insta.rs) snapshots in `tests/snapshots/`, so a change of layout or schema shows as a snapshot diff. Review a changed snapshot with `cargo insta review` from [cargo-insta](https://crates.io/crates/cargo-insta), and commit it with the change that caused it. The tests of `rutter skill` and `--version` compare with values that the test computes, not with snapshots, so that a release does not change them.
 
 A test that runs the binary removes or sets `AI_AGENT`, `PI_SESSION_ID`, `PI_SESSION_FILE`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID` and `CODEX_HOME` itself. Otherwise the binary takes its harness, its session store and its active session from the caller. The caller is the shell or the agent session that runs the tests. To make sure that no test depends on these variables, run the suite again with values that must not matter:
 
@@ -151,12 +151,23 @@ gh actions-lock --verify
 
 - zizmor finds security problems, such as script injection, permissions that are too wide and credentials that stay on the runner.
 - actionlint finds errors in the workflow syntax and in the expressions. If `shellcheck` is installed, actionlint also checks the scripts of the `run:` steps.
-- `gh actions-lock` pins each action and the actions that it uses to a commit in `.github/workflows/actions.lock`. It can also change a `uses:` line to the exact version that it pinned. Review that change. For each commit that is new in the lockfile, read the upstream changes. Do not edit the lockfile by hand.
+- `gh actions-lock` pins each action and the actions that it uses to a commit in `.github/workflows/actions.lock`. It can also change a `uses:` line to the exact version that it pinned. Review that change. For each commit that is new in the lockfile, read the upstream changes. Do not edit the lockfile by hand, and do not run `gh actions-lock --accept-moved`.
 - `gh actions-lock --verify` makes sure that the lockfile is complete and current, and changes nothing.
 
 If `gh actions-lock` reports that the owner or the repository of an action changed, stop. Another repository now uses that name. Tell the maintainer.
 
-The `workflow-lint` job of `ci.yml` runs the same commands when a change touches `.github/`. `AGENTS.md` lists the rules for the workflows.
+The `workflow-lint` job of `ci.yml` runs the same commands when a change touches `.github/`.
+
+Every workflow follows these rules:
+
+- Use only actions from `actions/*`, `github/*`, `rust-lang/*`, `actions-rust-lang/setup-rust-toolchain`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `taiki-e/install-action` and `zizmorcore/*`. Ask the maintainer before you add another source.
+- Install a tool with `taiki-e/install-action` and `fallback: none`, or download a release binary and check its pinned SHA-256. Do not build a tool in CI.
+- Start each workflow with `permissions: {}`. Give each job only the permissions that it needs, each with a comment that says why.
+- Check out with `persist-credentials: false`. Do not use `pull_request_target`. Pass values from the event to a `run:` script only through `env:`.
+- Use explicit runner labels, such as `ubuntu-24.04`, never `-latest`.
+- Save caches only from `main`. `release.yml` uses no cache. Give `id-token: write` only to a job that attests files or publishes the crate.
+- Keep the target matrices of `nightly.yml` and `release.yml` equal.
+- Ask the maintainer before you add an ignore rule for zizmor.
 
 ### Test the Linux jobs with act
 
