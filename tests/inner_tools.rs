@@ -1,0 +1,330 @@
+use rutter::format::Format;
+use rutter::harness::Harness;
+use rutter::query::parse_regex;
+use rutter::scope::{Location, Scope, Source, Target};
+use rutter::time::{self, TimeRange};
+use rutter::tools::{Filters, ToolPattern, inner_tools};
+use serde_json::{Value, json};
+
+const NESTED: &str = "fixtures/tools/pi-nested";
+
+fn source(harness: Harness, root: &str) -> Source {
+    Source {
+        harness,
+        location: Location::Root(root.into()),
+    }
+}
+
+fn everything() -> Scope {
+    Scope {
+        target: Target::All,
+        exclude_projects: vec![],
+        active: vec![],
+        active_file: None,
+        nested: false,
+    }
+}
+
+fn unfiltered() -> Filters<'static> {
+    Filters {
+        errors: false,
+        tool: None,
+        call: None,
+        result: None,
+    }
+}
+
+fn report(source: &Source, filters: Filters<'_>, limit: usize, full: bool) -> Value {
+    let text = inner_tools(
+        source,
+        &everything(),
+        &TimeRange::default(),
+        filters,
+        limit,
+        full,
+        Format::Json,
+    )
+    .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn a_history_without_inner_calls_reports_none() {
+    let document = report(
+        &source(Harness::Pi, "fixtures/tools/pi"),
+        unfiltered(),
+        20,
+        false,
+    );
+    assert_eq!(document["schema_version"], 1);
+    assert_eq!(document["calls"], json!([]));
+    assert_eq!(document["total"], 0);
+    assert_eq!(document["by_tool"], json!([]));
+    assert_eq!(document["scope"]["sessions"], 1);
+    assert_eq!(document["scope"]["harness"], "pi");
+}
+
+fn pi_nested() -> Source {
+    source(Harness::Pi, NESTED)
+}
+
+fn call_ids(document: &Value) -> Vec<&str> {
+    document["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| call["call_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn inner_calls_are_listed_newest_first_and_in_source_order_within_one_record() {
+    let document = report(&pi_nested(), unfiltered(), 20, false);
+    assert_eq!(
+        call_ids(&document),
+        [
+            "toolu_pi_script_large/1",
+            "toolu_pi_script_large/2",
+            "toolu_pi_script_early/1",
+            "toolu_pi_script_early/2",
+            "toolu_pi_script_throw/1",
+            "toolu_pi_script_two/1",
+            "toolu_pi_script_two/2",
+            "toolu_pi_script_bash/1",
+            "toolu_pi_script_bash/2",
+            "toolu_pi_script_ok/1",
+        ]
+    );
+    assert_eq!(document["total"], 10);
+}
+
+fn row<'a>(document: &'a Value, call_id: &str) -> &'a Value {
+    document["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|call| call["call_id"] == call_id)
+        .unwrap()
+}
+
+#[test]
+fn an_inner_row_gives_its_coordinates_parent_arguments_and_failure_apart_from_the_result() {
+    let document = report(&pi_nested(), unfiltered(), 20, false);
+    assert_eq!(
+        *row(&document, "toolu_pi_script_bash/2"),
+        json!({
+            "session_id": "aaaaaaaa-0000-4000-8000-000000000130",
+            "record_id": "s05",
+            "call_id": "toolu_pi_script_bash/2",
+            "timestamp": "2026-01-02T09:00:05.000Z",
+            "tool": "bash",
+            "outcome": "error",
+            "parent": {
+                "call_id": "toolu_pi_script_bash",
+                "entry_id": "s05",
+                "attribution": "recorded",
+            },
+            "arguments": r#"{"command":"grep free berths.txt"}"#,
+            "arguments_bytes": null,
+            "result": null,
+            "failure": "grep: berths.txt: No such file or directory Command exited with code 2",
+        })
+    );
+}
+
+#[test]
+fn omitted_arguments_give_their_byte_count_and_stay_apart_from_the_unrecorded_result() {
+    let document = report(&pi_nested(), unfiltered(), 20, false);
+    let call = row(&document, "toolu_pi_script_large/2");
+    assert_eq!(call["arguments"], Value::Null);
+    assert_eq!(call["arguments_bytes"], 9240);
+    assert_eq!(call["result"], Value::Null);
+    assert_eq!(
+        call["failure"],
+        "EACCES: permission denied, open 'manifest.txt'"
+    );
+}
+
+#[test]
+fn errors_keeps_only_the_error_outcome_and_not_unfinished_calls() {
+    let filters = Filters {
+        errors: true,
+        ..unfiltered()
+    };
+    let document = report(&pi_nested(), filters, 20, false);
+    assert_eq!(
+        call_ids(&document),
+        [
+            "toolu_pi_script_large/2",
+            "toolu_pi_script_two/1",
+            "toolu_pi_script_two/2",
+            "toolu_pi_script_bash/2",
+        ]
+    );
+    assert_eq!(document["total"], 4);
+}
+
+#[test]
+fn the_tool_filter_matches_inner_tool_names_not_the_name_of_the_script() {
+    for (pattern, expected) in [
+        ("WRI*", &["toolu_pi_script_large/2"][..]),
+        ("codemode", &[][..]),
+    ] {
+        let pattern = ToolPattern::parse(pattern).unwrap();
+        let filters = Filters {
+            tool: Some(&pattern),
+            ..unfiltered()
+        };
+        let document = report(&pi_nested(), filters, 20, false);
+        assert_eq!(call_ids(&document), expected);
+    }
+}
+
+#[test]
+fn the_call_filter_matches_the_tool_name_followed_by_the_recorded_arguments() {
+    for (pattern, expected) in [
+        (r#"^BASH \{"command":"wc"#, &["toolu_pi_script_two/2"][..]),
+        (r"moorings\.txt", &["toolu_pi_script_two/1"][..]),
+        ("^write$", &["toolu_pi_script_large/2"][..]),
+        ("manifest", &[][..]),
+    ] {
+        let regex = parse_regex(pattern).unwrap();
+        let filters = Filters {
+            call: Some(&regex),
+            ..unfiltered()
+        };
+        let document = report(&pi_nested(), filters, 20, false);
+        assert_eq!(call_ids(&document), expected, "{pattern}");
+    }
+}
+
+#[test]
+fn the_result_filter_matches_recorded_failure_text_and_not_the_arguments_or_script_output() {
+    for (pattern, expected) in [
+        ("PERMISSION denied", &["toolu_pi_script_large/2"][..]),
+        (r"exited with code 2", &["toolu_pi_script_bash/2"][..]),
+        ("dock-log", &[][..]),
+        ("No berth list", &[][..]),
+    ] {
+        let regex = parse_regex(pattern).unwrap();
+        let filters = Filters {
+            result: Some(&regex),
+            ..unfiltered()
+        };
+        let document = report(&pi_nested(), filters, 20, false);
+        assert_eq!(call_ids(&document), expected, "{pattern}");
+    }
+}
+
+#[test]
+fn time_bounds_select_inner_calls_by_the_time_the_transcript_records_them() {
+    let zone = jiff::tz::TimeZone::UTC;
+    let range = TimeRange {
+        since: Some(time::since("2026-01-02T09:00:07Z", &zone).unwrap()),
+        until: Some(time::until("2026-01-02T09:00:11Z", &zone).unwrap()),
+    };
+    let text = inner_tools(
+        &pi_nested(),
+        &everything(),
+        &range,
+        unfiltered(),
+        20,
+        false,
+        Format::Json,
+    )
+    .unwrap();
+    let document: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        call_ids(&document),
+        [
+            "toolu_pi_script_throw/1",
+            "toolu_pi_script_two/1",
+            "toolu_pi_script_two/2",
+        ]
+    );
+    assert_eq!(document["total"], 3);
+    assert_eq!(document["scope"]["since"], "2026-01-02T09:00:07.000Z");
+    assert_eq!(document["scope"]["until"], "2026-01-02T09:00:11.000Z");
+}
+
+#[test]
+fn combined_filters_must_all_hold() {
+    let bash = ToolPattern::parse("bash").unwrap();
+    let read = ToolPattern::parse("read").unwrap();
+    let ropes = parse_regex("ropes").unwrap();
+    let missing_file = parse_regex("No such file").unwrap();
+    let all = Filters {
+        errors: true,
+        tool: Some(&bash),
+        call: Some(&ropes),
+        result: Some(&missing_file),
+    };
+    assert_eq!(
+        call_ids(&report(&pi_nested(), all, 20, false)),
+        ["toolu_pi_script_two/2"]
+    );
+    let without_call = Filters {
+        errors: true,
+        tool: Some(&bash),
+        call: None,
+        result: Some(&missing_file),
+    };
+    assert_eq!(
+        call_ids(&report(&pi_nested(), without_call, 20, false)),
+        ["toolu_pi_script_two/2", "toolu_pi_script_bash/2"]
+    );
+    let failed_reads = Filters {
+        errors: true,
+        tool: Some(&read),
+        ..unfiltered()
+    };
+    assert_eq!(report(&pi_nested(), failed_reads, 20, false)["total"], 0);
+}
+
+#[test]
+fn counts_cover_every_match_before_the_limit() {
+    let document = report(&pi_nested(), unfiltered(), 1, false);
+    assert_eq!(call_ids(&document), ["toolu_pi_script_large/1"]);
+    assert_eq!(document["total"], 10);
+    assert_eq!(
+        document["by_tool"],
+        json!([
+            {"tool": "bash", "count": 4},
+            {"tool": "read", "count": 4},
+            {"tool": "edit", "count": 1},
+            {"tool": "write", "count": 1},
+        ])
+    );
+    let errors = Filters {
+        errors: true,
+        ..unfiltered()
+    };
+    let document = report(&pi_nested(), errors, 1, false);
+    assert_eq!(call_ids(&document), ["toolu_pi_script_large/2"]);
+    assert_eq!(document["total"], 4);
+    assert_eq!(
+        document["by_tool"],
+        json!([
+            {"tool": "bash", "count": 2},
+            {"tool": "edit", "count": 1},
+            {"tool": "write", "count": 1},
+        ])
+    );
+}
+
+#[test]
+fn full_keeps_the_recorded_text_with_its_line_breaks() {
+    let regex = parse_regex("berths").unwrap();
+    let filters = Filters {
+        errors: true,
+        call: Some(&regex),
+        ..unfiltered()
+    };
+    let document = report(&pi_nested(), filters, 20, true);
+    let call = row(&document, "toolu_pi_script_bash/2");
+    assert_eq!(call["arguments"], r#"{"command":"grep free berths.txt"}"#);
+    assert_eq!(
+        call["failure"],
+        "grep: berths.txt: No such file or directory\n\n\nCommand exited with code 2"
+    );
+}

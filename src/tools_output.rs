@@ -1,3 +1,5 @@
+pub mod inner;
+
 use std::fmt::{self, Write};
 
 use serde::Serialize;

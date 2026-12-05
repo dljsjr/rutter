@@ -1,3 +1,5 @@
+mod inner;
+
 use std::collections::{BTreeMap, HashMap};
 
 use rayon::prelude::*;
@@ -6,10 +8,12 @@ use regex::Regex;
 use crate::error::{Error, UsageError};
 use crate::format::{self, Format};
 use crate::harness::{Block, Harness, Row, Tool};
-use crate::scope::{self, Scope, SessionFile, Source};
+use crate::scope::{self, Scope, Selection, SessionFile, Source};
 use crate::time::TimeRange;
 use crate::tools_output::{self, CallRow, Outcome, Report, ToolCount};
 use crate::{output, query};
+
+pub use inner::inner_tools;
 
 #[derive(Clone, Debug)]
 pub struct ToolPattern(Regex);
@@ -312,10 +316,10 @@ fn read_calls(
     Ok(rows.into_iter().map(|(_, row)| row).collect())
 }
 
-fn count_by_tool(calls: &[(usize, Call)]) -> Vec<ToolCount> {
+fn count_by_tool<'a>(tools: impl Iterator<Item = &'a str>) -> Vec<ToolCount> {
     let mut counts = HashMap::new();
-    for (_, call) in calls {
-        *counts.entry(call.tool.as_str()).or_insert(0) += 1;
+    for tool in tools {
+        *counts.entry(tool).or_insert(0) += 1;
     }
     let mut counts: Vec<_> = counts
         .into_iter()
@@ -328,6 +332,15 @@ fn count_by_tool(calls: &[(usize, Call)]) -> Vec<ToolCount> {
     counts
 }
 
+fn select(source: &Source, scope: &Scope) -> Result<Selection, Error> {
+    let files = if scope.needs_nested() {
+        scope::discover_nested(source)?
+    } else {
+        scope::discover(source)?
+    };
+    scope::select(source.harness, files, scope)
+}
+
 pub fn tools(
     source: &Source,
     scope: &Scope,
@@ -337,12 +350,7 @@ pub fn tools(
     full: bool,
     format: Format,
 ) -> Result<String, Error> {
-    let files = if scope.needs_nested() {
-        scope::discover_nested(source)?
-    } else {
-        scope::discover(source)?
-    };
-    let selection = scope::select(source.harness, files, scope)?;
+    let selection = select(source, scope)?;
     let files = &selection.files;
     let groups: Vec<_> = files
         .par_iter()
@@ -360,7 +368,7 @@ pub fn tools(
             .then_with(|| a.at.ordinal.cmp(&b.at.ordinal))
     });
     let total = calls.len();
-    let by_tool = count_by_tool(&calls);
+    let by_tool = count_by_tool(calls.iter().map(|(_, call)| call.tool.as_str()));
     calls.truncate(limit);
     let report = Report {
         calls: read_calls(source.harness, files, &calls, &filters, full)?,
