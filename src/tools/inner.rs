@@ -26,16 +26,19 @@ fn call_text<'a>(tool: &'a str, arguments: InnerArguments<'_>) -> Cow<'a, str> {
     }
 }
 
-fn matches(call: &InnerCall<'_>, range: &TimeRange, filters: &Filters<'_>) -> bool {
+pub fn matches(call: &InnerCall<'_>, range: &TimeRange, filters: &Filters<'_>) -> bool {
     range.contains(call.timestamp)
         && (!filters.errors || call.outcome == InnerOutcome::Error)
         && filters.tool.is_none_or(|tool| tool.matches(call.tool))
         && filters
             .call
             .is_none_or(|regex| regex.is_match(&call_text(call.tool, call.arguments)))
-        && filters
-            .result
-            .is_none_or(|regex| call.failure.is_some_and(|text| regex.is_match(text)))
+        && filters.result.is_none_or(|regex| {
+            [call.result, call.failure]
+                .into_iter()
+                .flatten()
+                .any(|text| regex.is_match(text))
+        })
 }
 
 fn scan_file(
@@ -59,7 +62,12 @@ fn scan_file(
     Ok(calls)
 }
 
-fn call_row(session_id: &str, call: &InnerCall<'_>, filters: &Filters<'_>, full: bool) -> CallRow {
+pub fn call_row(
+    session_id: &str,
+    call: &InnerCall<'_>,
+    filters: &Filters<'_>,
+    full: bool,
+) -> CallRow {
     let (arguments, arguments_bytes) = match call.arguments {
         InnerArguments::Recorded(_) => {
             let text = call_text(call.tool, call.arguments);

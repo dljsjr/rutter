@@ -1,10 +1,13 @@
 use std::path::Path;
 
 use rutter::format::Format;
-use rutter::harness::Harness;
+use rutter::harness::{
+    Harness, InnerArguments, InnerCall, InnerOutcome, InnerParent, ParentAttribution,
+};
 use rutter::query::parse_regex;
 use rutter::scope::{Location, Scope, Source, Target};
 use rutter::time::{self, TimeRange};
+use rutter::tools::inner::{call_row, matches};
 use rutter::tools::{Filters, ToolPattern, inner_tools};
 use serde_json::{Value, json};
 
@@ -430,5 +433,101 @@ fn calls_at_one_time_sort_by_session_and_keep_source_order_whatever_their_ids() 
     assert_eq!(
         call_ids(&document),
         ["second-id", "first-id", "later-record", "zulu-only"]
+    );
+}
+
+/// A call as the Codex reader gives it: it records the output, and infers the parent.
+fn command<'a>(result: Option<&'a str>, failure: Option<&'a str>) -> InnerCall<'a> {
+    InnerCall {
+        record_id: "42",
+        call_id: "exec-garden",
+        timestamp: "2026-01-03T09:00:00.000Z",
+        tool: "exec_command",
+        parent: Some(InnerParent {
+            call_id: "call_garden_cat",
+            entry_id: "21",
+            attribution: ParentAttribution::Inferred,
+        }),
+        outcome: InnerOutcome::Error,
+        arguments: InnerArguments::Recorded(r#"["cat","garden-notes.txt"]"#),
+        result,
+        failure,
+    }
+}
+
+#[test]
+fn the_result_filter_matches_recorded_output_or_failure_text_each_on_its_own() {
+    let range = TimeRange::default();
+    for (pattern, result, failure, expected) in [
+        ("No such file", Some("cat: No such file"), None, true),
+        ("No such file", Some("quiet"), Some("No such file"), true),
+        ("No such file", Some("quiet"), None, false),
+        ("quietNo", Some("quiet"), Some("No such file"), false),
+        ("garden", Some("quiet"), None, false),
+        ("quiet", None, None, false),
+    ] {
+        let regex = parse_regex(pattern).unwrap();
+        let filters = Filters {
+            result: Some(&regex),
+            ..unfiltered()
+        };
+        assert_eq!(
+            matches(&command(result, failure), &range, &filters),
+            expected,
+            "{pattern} {result:?} {failure:?}"
+        );
+    }
+}
+
+fn typed_row(call: &InnerCall<'_>, filters: &Filters<'_>) -> Value {
+    serde_json::to_value(call_row("session", call, filters, false)).unwrap()
+}
+
+#[test]
+fn a_row_keeps_empty_output_empty_and_unrecorded_values_null() {
+    let silent = typed_row(&command(Some(""), None), &unfiltered());
+    assert_eq!(silent["result"], "");
+    assert_eq!(silent["failure"], Value::Null);
+    assert_eq!(
+        silent["parent"],
+        json!({"call_id": "call_garden_cat", "entry_id": "21", "attribution": "inferred"})
+    );
+    let search = InnerCall {
+        tool: "web.search",
+        parent: None,
+        outcome: InnerOutcome::Unknown,
+        arguments: InnerArguments::Missing,
+        ..command(None, None)
+    };
+    let unrecorded = typed_row(&search, &unfiltered());
+    assert_eq!(unrecorded["outcome"], "unknown");
+    for key in [
+        "parent",
+        "arguments",
+        "arguments_bytes",
+        "result",
+        "failure",
+    ] {
+        assert_eq!(unrecorded.get(key), Some(&Value::Null), "{key}");
+    }
+}
+
+#[test]
+fn a_row_centers_the_output_on_the_result_match() {
+    let output = format!("{} SPLINTER {}", "x".repeat(200), "y".repeat(200));
+    let failure = format!("head {} tail", "z".repeat(200));
+    let regex = parse_regex("splinter").unwrap();
+    let filters = Filters {
+        result: Some(&regex),
+        ..unfiltered()
+    };
+    let row = typed_row(&command(Some(&output), Some(&failure)), &filters);
+    assert_eq!(
+        row["result"],
+        format!("…{} SPLINTER {}…", "x".repeat(59), "y".repeat(91))
+    );
+    assert_eq!(
+        row["failure"],
+        format!("head {}…{} tail", "z".repeat(75), "z".repeat(75))
     );
 }

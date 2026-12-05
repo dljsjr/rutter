@@ -1,4 +1,4 @@
-mod inner;
+pub mod inner;
 
 use std::collections::{BTreeMap, HashMap};
 
