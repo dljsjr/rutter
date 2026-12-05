@@ -610,3 +610,16 @@ const LEGACY: &str = "26/rollout-2026-11-26T08-00-00-01a21827-ef00-7000-8000-000
 fn the_older_dialect_records_no_inner_calls() {
     assert_eq!(call_ids(&fixture(LEGACY)), [""; 0]);
 }
+
+#[test]
+fn a_command_without_a_turn_has_no_parent() {
+    let command = command(3, 500, TURN, 200);
+    let unplaced = command.replace(&format!(r#""turn_id":"{TURN}","#), "");
+    assert_ne!(unplaced, command);
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &unplaced,
+    ]);
+    assert_eq!(parent, None);
+}
