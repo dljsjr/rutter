@@ -1,9 +1,32 @@
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::super::json::{Text, object};
-use super::super::{InnerArguments, InnerCall, InnerOutcome, InnerVisitor};
+use super::super::json::{Text, object, string};
+use super::super::{
+    InnerArguments, InnerCall, InnerOutcome, InnerParent, InnerVisitor, ParentAttribution,
+};
 use super::{Event, Line, OutcomeItem};
+
+/// The fields of an event that only a read of inner calls reads.
+#[derive(Deserialize)]
+struct CallEvent<'a> {
+    #[serde(borrow)]
+    turn_id: Option<&'a RawValue>,
+    #[serde(borrow)]
+    started_at_ms: Option<&'a RawValue>,
+}
+
+impl CallEvent<'_> {
+    fn parent<'s>(&self, scripts: &'s Scripts) -> Option<InnerParent<'s>> {
+        let turn = self.turn_id.and_then(string)?;
+        let started = Timestamp::from_millisecond(self.started_at_ms?.get().parse().ok()?).ok()?;
+        scripts.only_running_at(&turn, started)
+    }
+}
 
 /// The fields of a turn item that only an inner call reads.
 #[derive(Deserialize)]
@@ -12,12 +35,98 @@ struct CallItem<'a> {
     command: Option<&'a RawValue>,
 }
 
-pub(super) fn emit(line: &Line<'_>, line_number: u64, visit: &mut InnerVisitor<'_>) {
-    let Some(event) = line.payload.and_then(object::<Event<'_>>) else {
+/// Where each `exec` call of a session is and when it ran, by turn.
+#[derive(Default)]
+pub(super) struct Scripts {
+    current_turn: Option<String>,
+    turns: HashMap<String, Vec<Script>>,
+}
+
+struct Script {
+    call_id: String,
+    entry_id: String,
+    started: Timestamp,
+    /// The first output of the call, or else the end of its turn.
+    ended: Option<Timestamp>,
+}
+
+impl Scripts {
+    pub(super) fn called(&mut self, call_id: &str, entry: u64, timestamp: &str) {
+        if let (Some(turn), Ok(started)) = (&self.current_turn, timestamp.parse()) {
+            self.turns.entry(turn.clone()).or_default().push(Script {
+                call_id: call_id.to_owned(),
+                entry_id: entry.to_string(),
+                started,
+                ended: None,
+            });
+        }
+    }
+
+    pub(super) fn returned(&mut self, call_id: &str, timestamp: &str) {
+        let script = self
+            .current_turn
+            .as_ref()
+            .and_then(|turn| self.turns.get_mut(turn))
+            .into_iter()
+            .flatten()
+            .find(|script| script.call_id == call_id && script.ended.is_none());
+        if let Some(script) = script {
+            script.ended = timestamp.parse().ok();
+        }
+    }
+
+    fn turn_ended(&mut self, turn: &str, timestamp: &str) {
+        for script in self.turns.get_mut(turn).into_iter().flatten() {
+            script.ended = script.ended.or_else(|| timestamp.parse().ok());
+        }
+    }
+
+    /// The `exec` call of the turn that ran at this time, when only one did.
+    fn only_running_at(&self, turn: &str, time: Timestamp) -> Option<InnerParent<'_>> {
+        let mut running = self.turns.get(turn)?.iter().filter(|script| {
+            script.started <= time && script.ended.is_none_or(|ended| time <= ended)
+        });
+        let (script, None) = (running.next()?, running.next()) else {
+            return None;
+        };
+        Some(InnerParent {
+            call_id: &script.call_id,
+            entry_id: &script.entry_id,
+            attribution: ParentAttribution::Inferred,
+        })
+    }
+}
+
+pub(super) fn event(
+    line: &Line<'_>,
+    line_number: u64,
+    scripts: &mut Scripts,
+    visit: &mut InnerVisitor<'_>,
+) {
+    let Some(payload) = line.payload else {
         return;
     };
-    if event.kind.is_none_or(|Text(kind)| kind != "item_completed") {
+    let (Some(event), Some(times)) = (
+        object::<Event<'_>>(payload),
+        object::<CallEvent<'_>>(payload),
+    ) else {
         return;
+    };
+    match event.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+        Some("task_started") => {
+            scripts.current_turn = times.turn_id.and_then(string).map(Cow::into_owned);
+            return;
+        }
+        Some("task_complete" | "turn_aborted") => {
+            if let (Some(turn), Some(Text(timestamp))) =
+                (times.turn_id.and_then(string), &line.timestamp)
+            {
+                scripts.turn_ended(&turn, timestamp);
+            }
+            return;
+        }
+        Some("item_completed") => {}
+        _ => return,
     }
     let (Some(Text(timestamp)), Some(raw)) = (&line.timestamp, event.item) else {
         return;
@@ -42,7 +151,7 @@ pub(super) fn emit(line: &Line<'_>, line_number: u64, visit: &mut InnerVisitor<'
         call_id: &call_id,
         timestamp,
         tool: "exec_command",
-        parent: None,
+        parent: times.parent(scripts),
         outcome,
         arguments: fields.command.map_or(InnerArguments::Missing, |command| {
             InnerArguments::Recorded(command.get())

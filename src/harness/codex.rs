@@ -608,6 +608,8 @@ pub(super) struct Reader {
     /// The open `exec` calls, oldest first. The outcomes of the calls that a
     /// script makes carry ids of their own, so they belong to the latest one.
     scripts: Vec<String>,
+    /// Filled only for a read of inner calls.
+    script_times: inner::Scripts,
 }
 
 /// A tool call whose output has not come yet, and what its outcomes recorded.
@@ -854,11 +856,11 @@ impl Reader {
         };
         match line.kind.0.as_ref() {
             "session_meta" => self.session_meta(line.payload),
-            "response_item" => self.response_item(&line, visit),
+            "response_item" => self.response_item(&line, inner.is_some(), visit),
             "event_msg" => {
                 self.event(&line, visit);
                 if let Some(inner) = inner {
-                    inner::emit(&line, self.line_number, inner);
+                    inner::event(&line, self.line_number, &mut self.script_times, inner);
                 }
             }
             "compacted" => {
@@ -874,7 +876,7 @@ impl Reader {
         }
     }
 
-    fn response_item(&mut self, line: &Line<'_>, visit: &mut impl FnMut(Row<'_>)) {
+    fn response_item(&mut self, line: &Line<'_>, inner: bool, visit: &mut impl FnMut(Row<'_>)) {
         let (Some(Text(timestamp)), Some(item)) =
             (&line.timestamp, line.payload.and_then(object::<Item<'_>>))
         else {
@@ -899,6 +901,9 @@ impl Reader {
                         );
                         if script {
                             self.scripts.push(id.to_string());
+                            if inner {
+                                self.script_times.called(id, ordinal, timestamp);
+                            }
                         }
                     }
                 }
@@ -909,6 +914,9 @@ impl Reader {
                 texts,
                 script_failed,
             }) => {
+                if let (true, Some(call_id)) = (inner, call_id.as_deref()) {
+                    self.script_times.returned(call_id, timestamp);
+                }
                 let pending = call_id
                     .as_deref()
                     .and_then(|call_id| {

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use rutter::harness::{Harness, InnerArguments, InnerCall, InnerOutcome};
+use rutter::harness::{
+    Harness, InnerArguments, InnerCall, InnerOutcome, InnerParent, ParentAttribution,
+};
 
 const META: &str = r#"{"timestamp":"2026-12-03T00:14:36.042Z","ordinal":0,"type":"session_meta","payload":{"session_id":"01a00000-0000-7000-8000-000000000001","id":"01a00000-0000-7000-8000-000000000001","timestamp":"2026-12-03T00:14:35.773Z","cwd":"/work/harbor","originator":"codex_exec","cli_version":"0.172.0","base_instructions":{"text":"Base instructions."},"history_mode":"paginated"}}"#;
 
@@ -115,4 +117,273 @@ fn a_record_without_an_ordinal_is_named_by_its_line_number() {
     )
     .replace(r#""ordinal":20,"#, "");
     only_call(&[META, &command], |call| assert_eq!(call.record_id, "2"));
+}
+
+const TURN: &str = "01a00000-0000-7000-8000-0000000000a1";
+
+/// The time `ms` milliseconds after 2026-12-03T00:14:40Z, as a line writes it.
+fn time(ms: u64) -> String {
+    format!("2026-12-03T00:14:{:02}.{:03}Z", 40 + ms / 1000, ms % 1000)
+}
+
+/// The same time as `time`, as an item event writes it.
+fn epoch_ms(ms: u64) -> u64 {
+    1_796_256_880_000 + ms
+}
+
+fn line(ordinal: u32, ms: u64, kind: &str, payload: String) -> String {
+    format!(
+        r#"{{"timestamp":"{}","ordinal":{ordinal},"type":"{kind}","payload":{payload}}}"#,
+        time(ms)
+    )
+}
+
+fn turn_started(ordinal: u32, ms: u64, turn: &str) -> String {
+    let payload = format!(r#"{{"type":"task_started","turn_id":"{turn}"}}"#);
+    line(ordinal, ms, "event_msg", payload)
+}
+
+fn exec_call(ordinal: u32, ms: u64, id: &str) -> String {
+    let payload = format!(
+        r#"{{"type":"custom_tool_call","status":"completed","call_id":"{id}","name":"exec","input":"text(1)\n"}}"#
+    );
+    line(ordinal, ms, "response_item", payload)
+}
+
+fn exec_output(ordinal: u32, ms: u64, id: &str) -> String {
+    let payload = format!(
+        r#"{{"type":"custom_tool_call_output","call_id":"{id}","output":"Script completed\n"}}"#
+    );
+    line(ordinal, ms, "response_item", payload)
+}
+
+fn command(ordinal: u32, ms: u64, turn: &str, started: u64) -> String {
+    let payload = format!(
+        r#"{{"type":"item_completed","turn_id":"{turn}","item":{{"type":"CommandExecution","id":"exec-1","command":["true"],"status":"completed"}},"started_at_ms":{},"completed_at_ms":{}}}"#,
+        epoch_ms(started),
+        epoch_ms(ms)
+    );
+    line(ordinal, ms, "event_msg", payload)
+}
+
+/// The script call and the entry that the only inner call is linked to.
+fn parent_of(lines: &[&String]) -> Option<(String, String)> {
+    let lines: Vec<&str> = std::iter::once(META)
+        .chain(lines.iter().map(|line| line.as_str()))
+        .collect();
+    let mut found = None;
+    only_call(&lines, |call| {
+        found = call.parent.map(|parent| {
+            assert_eq!(parent.attribution, ParentAttribution::Inferred);
+            (parent.call_id.to_owned(), parent.entry_id.to_owned())
+        });
+    });
+    found
+}
+
+fn linked(call_id: &str, entry_id: &str) -> Option<(String, String)> {
+    Some((call_id.to_owned(), entry_id.to_owned()))
+}
+
+#[test]
+fn a_command_that_starts_during_an_exec_call_has_it_as_inferred_parent() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &command(3, 500, TURN, 200),
+        &exec_output(4, 600, "call_a"),
+    ]);
+    assert_eq!(parent, linked("call_a", "2"));
+}
+
+#[test]
+fn a_command_that_starts_after_the_first_output_of_an_exec_call_has_no_parent() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &exec_output(3, 300, "call_a"),
+        &command(4, 500, TURN, 400),
+    ]);
+    assert_eq!(parent, None);
+}
+
+#[test]
+fn a_command_that_starts_while_two_exec_calls_run_has_no_parent() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &exec_call(3, 150, "call_b"),
+        &command(4, 500, TURN, 200),
+        &exec_output(5, 600, "call_a"),
+        &exec_output(6, 700, "call_b"),
+    ]);
+    assert_eq!(parent, None);
+}
+
+const NEXT_TURN: &str = "01a00000-0000-7000-8000-0000000000a2";
+
+#[test]
+fn a_command_is_not_linked_to_an_exec_call_of_another_turn() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &turn_started(3, 200, NEXT_TURN),
+        &command(4, 500, NEXT_TURN, 400),
+    ]);
+    assert_eq!(parent, None);
+}
+
+fn turn_ended(ordinal: u32, ms: u64, kind: &str, turn: &str) -> String {
+    let payload = format!(r#"{{"type":"{kind}","turn_id":"{turn}"}}"#);
+    line(ordinal, ms, "event_msg", payload)
+}
+
+#[test]
+fn an_exec_call_without_output_stops_at_the_end_of_its_turn() {
+    for end in ["task_complete", "turn_aborted"] {
+        let parent = parent_of(&[
+            &turn_started(1, 0, TURN),
+            &exec_call(2, 100, "call_a"),
+            &turn_ended(3, 300, end, TURN),
+            &command(4, 500, TURN, 400),
+        ]);
+        assert_eq!(parent, None, "{end}");
+    }
+}
+
+#[test]
+fn only_the_first_output_of_an_exec_call_ends_it() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &exec_output(3, 200, "call_a"),
+        &exec_output(4, 600, "call_a"),
+        &command(5, 700, TURN, 400),
+    ]);
+    assert_eq!(parent, None);
+}
+
+#[test]
+fn a_command_written_during_a_later_turn_is_linked_by_its_start_and_its_own_turn() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &exec_output(3, 200, "call_a"),
+        &turn_ended(4, 250, "task_complete", TURN),
+        &turn_started(5, 300, NEXT_TURN),
+        &exec_call(6, 400, "call_b"),
+        &command(7, 500, TURN, 150),
+        &exec_output(8, 600, "call_b"),
+    ]);
+    assert_eq!(parent, linked("call_a", "2"));
+}
+
+#[test]
+fn a_command_that_starts_during_an_exec_call_that_still_runs_is_linked_to_it() {
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &exec_call(2, 100, "call_a"),
+        &command(3, 500, TURN, 200),
+    ]);
+    assert_eq!(parent, linked("call_a", "2"));
+}
+
+#[test]
+fn the_interval_of_an_exec_call_includes_its_call_and_its_end() {
+    for started in [100, 300] {
+        let parent = parent_of(&[
+            &turn_started(1, 0, TURN),
+            &exec_call(2, 100, "call_a"),
+            &exec_output(3, 300, "call_a"),
+            &command(4, 500, TURN, started),
+        ]);
+        assert_eq!(parent, linked("call_a", "2"), "{started}");
+    }
+}
+
+#[test]
+fn a_command_without_a_readable_start_time_has_no_parent() {
+    let command = command(3, 500, TURN, 200);
+    for start in [r#""started_at_ms":"soon","#, ""] {
+        let unreadable = command.replace(&format!(r#""started_at_ms":{},"#, epoch_ms(200)), start);
+        assert_ne!(unreadable, command);
+        let parent = parent_of(&[
+            &turn_started(1, 0, TURN),
+            &exec_call(2, 100, "call_a"),
+            &unreadable,
+        ]);
+        assert_eq!(parent, None, "{start}");
+    }
+}
+
+#[test]
+fn a_call_other_than_exec_does_not_link_commands() {
+    let wait = exec_call(2, 100, "call_a").replace(r#""name":"exec""#, r#""name":"wait""#);
+    let parent = parent_of(&[
+        &turn_started(1, 0, TURN),
+        &wait,
+        &command(3, 500, TURN, 200),
+    ]);
+    assert_eq!(parent, None);
+}
+
+const CODE_MODE: &str = "24/rollout-2026-11-24T09-00-00-01a20e12-2580-7000-8000-000000000012.jsonl";
+const LATE: &str = "25/rollout-2026-11-25T10-00-00-01a2136f-7000-7000-8000-000000000014.jsonl";
+
+fn fixture_call(file: &str, id: &str, check: impl FnOnce(InnerCall<'_>)) {
+    let mut check = Some(check);
+    Harness::Codex
+        .read_inner(&fixture(file), |call| {
+            if call.call_id == id {
+                check.take().expect("inner call emitted twice")(call);
+            }
+        })
+        .unwrap();
+    assert!(check.is_none(), "missing inner call {id}");
+}
+
+#[test]
+fn the_failed_command_of_a_code_mode_session_is_linked_to_its_script() {
+    fixture_call(
+        CODE_MODE,
+        "exec-0e86a002-0000-4000-8000-000000000002",
+        |call| {
+            assert_eq!(
+                call,
+                InnerCall {
+                    record_id: "23",
+                    call_id: "exec-0e86a002-0000-4000-8000-000000000002",
+                    timestamp: "2026-11-24T15:00:05.478Z",
+                    tool: "exec_command",
+                    parent: Some(InnerParent {
+                        call_id: "call_garden_cat",
+                        entry_id: "21",
+                        attribution: ParentAttribution::Inferred,
+                    }),
+                    outcome: InnerOutcome::Error,
+                    arguments: InnerArguments::Recorded(
+                        r#"["/bin/zsh","-lc","cat garden-notes.txt"]"#
+                    ),
+                    result: Some("cat: garden-notes.txt: No such file or directory\n"),
+                    failure: None,
+                }
+            );
+        },
+    );
+}
+
+#[test]
+fn the_command_that_ends_after_the_interrupted_turn_is_linked_to_the_script_that_started_it() {
+    fixture_call(LATE, "exec-0e86a00e-0000-4000-8000-000000000014", |call| {
+        assert_eq!(call.record_id, "53");
+        assert_eq!(call.timestamp, "2026-11-25T16:01:29.947Z");
+        assert_eq!(
+            call.parent,
+            Some(InnerParent {
+                call_id: "call_sprinkler",
+                entry_id: "24",
+                attribution: ParentAttribution::Inferred,
+            })
+        );
+    });
 }
