@@ -165,11 +165,12 @@ With `--since` or `--until`, the last activity, the last entry, the counts and t
 ## tools
 
 ```text
-rutter tools [--errors] [--tool <PATTERN>] [--call <REGEX>] [--result <REGEX>] [--full] [--limit <N>] [SCOPE OPTIONS]
+rutter tools [--inner] [--errors] [--tool <PATTERN>] [--call <REGEX>] [--result <REGEX>] [--full] [--limit <N>] [SCOPE OPTIONS]
 ```
 
 | Option             | Effect                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------- |
+| `--inner`          | List only the calls that ran inside tool scripts                                       |
 | `--errors`         | Only the calls that failed                                                             |
 | `--tool <PATTERN>` | Only the tools whose name matches the pattern. `*` matches any text, `?` one character |
 | `--call <REGEX>`   | Only the calls whose call text matches the regular expression                          |
@@ -179,7 +180,7 @@ rutter tools [--errors] [--tool <PATTERN>] [--call <REGEX>] [--result <REGEX>] [
 
 `tools` also takes the [scope options](#scope-options). `--tool` ignores case, so `--tool bash` matches both `bash` and `Bash`.
 
-`--call` and `--result` follow the regex rules of [`search`](#matching-and-ranking). The call text is the tool name, a space and the arguments as JSON, as `search --kinds tool_call` shows it. A call without a result never matches `--result`. With both options, a call must match both. So `--tool bash --call '\bjj\b' --result 'working copy is stale'` lists the jj commands that stopped with that error, whatever their outcome.
+`--call` and `--result` follow the regex rules of [`search`](#matching-and-ranking). For rules specific to `--inner`, see [Inner calls](#inner-calls). The call text is the tool name, a space and the arguments as JSON, as `search --kinds tool_call` shows it. A call without a result never matches `--result`. With both options, a call must match both. So `--tool bash --call '\bjj\b' --result 'working copy is stale'` lists the jj commands that stopped with that error, whatever their outcome.
 
 Each call has one of three outcomes:
 
@@ -191,7 +192,7 @@ Each call has one of three outcomes:
 
 rutter takes the outcome from the harness and does not read it from the text. The `bash` tool of pi marks every command that exits with a status other than zero, so a `grep` that finds nothing is a failure.
 
-Some tools run other tools from inside one call: pi's `codemode` and Codex's `exec`, which run a script. The harness records a failure of a call inside the script, and rutter marks the result of the script as failed when one of them failed. The failure text of each failed inner call follows the output of the script as one more block of the result, so `--full` shows it and a `tool_result` search finds it. The inner calls are not rows of their own. [Codex sessions](harnesses.md#tool-calls-in-code-mode) describes the Codex rules.
+Some tools run other tools from inside one call: pi's `codemode` and Codex's `exec`, which run a script. The harness records a failure of a call inside the script, and rutter marks the result of the script as failed when one of them failed. The failure text of each failed inner call follows the output of the script as one more block of the result, so `--full` shows it and a `tool_result` search finds it. Without `--inner`, the script is one row. [Codex sessions](harnesses.md#tool-calls-in-code-mode) describes the Codex rules.
 
 The calls come newest first. A call is in the time range by its own time. Its result belongs to it even when the result comes after `--until`.
 
@@ -219,6 +220,16 @@ The first line of a call gives its rank, timestamp, tool, outcome, session id, e
 With `--full`, the second line and the lines after it hold the complete arguments, and a `result <ENTRY>:` line comes before the complete text of the result. A result with more than one text block has a blank line between the blocks. Each line has an indent of four spaces. A result can be very long: write `--full` output to a file, or keep `--limit` small.
 
 After the calls come the count, the number of calls for each tool, and the [Scope line](#the-scope-line). Under `--errors`, the count names `failed calls`.
+
+### Inner calls
+
+`tools --inner` lists individual calls inside pi's `codemode` and Codex's `exec`. It does not list the outer scripts. `--nested` still selects sub-agent session files. It does not select calls inside scripts.
+
+`--call` matches the tool name followed by a space and the recorded arguments. If the arguments are unavailable, it matches only the name. `--result` matches the recorded output or failure text separately. `--errors` selects `error`, not `unfinished` or `unknown`. An `unfinished` call did not end before pi recorded it. `unknown` means that Codex did not record an outcome.
+
+The time of an inner call is the time of its record, not its start time. `record_id` names the record. To open a conversation around the script with `show`, use the row's `session_id` and `parent.entry_id`, not `record_id`. Pi records the parent on the result. Codex does not record the parent ID, so rutter labels a link from start time as `inferred`. If there is no link, `parent` is `null`.
+
+Pi records arguments, outcomes, and failure text, but not inner output. It can omit large arguments and record only their byte count. In a document, `result` and `failure` are separate. A missing value is `null`. Empty recorded output is `""`. Codex's [code-mode records](harnesses.md#tool-calls-in-code-mode) describe what it keeps. Claude Code does not give inner rows.
 
 ## skill
 
@@ -332,15 +343,16 @@ Scope: 12 sessions; harness pi; excluding /private/*, /Users/me/tmp/*.
 
 `--format json` and `--format toon` print the result of a command as one document instead of text. TOON is a compact form of JSON for language models. Errors stay plain text on standard error.
 
-A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`. Each command has its own number: `2` for `tools`, and `1` for the other commands. The number changes if a release renames or removes a key of that command, or changes the meaning of a value. A new key does not change the number.
+A document holds the same facts as the text. Each document contains all the keys, and a missing value is `null`. Each document starts with `schema_version`. The ordinary `tools` report uses version `2`. The inner report and the other commands use version `1`. The number changes if a release renames or removes a key of that report, or changes the meaning of a value. A new key does not change the number.
 
-| Command         | Keys                                                                                                                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                             |
-| `sessions`      | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`   |
-| `show`          | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)               |
-| `tools`         | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope` |
-| `skill install` | `schema_version`, `installations` (`destination`, `outcome`)                                                                                                                             |
+| Command         | Keys                                                                                                                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`        | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                                                                                          |
+| `sessions`      | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`                                                                |
+| `show`          | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                                                                            |
+| `tools`         | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope`                                                              |
+| `tools --inner` | `schema_version`, `calls` (`session_id`, `record_id`, `call_id`, `timestamp`, `tool`, `outcome`, `parent` (`call_id`, `entry_id`, `attribution`), `arguments`, `arguments_bytes`, `result`, `failure`), `total`, `by_tool` (`tool`, `count`), `scope` |
+| `skill install` | `schema_version`, `installations` (`destination`, `outcome`)                                                                                                                                                                                          |
 
 `total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`. A `kind` in a hit or a block can also be `error`, and a `show` document lists it in `kinds` by default. A `show` entry's `boundary` is `null`, or for a mark an object with `kind`, `compaction` or `branch_summary`, and `entry_id`, the entry that a compaction mark names. `entry_id` is `null` for a branch summary and for a compaction that kept no entry.
 

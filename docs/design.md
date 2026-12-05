@@ -72,7 +72,7 @@ pi and Claude Code keep one folder for each working directory, so rutter selects
 
 ## Failures inside script calls
 
-Some agents run tools from inside a script: one tool call runs a JavaScript program, and the program runs commands, edits files and calls other tools. pi calls this tool `codemode`, and Codex runs all tools this way with most models. The harness records the outcome of each call inside the script. A script can catch a failed command and finish normally, so its own result can look successful while a command in it failed. rutter marks the script's result as failed when the harness recorded a failure inside it, and adds the failure text to the result. That way `tools --errors` finds the failure, and the snippet of the result ends with its text. The calls inside a script aren't rows of their own, because pi records their arguments but not their results.
+Some agents run tools from inside a script: one tool call runs a JavaScript program, and the program runs commands, edits files and calls other tools. pi calls this tool `codemode`, and Codex runs all tools this way with most models. The harness records the outcome of each call inside the script. A script can catch a failed command and finish normally, so its own result can look successful while a command in it failed. rutter marks the script's result as failed when the harness recorded a failure inside it, and adds the failure text to the result. That way `tools --errors` finds the failure, and the snippet of the result ends with its text. When you want the specific call, `tools --inner` lists the records inside scripts instead. This is a separate view so it doesn't count the same work twice or change what rutter finds in conversation searches. Pi never records the inner output. Codex records output for some calls, but not a parent call ID, so rutter can only infer a link. The report keeps those differences visible.
 
 ## Output for agents
 
@@ -82,7 +82,7 @@ The document and the text come from the same value inside rutter, so they can't 
 
 ## One set of commands for every harness
 
-Each harness writes its own file format, and all knowledge of a format lives in one place in the code. There, a harness reader turns each file into rows of three shared kinds: entries, text blocks and the session. The commands read only those rows, so a new harness needs a new reader and no change to the commands.
+Each harness writes its own file format, and all knowledge of a format lives in one place in the code. There, a harness reader turns each file into a shared set of rows: entries, text blocks, inner calls and session metadata. The commands read only those rows, so a new harness needs a new reader and no change to the commands.
 
 ## The skill inside the binary
 

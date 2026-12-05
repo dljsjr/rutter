@@ -155,6 +155,10 @@ rutter does not read the system prompt, the tool list, token counts or settings,
 
 With the models that Codex offers to a ChatGPT login, the model runs every tool from a JavaScript script: one tool call named `exec`. The script runs shell commands, edits files and searches the web. rutter reads the script as the call and the output of the script as its result. The result is a failure when Codex recorded that a command or an edit in the script failed, or when the output starts with `Script failed`, which Codex writes when the script stops with an error. The failure text of each failed command follows the output of the script as one more block of the result. A shell command whose script handled its failure still counts, as a failed `bash` call counts in pi. Codex versions before 0.147 do not record the outcome of shell commands in a script, so rutter cannot mark them.
 
+With `tools --inner`, rutter reads the individual completion records that Codex writes for shell commands, file changes, MCP calls and web searches. It shows the command array for a shell command and the recorded changes for a patch, not the patch input. It does not reconstruct missing calls from the script or its output. Older files without these completion records give no inner rows.
+
+Codex does not write the parent call ID on a completion record. If the inner call's start time matches one script interval in the same turn, rutter links to that script and marks the link as inferred. This can work even when the completion record arrives late. Without a match, rutter shows the call without a parent link.
+
 ### Imported sessions
 
 The Codex desktop app can import Claude Code sessions. It writes them as Codex files. Their text repeats the Claude Code session, their tool calls are text inside the assistant's replies, and every line has the time of the import. rutter reads them as ordinary Codex sessions.

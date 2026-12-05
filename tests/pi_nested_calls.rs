@@ -1,5 +1,5 @@
 use assert_cmd::Command;
-use serde_json::json;
+use serde_json::{Value, json};
 
 mod common;
 
@@ -38,6 +38,34 @@ fn errors_list_script_calls_with_a_failed_nested_call_or_an_error_flag() {
     );
     assert_eq!(report["total"], 4);
     assert_eq!(report["by_tool"], json!([{"tool": "codemode", "count": 4}]));
+}
+
+#[test]
+fn tools_inner_reports_the_failed_call_without_inventing_its_output() {
+    let document = report(rutter().args([
+        "tools",
+        "--inner",
+        "--tool",
+        "write",
+        "--errors",
+        "--result=permission denied",
+        "--full",
+    ]));
+    assert_eq!(document["schema_version"], 1);
+    assert_eq!(document["total"], 1);
+    let call = &document["calls"][0];
+    assert_eq!(call["call_id"], "toolu_pi_script_large/2");
+    assert_eq!(
+        call["parent"],
+        json!({"call_id": "toolu_pi_script_large", "entry_id": "s13", "attribution": "recorded"})
+    );
+    assert_eq!(call["arguments"], Value::Null);
+    assert_eq!(call["arguments_bytes"], 9240);
+    assert_eq!(call["result"], Value::Null);
+    assert_eq!(
+        call["failure"],
+        "EACCES: permission denied, open 'manifest.txt'"
+    );
 }
 
 #[test]

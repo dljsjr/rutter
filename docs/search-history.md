@@ -108,6 +108,14 @@ rutter tools --result 'working copy is stale' --since 2026-11-13
 rutter tools --tool bash --call '\bjj\b' --result 'working copy is stale' --since 2026-11-13
 ```
 
+To find the specific call inside a script, add `--inner`. This command finds failed shell commands inside Codex scripts, even if the script did not print their output:
+
+```sh
+rutter --harness codex tools --inner --tool exec_command --errors --result='No such file' --full
+```
+
+For pi scripts, match the same message against the recorded failure text. Pi does not record inner output. If a row shows a parent entry, use it with `show --around` to read the script in context.
+
 ## Find failed requests
 
 A request to the model can fail, for example because of a rate limit or a network error. To list the failed requests that stopped the agent, search the `error` kind:

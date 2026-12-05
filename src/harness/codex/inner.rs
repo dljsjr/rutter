@@ -5,23 +5,25 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::{Event, Line, OutcomeItem, error_message};
+use super::{Line, OutcomeItem, error_message};
 use crate::harness::json::{Text, object, string};
 use crate::harness::{
     InnerArguments, InnerCall, InnerOutcome, InnerParent, InnerVisitor, ParentAttribution,
 };
 
-/// The fields of an event that place it in a turn and in time, which only a
-/// read of inner calls reads.
 #[derive(Deserialize)]
-struct Placement<'a> {
+struct Event<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<Text<'a>>,
+    #[serde(borrow)]
+    item: Option<&'a RawValue>,
     #[serde(borrow)]
     turn_id: Option<&'a RawValue>,
     #[serde(borrow)]
     started_at_ms: Option<&'a RawValue>,
 }
 
-impl<'a> Placement<'a> {
+impl<'a> Event<'a> {
     fn turn(&self) -> Option<Cow<'a, str>> {
         self.turn_id.and_then(string)
     }
@@ -121,21 +123,15 @@ pub(super) fn event(
     intervals: &mut Intervals,
     visit: &mut InnerVisitor<'_>,
 ) {
-    let Some(payload) = line.payload else {
-        return;
-    };
-    let (Some(event), Some(placement)) = (
-        object::<Event<'_>>(payload),
-        object::<Placement<'_>>(payload),
-    ) else {
+    let Some(event) = line.payload.and_then(object::<Event<'_>>) else {
         return;
     };
     match event.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
         Some("task_started") => {
-            intervals.current_turn = placement.turn().map(Cow::into_owned);
+            intervals.current_turn = event.turn().map(Cow::into_owned);
         }
         Some("task_complete" | "turn_aborted") => {
-            if let (Some(turn), Some(Text(timestamp))) = (placement.turn(), &line.timestamp) {
+            if let (Some(turn), Some(Text(timestamp))) = (event.turn(), &line.timestamp) {
                 intervals.turn_ended(&turn, timestamp);
             }
         }
@@ -143,9 +139,9 @@ pub(super) fn event(
             let (Some(Text(timestamp)), Some(item)) = (&line.timestamp, event.item) else {
                 return;
             };
-            let parent = placement
+            let parent = event
                 .turn()
-                .zip(placement.started())
+                .zip(event.started())
                 .and_then(|(turn, started)| intervals.parent(&turn, started));
             let record_id = line.ordinal.unwrap_or(line_number).to_string();
             item_completed(item, &record_id, timestamp, parent, visit);

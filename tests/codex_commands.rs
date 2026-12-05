@@ -412,6 +412,33 @@ fn tools_errors_full_gives_the_failure_text_of_a_failed_inner_call_after_the_scr
 }
 
 #[test]
+fn tools_inner_finds_codex_output_and_names_the_inferred_script_entry() {
+    let document = run(&[
+        "tools",
+        "--inner",
+        "--tool",
+        "exec_command",
+        "--call=garden-notes\\.txt",
+        "--result=No such file",
+        "--errors",
+        "--full",
+    ]);
+    assert_eq!(document["schema_version"], 1);
+    assert_eq!(document["total"], 1);
+    let call = &document["calls"][0];
+    assert_eq!(call["session_id"], CODE_MODE);
+    assert_eq!(call["record_id"], "23");
+    assert_eq!(
+        call["parent"],
+        json!({"call_id": "call_garden_cat", "entry_id": "21", "attribution": "inferred"})
+    );
+    assert_eq!(
+        call["result"],
+        "cat: garden-notes.txt: No such file or directory\n"
+    );
+}
+
+#[test]
 fn the_result_snippet_of_a_code_mode_call_ends_with_the_failure_text_of_its_inner_call() {
     let document = run(&["tools", "--errors", "--call", "garden-notes.txt'"]);
     assert_eq!(document["total"], 1);

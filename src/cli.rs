@@ -129,6 +129,8 @@ pub enum Command {
     },
     #[command(about = "List tool calls and their outcomes, newest first")]
     Tools {
+        #[arg(long, help = "Show inner calls instead of calls to the script tool")]
+        inner: bool,
         #[arg(long, help = "Only show calls the harness marked as failed")]
         errors: bool,
         #[arg(
@@ -149,7 +151,7 @@ pub enum Command {
             long,
             value_name = "REGEX",
             value_parser = parse_regex,
-            help = "Match any result block, ignoring case unless the pattern uses (?-i)"
+            help = "Match a result block, or an inner call's output or failure text, ignoring case unless the pattern uses (?-i)"
         )]
         result: Option<Regex>,
         #[arg(

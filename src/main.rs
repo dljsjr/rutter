@@ -85,6 +85,7 @@ fn run(cli: Cli) -> Result<String, Failure> {
             rutter::sessions::sessions(&source, &scope, &range, limit, cli.format)?
         }
         Command::Tools {
+            inner,
             errors,
             tool,
             call,
@@ -100,7 +101,12 @@ fn run(cli: Cli) -> Result<String, Failure> {
                 call: call.as_ref(),
                 result: result.as_ref(),
             };
-            rutter::tools::tools(&source, &scope, &range, filters, limit, full, cli.format)?
+            let tools = if inner {
+                rutter::tools::inner_tools
+            } else {
+                rutter::tools::tools
+            };
+            tools(&source, &scope, &range, filters, limit, full, cli.format)?
         }
         Command::Search {
             keyword,

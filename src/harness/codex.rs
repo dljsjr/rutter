@@ -859,12 +859,10 @@ impl Reader {
         match line.kind.0.as_ref() {
             "session_meta" => self.session_meta(line.payload),
             "response_item" => self.response_item(&line, inner.is_some(), visit),
-            "event_msg" => {
-                self.event(&line, visit);
-                if let Some(inner) = inner {
-                    inner::event(&line, self.line_number, &mut self.intervals, inner);
-                }
-            }
+            "event_msg" => match inner {
+                Some(inner) => inner::event(&line, self.line_number, &mut self.intervals, inner),
+                None => self.event(&line, visit),
+            },
             "compacted" => {
                 // Codex replaces the model's context with a new history, not
                 // with a range of entries, so the mark keeps no entry.

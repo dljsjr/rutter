@@ -66,7 +66,7 @@ I built rutter because memory files and notes, such as Claude Code's `MEMORY.md`
 - It reads a session as the model saw it. A `show` window follows the branch that led to its entry, stops at a fork and names each branch, and marks each compaction with the first entry that the model still saw in full.
 - A window counts only the kinds of text that you select. `--kinds user,assistant --before 10` gives the ten nearest turns of the conversation, however much tool output lies between them.
 - A search reports what it skipped. `Not searched` counts the matches in thinking, tool calls, tool results and extension messages, so an empty result doesn't pass for "never discussed".
-- It finds failed tool calls, including commands that failed inside a script call, such as pi's `codemode` or Codex's `exec`, when the script itself finished normally. `tools --errors` lists them, and `--call` and `--result` match their text.
+- It finds failures inside a script even when the script finishes normally. `tools --errors` lists the failed scripts. Add `--inner` to see the individual calls that pi or Codex recorded, and use `--call` or `--result` to find one by its text.
 - It keeps nothing. It reads the session files again for every query, never changes them, and makes no network connections. On my 16 GB M4 MacBook Air, a search of 700 MB of sessions takes about a third of a second.
 - It's built for agents. Each command that reports results can print JSON or TOON, the binary carries the skill that matches it, and rutter leaves out the session that runs it, so an agent doesn't find its own question.
 
