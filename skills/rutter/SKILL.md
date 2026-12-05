@@ -91,7 +91,9 @@ Implementers' tool output lives in their transcripts, so `--nested` matters for 
    rutter --format toon tools --tool bash --call='\bcargo\b' --result='error\[E\d+\]' --since DAY --nested --limit 500
    ```
 
-   When the question is about individual calls inside a script, add `--inner`. It lists only inner calls, with the same filters. `--result` matches recorded output or failure text. A `null` result means the output is unavailable, not empty. If the row has a `parent`, use its `entry_id` with `show --around`. Say when the link is `inferred`. Use the harness reference for what the transcript records.
+   When the question is about individual calls inside a script, add `--inner`. It lists only inner calls, with the same filters. If the arguments are unavailable, `--call` matches only the tool name. Try `--result` to match recorded output or failure text.
+
+   If `result` is `null`, say that the transcript does not show what the inner call printed. Do not infer that from the outer script's output. If the row has a `parent`, use its `entry_id` with `show --around`. Say when the link is `inferred`. Use the harness reference for what the transcript records.
 
    A result can hold only part of a command's output, so match a part of the message that survives, or several parts. Count events, not calls: one result can report several, and a retry can repeat one that an earlier call reported.
 
