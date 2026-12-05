@@ -177,6 +177,14 @@ impl<'a> Excerpt<'a> {
             None => Self::Ends,
         }
     }
+
+    fn of(self, text: &str) -> String {
+        match self {
+            Self::Full => text.to_owned(),
+            Self::Ends => tools_output::ends_snippet(text),
+            Self::Match(regex) => match_snippet(text, regex),
+        }
+    }
 }
 
 fn match_snippet(text: &str, regex: &Regex) -> String {
@@ -291,22 +299,34 @@ fn read_file_calls(
         .collect())
 }
 
-fn read_calls(
-    harness: Harness,
+/// Reads the files in parallel and keeps each call with the index of its file,
+/// in the order of the files and, within a file, of its reader.
+fn scan_files<C: Send>(
     files: &[SessionFile],
-    calls: &[(usize, Call)],
-    filters: &Filters<'_>,
-    full: bool,
-) -> Result<Vec<CallRow>, Error> {
+    scan: impl Fn(&SessionFile) -> Result<Vec<C>, Error> + Sync,
+) -> Result<Vec<(usize, C)>, Error> {
+    let groups: Vec<_> = files.par_iter().map(&scan).collect();
+    let mut calls = Vec::new();
+    for (file_index, group) in groups.into_iter().enumerate() {
+        calls.extend(group?.into_iter().map(|call| (file_index, call)));
+    }
+    Ok(calls)
+}
+
+/// Reads the files of the calls again, one time each, and returns their rows in
+/// the order of the calls.
+fn read_again<C: Sync, R: Send>(
+    files: &[SessionFile],
+    calls: &[(usize, C)],
+    read: impl Fn(&SessionFile, Vec<(usize, &C)>) -> Result<Vec<(usize, R)>, Error> + Sync,
+) -> Result<Vec<R>, Error> {
     let mut by_file = BTreeMap::<_, Vec<_>>::new();
     for (index, (file_index, call)) in calls.iter().enumerate() {
         by_file.entry(*file_index).or_default().push((index, call));
     }
     let groups: Vec<_> = by_file
         .into_par_iter()
-        .map(|(file_index, calls)| {
-            read_file_calls(harness, &files[file_index], calls, filters, full)
-        })
+        .map(|(file_index, calls)| read(&files[file_index], calls))
         .collect();
     let mut rows = Vec::new();
     for group in groups {
@@ -352,14 +372,9 @@ pub fn tools(
 ) -> Result<String, Error> {
     let selection = select(source, scope)?;
     let files = &selection.files;
-    let groups: Vec<_> = files
-        .par_iter()
-        .map(|file| scan_file(source.harness, file, range, &filters))
-        .collect();
-    let mut calls = Vec::new();
-    for (file_index, group) in groups.into_iter().enumerate() {
-        calls.extend(group?.into_iter().map(|call| (file_index, call)));
-    }
+    let mut calls = scan_files(files, |file| {
+        scan_file(source.harness, file, range, &filters)
+    })?;
     calls.sort_unstable_by(|(a_file, a), (b_file, b)| {
         b.timestamp
             .cmp(&a.timestamp)
@@ -371,7 +386,9 @@ pub fn tools(
     let by_tool = count_by_tool(calls.iter().map(|(_, call)| call.tool.as_str()));
     calls.truncate(limit);
     let report = Report {
-        calls: read_calls(source.harness, files, &calls, &filters, full)?,
+        calls: read_again(files, &calls, |file, calls| {
+            read_file_calls(source.harness, file, calls, &filters, full)
+        })?,
         total,
         by_tool,
         scope: output::selection_scope(source.harness, &selection, scope, range),

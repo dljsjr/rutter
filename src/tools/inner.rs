@@ -1,16 +1,14 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
-use rayon::prelude::*;
-
-use super::{Filters, arguments, count_by_tool, select};
+use super::{Excerpt, Filters, arguments, count_by_tool, read_again, scan_files, select};
 use crate::error::Error;
 use crate::format::{self, Format};
 use crate::harness::{Harness, InnerArguments, InnerCall, InnerOutcome};
+use crate::output;
 use crate::scope::{Scope, SessionFile, Source};
 use crate::time::TimeRange;
 use crate::tools_output::inner::{CallRow, ParentRow, Report};
-use crate::{output, tools_output};
 
 /// The first read keeps only what orders, counts and finds a call again.
 struct Coordinate {
@@ -61,22 +59,17 @@ fn scan_file(
     Ok(calls)
 }
 
-fn call_row(session_id: &str, call: &InnerCall<'_>, full: bool) -> CallRow {
+fn call_row(session_id: &str, call: &InnerCall<'_>, filters: &Filters<'_>, full: bool) -> CallRow {
     let (arguments, arguments_bytes) = match call.arguments {
         InnerArguments::Recorded(_) => {
             let text = call_text(call.tool, call.arguments);
-            (Some(arguments(&text, call.tool, None, full)), None)
+            (Some(arguments(&text, call.tool, filters.call, full)), None)
         }
         InnerArguments::Omitted { bytes } => (None, Some(bytes)),
         InnerArguments::Missing => (None, None),
     };
-    let excerpt = |text: &str| {
-        if full {
-            text.to_owned()
-        } else {
-            tools_output::ends_snippet(text)
-        }
-    };
+    let excerpt = Excerpt::new(filters.result, full);
+    let output = |text| excerpt.of(text);
     CallRow {
         session_id: session_id.to_owned(),
         record_id: call.record_id.to_owned(),
@@ -91,8 +84,8 @@ fn call_row(session_id: &str, call: &InnerCall<'_>, full: bool) -> CallRow {
         }),
         arguments,
         arguments_bytes,
-        result: call.result.map(excerpt),
-        failure: call.failure.map(excerpt),
+        result: call.result.map(output),
+        failure: call.failure.map(output),
     }
 }
 
@@ -100,6 +93,7 @@ fn read_file_rows(
     harness: Harness,
     file: &SessionFile,
     calls: Vec<(usize, &Coordinate)>,
+    filters: &Filters<'_>,
     full: bool,
 ) -> Result<Vec<(usize, CallRow)>, Error> {
     let wanted: HashMap<_, _> = calls
@@ -109,32 +103,10 @@ fn read_file_rows(
     let mut rows = Vec::new();
     harness.read_inner(&file.path, |call| {
         if let Some(index) = wanted.get(&(call.record_id, call.call_id)) {
-            rows.push((*index, call_row(&file.session_id, &call, full)));
+            rows.push((*index, call_row(&file.session_id, &call, filters, full)));
         }
     })?;
     Ok(rows)
-}
-
-fn read_rows(
-    harness: Harness,
-    files: &[SessionFile],
-    calls: &[(usize, Coordinate)],
-    full: bool,
-) -> Result<Vec<CallRow>, Error> {
-    let mut by_file = BTreeMap::<_, Vec<_>>::new();
-    for (index, (file_index, call)) in calls.iter().enumerate() {
-        by_file.entry(*file_index).or_default().push((index, call));
-    }
-    let groups: Vec<_> = by_file
-        .into_par_iter()
-        .map(|(file_index, calls)| read_file_rows(harness, &files[file_index], calls, full))
-        .collect();
-    let mut rows = Vec::new();
-    for group in groups {
-        rows.extend(group?);
-    }
-    rows.sort_unstable_by_key(|(index, _)| *index);
-    Ok(rows.into_iter().map(|(_, row)| row).collect())
 }
 
 pub fn inner_tools(
@@ -148,20 +120,22 @@ pub fn inner_tools(
 ) -> Result<String, Error> {
     let selection = select(source, scope)?;
     let files = &selection.files;
-    let groups: Vec<_> = files
-        .par_iter()
-        .map(|file| scan_file(source.harness, file, range, &filters))
-        .collect();
-    let mut calls = Vec::new();
-    for (file_index, group) in groups.into_iter().enumerate() {
-        calls.extend(group?.into_iter().map(|call| (file_index, call)));
-    }
-    calls.sort_by(|(_, a), (_, b)| b.timestamp.cmp(&a.timestamp));
+    let mut calls = scan_files(files, |file| {
+        scan_file(source.harness, file, range, &filters)
+    })?;
+    // The sort is stable, so calls that tie keep the order in which the reader gave them.
+    calls.sort_by(|(a_file, a), (b_file, b)| {
+        b.timestamp
+            .cmp(&a.timestamp)
+            .then_with(|| files[*a_file].session_id.cmp(&files[*b_file].session_id))
+    });
     let total = calls.len();
     let by_tool = count_by_tool(calls.iter().map(|(_, call)| call.tool.as_str()));
     calls.truncate(limit);
     let report = Report {
-        calls: read_rows(source.harness, files, &calls, full)?,
+        calls: read_again(files, &calls, |file, calls| {
+            read_file_rows(source.harness, file, calls, &filters, full)
+        })?,
         total,
         by_tool,
         scope: output::selection_scope(source.harness, &selection, scope, range),

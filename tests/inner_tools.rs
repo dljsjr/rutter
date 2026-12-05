@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use rutter::format::Format;
 use rutter::harness::Harness;
 use rutter::query::parse_regex;
@@ -326,5 +328,107 @@ fn full_keeps_the_recorded_text_with_its_line_breaks() {
     assert_eq!(
         call["failure"],
         "grep: berths.txt: No such file or directory\n\n\nCommand exited with code 2"
+    );
+}
+
+fn write_rows(root: &Path, file: &str, rows: &[Value]) {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text = rows
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(path, text).unwrap();
+}
+
+/// A pi tool result whose script made the given inner calls.
+fn script_result(entry: &str, timestamp: &str, calls: Value) -> Value {
+    json!({"type": "message", "id": entry, "timestamp": timestamp,
+        "message": {"role": "toolResult", "toolCallId": format!("script-{entry}"),
+            "content": "done", "nestedCalls": {"calls": calls, "complete": true}}})
+}
+
+fn failed_inner(id: &str, name: &str, arguments: Value, error: &str) -> Value {
+    json!({"id": id, "name": name, "status": "error", "arguments": arguments, "error": error})
+}
+
+#[test]
+fn excerpts_center_on_their_own_filter_match_and_otherwise_keep_the_start_or_both_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let a = |count| "a".repeat(count);
+    let b = |count| "b".repeat(count);
+    let x = |count| "x".repeat(count);
+    let y = |count| "y".repeat(count);
+    write_rows(
+        root.path(),
+        "project/session.jsonl",
+        &[script_result(
+            "r1",
+            "2026-01-03T09:00:00.000Z",
+            json!([failed_inner(
+                "script-r1/1",
+                "bash",
+                json!({"command": format!("echo {} NEEDLE {}", a(200), b(200))}),
+                &format!("head {} SPLINTER {} tail", x(200), y(200)),
+            )]),
+        )],
+    );
+    let source = source(Harness::Pi, root.path().to_str().unwrap());
+    let start_of_arguments = format!(r#"{{"command":"echo {}…"#, a(143));
+    let ends_of_failure = format!("head {}…{} tail", x(75), y(75));
+
+    let plain = report(&source, unfiltered(), 20, false);
+    assert_eq!(plain["calls"][0]["arguments"], start_of_arguments);
+    assert_eq!(plain["calls"][0]["failure"], ends_of_failure);
+
+    let needle = parse_regex("needle").unwrap();
+    let filters = Filters {
+        call: Some(&needle),
+        ..unfiltered()
+    };
+    let by_call = report(&source, filters, 20, false);
+    assert_eq!(
+        by_call["calls"][0]["arguments"],
+        format!("…{} NEEDLE {}…", a(59), b(93))
+    );
+    assert_eq!(by_call["calls"][0]["failure"], ends_of_failure);
+
+    let splinter = parse_regex("splinter").unwrap();
+    let filters = Filters {
+        result: Some(&splinter),
+        ..unfiltered()
+    };
+    let by_result = report(&source, filters, 20, false);
+    assert_eq!(by_result["calls"][0]["arguments"], start_of_arguments);
+    assert_eq!(
+        by_result["calls"][0]["failure"],
+        format!("…{} SPLINTER {}…", x(59), y(91))
+    );
+}
+
+#[test]
+fn calls_at_one_time_sort_by_session_and_keep_source_order_whatever_their_ids() {
+    let root = tempfile::tempdir().unwrap();
+    let time = "2026-01-03T09:00:00.000Z";
+    let call = |id: &str| failed_inner(id, "bash", json!({}), "failed");
+    write_rows(
+        root.path(),
+        "a/2026_zulu.jsonl",
+        &[script_result("r1", time, json!([call("zulu-only")]))],
+    );
+    write_rows(
+        root.path(),
+        "b/2026_alpha.jsonl",
+        &[
+            script_result("z9", time, json!([call("second-id"), call("first-id")])),
+            script_result("a1", time, json!([call("later-record")])),
+        ],
+    );
+    let source = source(Harness::Pi, root.path().to_str().unwrap());
+    let document = report(&source, unfiltered(), 20, false);
+    assert_eq!(
+        call_ids(&document),
+        ["second-id", "first-id", "later-record", "zulu-only"]
     );
 }
