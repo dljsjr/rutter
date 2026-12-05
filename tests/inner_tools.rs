@@ -531,3 +531,72 @@ fn a_row_centers_the_output_on_the_result_match() {
         format!("head {}…{} tail", "z".repeat(75), "z".repeat(75))
     );
 }
+
+#[test]
+fn successful_and_unfinished_outcomes_are_reported_as_pi_recorded_them() {
+    let document = report(&pi_nested(), unfiltered(), 20, false);
+    for (call_id, outcome) in [
+        ("toolu_pi_script_early/1", "ok"),
+        ("toolu_pi_script_early/2", "unfinished"),
+    ] {
+        assert_eq!(row(&document, call_id)["outcome"], outcome);
+    }
+}
+
+#[test]
+fn the_scope_rules_choose_the_sessions_whose_inner_calls_are_listed() {
+    let root = tempfile::tempdir().unwrap();
+    let session = |id: &str, call: &str| {
+        [
+            json!({"type": "session", "id": id, "timestamp": "2026-01-03T09:00:00.000Z",
+                "cwd": "/project"}),
+            script_result(
+                "r1",
+                "2026-01-03T09:00:01.000Z",
+                json!([failed_inner(call, "bash", json!({}), "failed")]),
+            ),
+        ]
+    };
+    write_rows(
+        root.path(),
+        "project/2026_parent.jsonl",
+        &session("parent", "from-parent"),
+    );
+    write_rows(
+        root.path(),
+        "project/2026_parent/worker/child.jsonl",
+        &session("child", "from-child"),
+    );
+    let source = source(Harness::Pi, root.path().to_str().unwrap());
+    let scoped = |scope: Scope| {
+        let text = inner_tools(
+            &source,
+            &scope,
+            &TimeRange::default(),
+            unfiltered(),
+            20,
+            false,
+            Format::Json,
+        )
+        .unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    assert_eq!(call_ids(&scoped(everything())), ["from-parent"]);
+    let nested = Scope {
+        nested: true,
+        ..everything()
+    };
+    assert_eq!(call_ids(&scoped(nested)), ["from-parent", "from-child"]);
+    let child = Scope {
+        target: Target::Session("parent/worker/child".into()),
+        ..everything()
+    };
+    assert_eq!(call_ids(&scoped(child)), ["from-child"]);
+    let from_inside = Scope {
+        active: vec!["parent".into()],
+        ..everything()
+    };
+    let document = scoped(from_inside);
+    assert_eq!(document["total"], 0);
+    assert_eq!(document["scope"]["active_excluded"], true);
+}
