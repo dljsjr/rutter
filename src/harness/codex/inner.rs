@@ -33,6 +33,8 @@ impl CallEvent<'_> {
 struct CallItem<'a> {
     #[serde(borrow)]
     command: Option<&'a RawValue>,
+    #[serde(borrow)]
+    changes: Option<&'a RawValue>,
 }
 
 /// Where each `exec` call of a session is and when it ran, by turn.
@@ -97,6 +99,22 @@ impl Scripts {
     }
 }
 
+/// What a patch printed, on either stream.
+fn printed<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Option<Text<'a>> {
+    match (stdout, stderr) {
+        (Some(Text(mut printed)), Some(Text(stderr))) => {
+            if !stderr.is_empty() {
+                if !printed.is_empty() && !printed.ends_with('\n') {
+                    printed.to_mut().push('\n');
+                }
+                printed.to_mut().push_str(&stderr);
+            }
+            Some(Text(printed))
+        }
+        (stdout, stderr) => stdout.or(stderr),
+    }
+}
+
 pub(super) fn event(
     line: &Line<'_>,
     line_number: u64,
@@ -145,16 +163,25 @@ pub(super) fn event(
         return;
     };
     let record_id = line.ordinal.unwrap_or(line_number).to_string();
-    let result = item.aggregated_output.map(|Text(output)| output);
+    let (tool, arguments, result) = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+        Some("CommandExecution") => ("exec_command", fields.command, item.aggregated_output),
+        Some("FileChange") => (
+            "apply_patch",
+            fields.changes,
+            printed(item.stdout, item.stderr),
+        ),
+        _ => return,
+    };
+    let result = result.map(|Text(text)| text);
     visit(InnerCall {
         record_id: &record_id,
         call_id: &call_id,
         timestamp,
-        tool: "exec_command",
+        tool,
         parent: times.parent(scripts),
         outcome,
-        arguments: fields.command.map_or(InnerArguments::Missing, |command| {
-            InnerArguments::Recorded(command.get())
+        arguments: arguments.map_or(InnerArguments::Missing, |arguments| {
+            InnerArguments::Recorded(arguments.get())
         }),
         result: result.as_deref(),
         failure: None,

@@ -387,3 +387,103 @@ fn the_command_that_ends_after_the_interrupted_turn_is_linked_to_the_script_that
         );
     });
 }
+
+#[test]
+fn an_item_of_a_type_without_inner_calls_gives_none() {
+    let item = completed(r#"{"type":"DynamicToolCall","id":"exec-1","status":"completed"}"#);
+    assert_eq!(call_ids(rollout(&[META, &item]).path()), [""; 0]);
+}
+
+#[test]
+fn a_file_change_is_an_apply_patch_call_with_its_changes_and_what_it_printed() {
+    only_item(
+        r#"{"type":"FileChange","id":"exec-1","changes":{"/work/harbor/tide.txt":{"type":"add","content":"high\n"}},"status":"completed","stdout":"Success. Updated the following files:\nA tide.txt\n","stderr":""}"#,
+        |call| {
+            assert_eq!(call.tool, "apply_patch");
+            assert_eq!(
+                call.arguments,
+                InnerArguments::Recorded(
+                    r#"{"/work/harbor/tide.txt":{"type":"add","content":"high\n"}}"#
+                )
+            );
+            assert_eq!(call.outcome, InnerOutcome::Ok);
+            assert_eq!(
+                call.result,
+                Some("Success. Updated the following files:\nA tide.txt\n")
+            );
+            assert_eq!(call.failure, None);
+        },
+    );
+}
+
+fn file_change(streams: &str, check: impl FnOnce(InnerCall<'_>)) {
+    only_item(
+        &format!(r#"{{"type":"FileChange","id":"exec-1","changes":{{}}{streams}}}"#),
+        check,
+    );
+}
+
+#[test]
+fn a_file_change_keeps_both_streams_that_hold_text() {
+    file_change(
+        r#","stdout":"Updated tide.txt\n","stderr":"Failed to write notes.txt\n""#,
+        |call| {
+            assert_eq!(
+                call.result,
+                Some("Updated tide.txt\nFailed to write notes.txt\n")
+            );
+        },
+    );
+}
+
+#[test]
+fn a_stream_without_a_final_line_break_does_not_run_into_the_next() {
+    file_change(
+        r#","stdout":"Updated tide.txt","stderr":"Failed to write notes.txt""#,
+        |call| {
+            assert_eq!(
+                call.result,
+                Some("Updated tide.txt\nFailed to write notes.txt")
+            );
+        },
+    );
+}
+
+#[test]
+fn a_file_change_with_empty_streams_differs_from_one_without_streams() {
+    for streams in [
+        r#","stdout":"","stderr":"""#,
+        r#","stdout":"""#,
+        r#","stderr":"""#,
+    ] {
+        file_change(streams, |call| {
+            assert_eq!(call.result, Some(""), "{streams}")
+        });
+    }
+    file_change("", |call| assert_eq!(call.result, None));
+}
+
+#[test]
+fn a_file_change_keeps_the_one_stream_that_holds_text() {
+    for streams in [
+        r#","stdout":"","stderr":"Denied.""#,
+        r#","stderr":"Denied.""#,
+        r#","stdout":"Denied.","stderr":"""#,
+        r#","stdout":"Denied.""#,
+    ] {
+        file_change(streams, |call| {
+            assert_eq!(call.result, Some("Denied."), "{streams}")
+        });
+    }
+}
+
+#[test]
+fn a_failed_file_change_is_an_error_without_separate_failure_text() {
+    file_change(
+        r#","status":"failed","stdout":"","stderr":"Denied.""#,
+        |call| {
+            assert_eq!(call.outcome, InnerOutcome::Error);
+            assert_eq!(call.failure, None);
+        },
+    );
+}
