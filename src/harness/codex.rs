@@ -744,6 +744,12 @@ struct ToolError<'a> {
     message: Option<Text<'a>>,
 }
 
+/// The message of the error that an MCP call records.
+fn error_message(error: Option<&RawValue>) -> Option<Cow<'_, str>> {
+    let Text(message) = object::<ToolError<'_>>(error?)?.message?;
+    Some(message)
+}
+
 fn is_error_result(result: Option<&RawValue>) -> bool {
     result
         .and_then(object::<ToolResult<'_>>)
@@ -796,12 +802,8 @@ impl<'a> Event<'a> {
                         .into_iter()
                         .collect(),
                     Some("FileChange") => patch_output(item.stdout, item.stderr),
-                    Some("McpToolCall") => match item
-                        .error
-                        .and_then(object::<ToolError<'a>>)
-                        .and_then(|error| error.message)
-                    {
-                        Some(Text(message)) => vec![message],
+                    Some("McpToolCall") => match error_message(item.error) {
+                        Some(message) => vec![message],
                         None => error_result_texts(item.result),
                     },
                     _ => Vec::new(),

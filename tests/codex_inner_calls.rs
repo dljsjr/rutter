@@ -487,3 +487,81 @@ fn a_failed_file_change_is_an_error_without_separate_failure_text() {
         },
     );
 }
+
+#[test]
+fn an_mcp_call_is_named_by_server_and_tool_with_its_recorded_arguments_and_result() {
+    fixture_call(
+        CODE_MODE,
+        "exec-0e86a004-0000-4000-8000-000000000004",
+        |call| {
+            assert_eq!(
+                call,
+                InnerCall {
+                    record_id: "37",
+                    call_id: "exec-0e86a004-0000-4000-8000-000000000004",
+                    timestamp: "2026-11-24T15:00:12.521Z",
+                    tool: "garden_notes.count",
+                    parent: Some(InnerParent {
+                        call_id: "call_garden_mcp",
+                        entry_id: "35",
+                        attribution: ParentAttribution::Inferred,
+                    }),
+                    outcome: InnerOutcome::Ok,
+                    arguments: InnerArguments::Recorded(r#"{"bed":"north"}"#),
+                    result: Some(
+                        r#"{"content":[{"type":"text","text":"12"}],"structuredContent":{"count":12},"isError":false}"#
+                    ),
+                    failure: None,
+                }
+            );
+        },
+    );
+}
+
+#[test]
+fn the_recorded_error_message_of_an_mcp_call_is_its_failure_text() {
+    only_item(
+        r#"{"type":"McpToolCall","id":"exec-1","server":"garden","tool":"count","arguments":{},"status":"failed","error":{"message":"The garden server timed out."}}"#,
+        |call| {
+            assert_eq!(call.outcome, InnerOutcome::Error);
+            assert_eq!(call.failure, Some("The garden server timed out."));
+            assert_eq!(call.result, None);
+        },
+    );
+}
+
+#[test]
+fn an_mcp_result_marked_as_an_error_is_an_error_without_a_recorded_failure_message() {
+    only_item(
+        r#"{"type":"McpToolCall","id":"exec-1","server":"garden","tool":"count","arguments":{},"status":"completed","result":{"content":[{"type":"text","text":"No such bed."}],"isError":true}}"#,
+        |call| {
+            assert_eq!(call.outcome, InnerOutcome::Error);
+            assert_eq!(
+                call.result,
+                Some(r#"{"content":[{"type":"text","text":"No such bed."}],"isError":true}"#)
+            );
+            assert_eq!(call.failure, None);
+        },
+    );
+}
+
+#[test]
+fn an_mcp_call_can_record_neither_arguments_nor_result() {
+    only_item(
+        r#"{"type":"McpToolCall","id":"exec-1","server":"garden","tool":"count","status":"completed","result":null}"#,
+        |call| {
+            assert_eq!(call.arguments, InnerArguments::Missing);
+            assert_eq!(call.result, None);
+        },
+    );
+}
+
+#[test]
+fn an_mcp_item_without_a_server_or_a_tool_gives_no_inner_call() {
+    for names in [r#""server":"garden""#, r#""tool":"count""#] {
+        let item = completed(&format!(
+            r#"{{"type":"McpToolCall","id":"exec-1",{names},"status":"completed"}}"#
+        ));
+        assert_eq!(call_ids(rollout(&[META, &item]).path()), [""; 0], "{names}");
+    }
+}

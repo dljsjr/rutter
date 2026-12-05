@@ -9,7 +9,7 @@ use super::super::json::{Text, object, string};
 use super::super::{
     InnerArguments, InnerCall, InnerOutcome, InnerParent, InnerVisitor, ParentAttribution,
 };
-use super::{Event, Line, OutcomeItem};
+use super::{Event, Line, OutcomeItem, error_message};
 
 /// The fields of an event that only a read of inner calls reads.
 #[derive(Deserialize)]
@@ -35,6 +35,12 @@ struct CallItem<'a> {
     command: Option<&'a RawValue>,
     #[serde(borrow)]
     changes: Option<&'a RawValue>,
+    #[serde(borrow)]
+    server: Option<Text<'a>>,
+    #[serde(borrow)]
+    tool: Option<Text<'a>>,
+    #[serde(borrow)]
+    arguments: Option<&'a RawValue>,
 }
 
 /// Where each `exec` call of a session is and when it ran, by turn.
@@ -99,8 +105,40 @@ impl Scripts {
     }
 }
 
+/// What an item of one type records about the call that it stands for.
+struct Recorded<'a> {
+    tool: Cow<'a, str>,
+    arguments: Option<&'a RawValue>,
+    result: Option<Cow<'a, str>>,
+    failure: Option<Cow<'a, str>>,
+}
+
+fn recorded<'a>(item: OutcomeItem<'a>, fields: CallItem<'a>) -> Option<Recorded<'a>> {
+    Some(match item.kind?.0.as_ref() {
+        "CommandExecution" => Recorded {
+            tool: Cow::Borrowed("exec_command"),
+            arguments: fields.command,
+            result: item.aggregated_output.map(|Text(output)| output),
+            failure: None,
+        },
+        "FileChange" => Recorded {
+            tool: Cow::Borrowed("apply_patch"),
+            arguments: fields.changes,
+            result: printed(item.stdout, item.stderr),
+            failure: None,
+        },
+        "McpToolCall" => Recorded {
+            tool: Cow::Owned(format!("{}.{}", fields.server?.0, fields.tool?.0)),
+            arguments: fields.arguments,
+            result: item.result.map(|result| Cow::Borrowed(result.get())),
+            failure: error_message(item.error),
+        },
+        _ => return None,
+    })
+}
+
 /// What a patch printed, on either stream.
-fn printed<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Option<Text<'a>> {
+fn printed<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Option<Cow<'a, str>> {
     match (stdout, stderr) {
         (Some(Text(mut printed)), Some(Text(stderr))) => {
             if !stderr.is_empty() {
@@ -109,9 +147,9 @@ fn printed<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Option<Tex
                 }
                 printed.to_mut().push_str(&stderr);
             }
-            Some(Text(printed))
+            Some(printed)
         }
-        (stdout, stderr) => stdout.or(stderr),
+        (stdout, stderr) => stdout.or(stderr).map(|Text(printed)| printed),
     }
 }
 
@@ -149,7 +187,8 @@ pub(super) fn event(
     let (Some(Text(timestamp)), Some(raw)) = (&line.timestamp, event.item) else {
         return;
     };
-    let (Some(item), Some(fields)) = (object::<OutcomeItem<'_>>(raw), object::<CallItem<'_>>(raw))
+    let (Some(mut item), Some(fields)) =
+        (object::<OutcomeItem<'_>>(raw), object::<CallItem<'_>>(raw))
     else {
         return;
     };
@@ -159,31 +198,26 @@ pub(super) fn event(
         InnerOutcome::Ok
     };
     // A script's calls get ids of their own; any other id is a call of the model.
-    let Some(Text(call_id)) = item.id.filter(|Text(id)| id.starts_with("exec-")) else {
+    let Some(Text(call_id)) = item.id.take().filter(|Text(id)| id.starts_with("exec-")) else {
         return;
     };
     let record_id = line.ordinal.unwrap_or(line_number).to_string();
-    let (tool, arguments, result) = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
-        Some("CommandExecution") => ("exec_command", fields.command, item.aggregated_output),
-        Some("FileChange") => (
-            "apply_patch",
-            fields.changes,
-            printed(item.stdout, item.stderr),
-        ),
-        _ => return,
+    let Some(recorded) = recorded(item, fields) else {
+        return;
     };
-    let result = result.map(|Text(text)| text);
     visit(InnerCall {
         record_id: &record_id,
         call_id: &call_id,
         timestamp,
-        tool,
+        tool: &recorded.tool,
         parent: times.parent(scripts),
         outcome,
-        arguments: arguments.map_or(InnerArguments::Missing, |arguments| {
-            InnerArguments::Recorded(arguments.get())
-        }),
-        result: result.as_deref(),
-        failure: None,
+        arguments: recorded
+            .arguments
+            .map_or(InnerArguments::Missing, |arguments| {
+                InnerArguments::Recorded(arguments.get())
+            }),
+        result: recorded.result.as_deref(),
+        failure: recorded.failure.as_deref(),
     });
 }
