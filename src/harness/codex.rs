@@ -1,3 +1,5 @@
+mod inner;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map;
@@ -7,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
-
-mod inner;
 
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired};
 use super::{Block, Boundary, Entry, EntryKind, InnerVisitor, Role, Row, SessionRow, Tool};
@@ -609,7 +609,7 @@ pub(super) struct Reader {
     /// script makes carry ids of their own, so they belong to the latest one.
     scripts: Vec<String>,
     /// Filled only for a read of inner calls.
-    script_times: inner::Scripts,
+    intervals: inner::Intervals,
 }
 
 /// A tool call whose output has not come yet, and what its outcomes recorded.
@@ -862,7 +862,7 @@ impl Reader {
             "event_msg" => {
                 self.event(&line, visit);
                 if let Some(inner) = inner {
-                    inner::event(&line, self.line_number, &mut self.script_times, inner);
+                    inner::event(&line, self.line_number, &mut self.intervals, inner);
                 }
             }
             "compacted" => {
@@ -904,7 +904,7 @@ impl Reader {
                         if script {
                             self.scripts.push(id.to_string());
                             if inner {
-                                self.script_times.called(id, ordinal, timestamp);
+                                self.intervals.called(id, ordinal, timestamp);
                             }
                         }
                     }
@@ -917,7 +917,7 @@ impl Reader {
                 script_failed,
             }) => {
                 if let (true, Some(call_id)) = (inner, call_id.as_deref()) {
-                    self.script_times.returned(call_id, timestamp);
+                    self.intervals.returned(call_id, timestamp);
                 }
                 let pending = call_id
                     .as_deref()

@@ -5,26 +5,29 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::super::json::{Text, object, string};
-use super::super::{
+use super::{Event, Line, OutcomeItem, error_message};
+use crate::harness::json::{Text, object, string};
+use crate::harness::{
     InnerArguments, InnerCall, InnerOutcome, InnerParent, InnerVisitor, ParentAttribution,
 };
-use super::{Event, Line, OutcomeItem, error_message};
 
-/// The fields of an event that only a read of inner calls reads.
+/// The fields of an event that place it in a turn and in time, which only a
+/// read of inner calls reads.
 #[derive(Deserialize)]
-struct CallEvent<'a> {
+struct Placement<'a> {
     #[serde(borrow)]
     turn_id: Option<&'a RawValue>,
     #[serde(borrow)]
     started_at_ms: Option<&'a RawValue>,
 }
 
-impl CallEvent<'_> {
-    fn parent<'s>(&self, scripts: &'s Scripts) -> Option<InnerParent<'s>> {
-        let turn = self.turn_id.and_then(string)?;
-        let started = Timestamp::from_millisecond(self.started_at_ms?.get().parse().ok()?).ok()?;
-        scripts.only_running_at(&turn, started)
+impl<'a> Placement<'a> {
+    fn turn(&self) -> Option<Cow<'a, str>> {
+        self.turn_id.and_then(string)
+    }
+
+    fn started(&self) -> Option<Timestamp> {
+        Timestamp::from_millisecond(self.started_at_ms?.get().parse().ok()?).ok()
     }
 }
 
@@ -49,14 +52,15 @@ struct CallItem<'a> {
     results: Option<&'a RawValue>,
 }
 
-/// Where each `exec` call of a session is and when it ran, by turn.
+/// When each `exec` call of a session ran, by turn. Codex writes no parent on
+/// an inner call, so its start time is the only link.
 #[derive(Default)]
-pub(super) struct Scripts {
+pub(super) struct Intervals {
     current_turn: Option<String>,
-    turns: HashMap<String, Vec<Script>>,
+    turns: HashMap<String, Vec<Interval>>,
 }
 
-struct Script {
+struct Interval {
     call_id: String,
     entry_id: String,
     started: Timestamp,
@@ -64,10 +68,10 @@ struct Script {
     ended: Option<Timestamp>,
 }
 
-impl Scripts {
+impl Intervals {
     pub(super) fn called(&mut self, call_id: &str, entry: u64, timestamp: &str) {
         if let (Some(turn), Ok(started)) = (&self.current_turn, timestamp.parse()) {
-            self.turns.entry(turn.clone()).or_default().push(Script {
+            self.turns.entry(turn.clone()).or_default().push(Interval {
                 call_id: call_id.to_owned(),
                 entry_id: entry.to_string(),
                 started,
@@ -77,37 +81,128 @@ impl Scripts {
     }
 
     pub(super) fn returned(&mut self, call_id: &str, timestamp: &str) {
-        let script = self
+        let running = self
             .current_turn
             .as_ref()
             .and_then(|turn| self.turns.get_mut(turn))
             .into_iter()
             .flatten()
-            .find(|script| script.call_id == call_id && script.ended.is_none());
-        if let Some(script) = script {
-            script.ended = timestamp.parse().ok();
+            .find(|interval| interval.call_id == call_id && interval.ended.is_none());
+        if let Some(interval) = running {
+            interval.ended = timestamp.parse().ok();
         }
     }
 
     fn turn_ended(&mut self, turn: &str, timestamp: &str) {
-        for script in self.turns.get_mut(turn).into_iter().flatten() {
-            script.ended = script.ended.or_else(|| timestamp.parse().ok());
+        for interval in self.turns.get_mut(turn).into_iter().flatten() {
+            interval.ended = interval.ended.or_else(|| timestamp.parse().ok());
         }
     }
 
     /// The `exec` call of the turn that ran at this time, when only one did.
-    fn only_running_at(&self, turn: &str, time: Timestamp) -> Option<InnerParent<'_>> {
-        let mut running = self.turns.get(turn)?.iter().filter(|script| {
-            script.started <= time && script.ended.is_none_or(|ended| time <= ended)
+    fn parent(&self, turn: &str, time: Timestamp) -> Option<InnerParent<'_>> {
+        let mut running = self.turns.get(turn)?.iter().filter(|interval| {
+            interval.started <= time && interval.ended.is_none_or(|ended| time <= ended)
         });
-        let (script, None) = (running.next()?, running.next()) else {
+        let (interval, None) = (running.next()?, running.next()) else {
             return None;
         };
         Some(InnerParent {
-            call_id: &script.call_id,
-            entry_id: &script.entry_id,
+            call_id: &interval.call_id,
+            entry_id: &interval.entry_id,
             attribution: ParentAttribution::Inferred,
         })
+    }
+}
+
+pub(super) fn event(
+    line: &Line<'_>,
+    line_number: u64,
+    intervals: &mut Intervals,
+    visit: &mut InnerVisitor<'_>,
+) {
+    let Some(payload) = line.payload else {
+        return;
+    };
+    let (Some(event), Some(placement)) = (
+        object::<Event<'_>>(payload),
+        object::<Placement<'_>>(payload),
+    ) else {
+        return;
+    };
+    match event.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
+        Some("task_started") => {
+            intervals.current_turn = placement.turn().map(Cow::into_owned);
+        }
+        Some("task_complete" | "turn_aborted") => {
+            if let (Some(turn), Some(Text(timestamp))) = (placement.turn(), &line.timestamp) {
+                intervals.turn_ended(&turn, timestamp);
+            }
+        }
+        Some("item_completed") => {
+            let (Some(Text(timestamp)), Some(item)) = (&line.timestamp, event.item) else {
+                return;
+            };
+            let parent = placement
+                .turn()
+                .zip(placement.started())
+                .and_then(|(turn, started)| intervals.parent(&turn, started));
+            let record_id = line.ordinal.unwrap_or(line_number).to_string();
+            item_completed(item, &record_id, timestamp, parent, visit);
+        }
+        _ => {}
+    }
+}
+
+fn item_completed(
+    item: &RawValue,
+    record_id: &str,
+    timestamp: &str,
+    parent: Option<InnerParent<'_>>,
+    visit: &mut InnerVisitor<'_>,
+) {
+    let (Some(mut item), Some(fields)) = (
+        object::<OutcomeItem<'_>>(item),
+        object::<CallItem<'_>>(item),
+    ) else {
+        return;
+    };
+    // A script's calls get ids of their own; any other id is a call of the model.
+    let Some(Text(call_id)) = item.id.take().filter(|Text(id)| id.starts_with("exec-")) else {
+        return;
+    };
+    let outcome = outcome(&item);
+    let Some(recorded) = recorded(item, fields) else {
+        return;
+    };
+    visit(InnerCall {
+        record_id,
+        call_id: &call_id,
+        timestamp,
+        tool: &recorded.tool,
+        parent,
+        outcome,
+        arguments: recorded
+            .arguments
+            .map_or(InnerArguments::Missing, |arguments| {
+                InnerArguments::Recorded(arguments.get())
+            }),
+        result: recorded.result.as_deref(),
+        failure: recorded.failure.as_deref(),
+    });
+}
+
+fn outcome(item: &OutcomeItem<'_>) -> InnerOutcome {
+    if item.failed() {
+        InnerOutcome::Error
+    } else if item
+        .status
+        .as_ref()
+        .is_some_and(|Text(status)| status == "completed")
+    {
+        InnerOutcome::Ok
+    } else {
+        InnerOutcome::Unknown
     }
 }
 
@@ -169,79 +264,4 @@ fn printed<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Option<Cow
         }
         (stdout, stderr) => stdout.or(stderr).map(|Text(printed)| printed),
     }
-}
-
-pub(super) fn event(
-    line: &Line<'_>,
-    line_number: u64,
-    scripts: &mut Scripts,
-    visit: &mut InnerVisitor<'_>,
-) {
-    let Some(payload) = line.payload else {
-        return;
-    };
-    let (Some(event), Some(times)) = (
-        object::<Event<'_>>(payload),
-        object::<CallEvent<'_>>(payload),
-    ) else {
-        return;
-    };
-    match event.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
-        Some("task_started") => {
-            scripts.current_turn = times.turn_id.and_then(string).map(Cow::into_owned);
-            return;
-        }
-        Some("task_complete" | "turn_aborted") => {
-            if let (Some(turn), Some(Text(timestamp))) =
-                (times.turn_id.and_then(string), &line.timestamp)
-            {
-                scripts.turn_ended(&turn, timestamp);
-            }
-            return;
-        }
-        Some("item_completed") => {}
-        _ => return,
-    }
-    let (Some(Text(timestamp)), Some(raw)) = (&line.timestamp, event.item) else {
-        return;
-    };
-    let (Some(mut item), Some(fields)) =
-        (object::<OutcomeItem<'_>>(raw), object::<CallItem<'_>>(raw))
-    else {
-        return;
-    };
-    let outcome = if item.failed() {
-        InnerOutcome::Error
-    } else if item
-        .status
-        .as_ref()
-        .is_some_and(|Text(status)| status == "completed")
-    {
-        InnerOutcome::Ok
-    } else {
-        InnerOutcome::Unknown
-    };
-    // A script's calls get ids of their own; any other id is a call of the model.
-    let Some(Text(call_id)) = item.id.take().filter(|Text(id)| id.starts_with("exec-")) else {
-        return;
-    };
-    let record_id = line.ordinal.unwrap_or(line_number).to_string();
-    let Some(recorded) = recorded(item, fields) else {
-        return;
-    };
-    visit(InnerCall {
-        record_id: &record_id,
-        call_id: &call_id,
-        timestamp,
-        tool: &recorded.tool,
-        parent: times.parent(scripts),
-        outcome,
-        arguments: recorded
-            .arguments
-            .map_or(InnerArguments::Missing, |arguments| {
-                InnerArguments::Recorded(arguments.get())
-            }),
-        result: recorded.result.as_deref(),
-        failure: recorded.failure.as_deref(),
-    });
 }
