@@ -8,7 +8,10 @@ use serde_json::value::RawValue;
 use crate::block::Kind;
 
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired, varchar};
-use super::{Block, Boundary, Entry, EntryKind, Environment, Role, Row, SessionRow, Tool};
+use super::{
+    Block, Boundary, Entry, EntryKind, Environment, InnerArguments, InnerCall, InnerOutcome,
+    InnerParent, InnerVisitor, ParentAttribution, Role, Row, SessionRow, Tool,
+};
 
 #[derive(Deserialize)]
 struct Line<'a> {
@@ -62,6 +65,61 @@ struct NestedCall<'a> {
     status: Option<&'a RawValue>,
     #[serde(borrow)]
     error: Option<&'a RawValue>,
+    #[serde(borrow)]
+    id: Option<&'a RawValue>,
+    #[serde(borrow)]
+    name: Option<&'a RawValue>,
+    #[serde(borrow)]
+    arguments: Option<&'a RawValue>,
+    #[serde(rename = "argumentsBytes", borrow)]
+    arguments_bytes: Option<&'a RawValue>,
+}
+
+impl NestedCall<'_> {
+    fn outcome(&self) -> Option<InnerOutcome> {
+        match self.status.and_then(string).as_deref()? {
+            "ok" => Some(InnerOutcome::Ok),
+            "error" => Some(InnerOutcome::Error),
+            "unfinished" => Some(InnerOutcome::Unfinished),
+            _ => None,
+        }
+    }
+
+    fn arguments(&self) -> Option<InnerArguments<'_>> {
+        if let Some(arguments) = self.arguments {
+            return Some(InnerArguments::Recorded(arguments.get()));
+        }
+        let bytes = self.arguments_bytes?.get().parse().ok()?;
+        Some(InnerArguments::Omitted { bytes })
+    }
+
+    fn emit(
+        &self,
+        timestamp: &str,
+        parent: InnerParent<'_>,
+        outcome: InnerOutcome,
+        failure: Option<&str>,
+        visit: &mut InnerVisitor<'_>,
+    ) {
+        let (Some(call_id), Some(tool), Some(arguments)) = (
+            self.id.and_then(string),
+            self.name.and_then(string),
+            self.arguments(),
+        ) else {
+            return;
+        };
+        visit(InnerCall {
+            record_id: parent.entry_id,
+            call_id: &call_id,
+            timestamp,
+            tool: &tool,
+            parent: Some(parent),
+            outcome,
+            arguments,
+            result: None,
+            failure,
+        });
+    }
 }
 
 struct ToolResult<'a> {
@@ -71,7 +129,12 @@ struct ToolResult<'a> {
 }
 
 impl<'a> Message<'a> {
-    fn tool_result(&self) -> ToolResult<'a> {
+    fn tool_result(
+        &self,
+        id: &str,
+        timestamp: &str,
+        mut inner: Option<&mut InnerVisitor<'_>>,
+    ) -> ToolResult<'a> {
         let mut result = ToolResult {
             call_id: self.tool_call_id.and_then(string),
             error: self.is_error.is_some_and(|flag| flag.get() == "true"),
@@ -83,10 +146,29 @@ impl<'a> Message<'a> {
             .map(|nested| nested.calls)
             .unwrap_or_default();
         for call in calls.into_iter().filter_map(object::<NestedCall<'a>>) {
-            if call.status.and_then(string).as_deref() == Some("error") {
+            let outcome = call.outcome();
+            let failure = if outcome == Some(InnerOutcome::Error) {
                 result.error = true;
-                result.failures.extend(call.error.and_then(string));
+                call.error.and_then(string)
+            } else {
+                None
+            };
+            if let (Some(visit), Some(parent), Some(outcome)) =
+                (inner.as_deref_mut(), result.call_id.as_deref(), outcome)
+            {
+                call.emit(
+                    timestamp,
+                    InnerParent {
+                        call_id: parent,
+                        entry_id: id,
+                        attribution: ParentAttribution::Recorded,
+                    },
+                    outcome,
+                    failure.as_deref(),
+                    visit,
+                );
             }
+            result.failures.extend(failure);
         }
         result
     }
@@ -205,7 +287,12 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub(super) fn line(&mut self, line: &str, visit: &mut impl FnMut(Row<'_>)) {
+    pub(super) fn line(
+        &mut self,
+        line: &str,
+        visit: &mut impl FnMut(Row<'_>),
+        inner: Option<&mut InnerVisitor<'_>>,
+    ) {
         if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
             return;
         }
@@ -247,7 +334,7 @@ impl Reader {
                 Some("toolResult") => (
                     EntryKind::Other,
                     Some((Kind::ToolResult, message.content)),
-                    Some(message.tool_result()),
+                    Some(message.tool_result(&id, &timestamp, inner)),
                 ),
                 _ => (EntryKind::Other, None, None),
             },

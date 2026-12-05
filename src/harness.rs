@@ -14,6 +14,7 @@ use crate::error::Error;
 use crate::scope::{Location, SessionFile};
 
 pub type Environment<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
+type InnerVisitor<'a> = dyn FnMut(InnerCall<'_>) + 'a;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Harness {
@@ -63,6 +64,47 @@ pub struct Block<'a> {
 pub enum Tool<'a> {
     Call { id: &'a str, name: &'a str },
     Result { call_id: &'a str, error: bool },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct InnerCall<'a> {
+    pub record_id: &'a str,
+    pub call_id: &'a str,
+    pub timestamp: &'a str,
+    pub tool: &'a str,
+    pub parent: Option<InnerParent<'a>>,
+    pub outcome: InnerOutcome,
+    pub arguments: InnerArguments<'a>,
+    pub result: Option<&'a str>,
+    pub failure: Option<&'a str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct InnerParent<'a> {
+    pub call_id: &'a str,
+    pub entry_id: &'a str,
+    pub attribution: ParentAttribution,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParentAttribution {
+    Recorded,
+    Inferred,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InnerOutcome {
+    Ok,
+    Error,
+    Unfinished,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InnerArguments<'a> {
+    Recorded(&'a str),
+    Omitted { bytes: u64 },
+    Missing,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -147,33 +189,51 @@ impl std::fmt::Display for Harness {
 }
 
 impl Harness {
+    /// Read the calls that ran inside tool scripts, when the harness recorded them.
+    pub fn read_inner(
+        self,
+        path: &Path,
+        mut visit: impl FnMut(InnerCall<'_>),
+    ) -> Result<FileRead, Error> {
+        self.read_file(path, &mut |_| {}, Some(&mut visit))
+    }
+
     pub fn read(self, path: &Path, mut visit: impl FnMut(Row<'_>)) -> Result<FileRead, Error> {
+        self.read_file(path, &mut visit, None)
+    }
+
+    fn read_file(
+        self,
+        path: &Path,
+        visit: &mut impl FnMut(Row<'_>),
+        mut inner: Option<&mut InnerVisitor<'_>>,
+    ) -> Result<FileRead, Error> {
         match self {
             Self::Pi => {
                 let mut reader = pi::Reader::default();
-                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                if !read_lines(path, |line| reader.line(line, visit, inner.as_deref_mut()))? {
                     return Ok(FileRead::Missing);
                 }
                 Ok(FileRead::Read {
-                    session: reader.finish(&mut visit),
+                    session: reader.finish(visit),
                 })
             }
             Self::ClaudeCode => {
                 let mut reader = claude_code::Reader::default();
-                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                if !read_lines(path, |line| reader.line(line, visit))? {
                     return Ok(FileRead::Missing);
                 }
                 Ok(FileRead::Read {
-                    session: reader.finish(&mut visit),
+                    session: reader.finish(visit),
                 })
             }
             Self::Codex => {
                 let mut reader = codex::Reader::default();
-                if !read_lines(path, |line| reader.line(line, &mut visit))? {
+                if !read_lines(path, |line| reader.line(line, visit))? {
                     return Ok(FileRead::Missing);
                 }
                 Ok(FileRead::Read {
-                    session: reader.finish(&mut visit),
+                    session: reader.finish(visit),
                 })
             }
         }
