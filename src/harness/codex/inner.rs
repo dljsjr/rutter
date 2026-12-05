@@ -41,6 +41,12 @@ struct CallItem<'a> {
     tool: Option<Text<'a>>,
     #[serde(borrow)]
     arguments: Option<&'a RawValue>,
+    #[serde(rename = "kind", borrow)]
+    extension: Option<Text<'a>>,
+    #[serde(borrow)]
+    action: Option<&'a RawValue>,
+    #[serde(borrow)]
+    results: Option<&'a RawValue>,
 }
 
 /// Where each `exec` call of a session is and when it ran, by turn.
@@ -133,6 +139,18 @@ fn recorded<'a>(item: OutcomeItem<'a>, fields: CallItem<'a>) -> Option<Recorded<
             result: item.result.map(|result| Cow::Borrowed(result.get())),
             failure: error_message(item.error),
         },
+        "Extension"
+            if fields
+                .extension
+                .is_some_and(|Text(kind)| kind == "web.search") =>
+        {
+            Recorded {
+                tool: Cow::Borrowed("web.search"),
+                arguments: fields.action,
+                result: fields.results.map(|results| Cow::Borrowed(results.get())),
+                failure: None,
+            }
+        }
         _ => return None,
     })
 }
@@ -194,8 +212,14 @@ pub(super) fn event(
     };
     let outcome = if item.failed() {
         InnerOutcome::Error
-    } else {
+    } else if item
+        .status
+        .as_ref()
+        .is_some_and(|Text(status)| status == "completed")
+    {
         InnerOutcome::Ok
+    } else {
+        InnerOutcome::Unknown
     };
     // A script's calls get ids of their own; any other id is a call of the model.
     let Some(Text(call_id)) = item.id.take().filter(|Text(id)| id.starts_with("exec-")) else {

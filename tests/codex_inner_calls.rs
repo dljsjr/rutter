@@ -565,3 +565,48 @@ fn an_mcp_item_without_a_server_or_a_tool_gives_no_inner_call() {
         assert_eq!(call_ids(rollout(&[META, &item]).path()), [""; 0], "{names}");
     }
 }
+
+#[test]
+fn a_web_search_is_a_call_with_its_recorded_action_and_results_and_an_unknown_outcome() {
+    fixture_call(
+        CODE_MODE,
+        "exec-0e86a003-0000-4000-8000-000000000003",
+        |call| {
+            assert_eq!(
+                call,
+                InnerCall {
+                    record_id: "32",
+                    call_id: "exec-0e86a003-0000-4000-8000-000000000003",
+                    timestamp: "2026-11-24T15:00:10.125Z",
+                    tool: "web.search",
+                    parent: Some(InnerParent {
+                        call_id: "call_tide_search",
+                        entry_id: "30",
+                        attribution: ParentAttribution::Inferred,
+                    }),
+                    outcome: InnerOutcome::Unknown,
+                    arguments: InnerArguments::Recorded(
+                        r#"{"type":"search","query":"harbor tide tables","queries":null}"#
+                    ),
+                    result: Some(
+                        r#"[{"type":"text_result","domain":"tides.example","ref_id":"turn0search0","snippet":"Harbor tide tables for the week.","title":"Harbor tides","url":"https://tides.example/harbor"}]"#
+                    ),
+                    failure: None,
+                }
+            );
+        },
+    );
+}
+
+#[test]
+fn an_extension_item_of_another_kind_gives_no_inner_call() {
+    let item = completed(r#"{"type":"Extension","kind":"image.view","id":"exec-1","action":{}}"#);
+    assert_eq!(call_ids(rollout(&[META, &item]).path()), [""; 0]);
+}
+
+const LEGACY: &str = "26/rollout-2026-11-26T08-00-00-01a21827-ef00-7000-8000-000000000016.jsonl";
+
+#[test]
+fn the_older_dialect_records_no_inner_calls() {
+    assert_eq!(call_ids(&fixture(LEGACY)), [""; 0]);
+}
