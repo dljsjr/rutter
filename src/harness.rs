@@ -229,7 +229,7 @@ impl Harness {
             }
             Self::Codex => {
                 let mut reader = codex::Reader::default();
-                if !read_lines(path, |line| reader.line(line, visit))? {
+                if !read_lines(path, |line| reader.line(line, visit, inner.as_deref_mut()))? {
                     return Ok(FileRead::Missing);
                 }
                 Ok(FileRead::Read {

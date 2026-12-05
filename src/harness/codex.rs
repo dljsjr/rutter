@@ -8,8 +8,10 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+mod inner;
+
 use super::json::{Text, object, string, tool_call_text, unicode_escapes_are_paired};
-use super::{Block, Boundary, Entry, EntryKind, Role, Row, SessionRow, Tool};
+use super::{Block, Boundary, Entry, EntryKind, InnerVisitor, Role, Row, SessionRow, Tool};
 use crate::block::Kind;
 use crate::error::Error;
 use crate::scope::{Location, SessionFile, read_or_missing};
@@ -770,16 +772,21 @@ fn patch_output<'a>(stdout: Option<Text<'a>>, stderr: Option<Text<'a>>) -> Vec<C
         .collect()
 }
 
+impl OutcomeItem<'_> {
+    fn failed(&self) -> bool {
+        self.status
+            .as_ref()
+            .is_some_and(|Text(status)| status == "failed" || status == "declined")
+            || is_error_result(self.result)
+    }
+}
+
 impl<'a> Event<'a> {
     fn outcome(self) -> Option<Outcome<'a>> {
         match self.kind?.0.as_ref() {
             "item_completed" => {
                 let item = self.item.and_then(object::<OutcomeItem<'a>>)?;
-                let failed = item
-                    .status
-                    .as_ref()
-                    .is_some_and(|Text(status)| status == "failed" || status == "declined")
-                    || is_error_result(item.result);
+                let failed = item.failed();
                 let failures = match item.kind.as_ref().map(|Text(kind)| kind.as_ref()) {
                     Some("CommandExecution") => item
                         .aggregated_output
@@ -832,7 +839,12 @@ impl<'a> Event<'a> {
 }
 
 impl Reader {
-    pub(super) fn line(&mut self, line: &str, visit: &mut impl FnMut(Row<'_>)) {
+    pub(super) fn line(
+        &mut self,
+        line: &str,
+        visit: &mut impl FnMut(Row<'_>),
+        inner: Option<&mut InnerVisitor<'_>>,
+    ) {
         self.line_number += 1;
         if !line.trim_start().starts_with('{') || !unicode_escapes_are_paired(line) {
             return;
@@ -843,7 +855,12 @@ impl Reader {
         match line.kind.0.as_ref() {
             "session_meta" => self.session_meta(line.payload),
             "response_item" => self.response_item(&line, visit),
-            "event_msg" => self.event(&line, visit),
+            "event_msg" => {
+                self.event(&line, visit);
+                if let Some(inner) = inner {
+                    inner::emit(&line, self.line_number, inner);
+                }
+            }
             "compacted" => {
                 // Codex replaces the model's context with a new history, not
                 // with a range of entries, so the mark keeps no entry.
