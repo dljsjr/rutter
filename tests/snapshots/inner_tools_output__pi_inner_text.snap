@@ -1,0 +1,20 @@
+---
+source: tests/inner_tools_output.rs
+expression: "marked_end(failed_script_calls(Format::Text))"
+---
+1. 2026-01-02T09:00:13.000Z  write  error  session aaaaaaaa-0000-4000-8000-000000000130  record s13  call toolu_pi_script_large/2
+    parent call toolu_pi_script_large  entry s13  recorded
+    arguments omitted: 9240 bytes
+    no result recorded
+    failure: EACCES: permission denied, open 'manifest.txt'
+
+2. 2026-01-02T09:00:07.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000130  record s07  call toolu_pi_script_two/2
+    parent call toolu_pi_script_two  entry s07  recorded
+    arguments: {"command":"wc -l ropes.txt"}
+    no result recorded
+    failure: wc: ropes.txt: open: No such file or directory Command exited with code 1
+
+Showing 2 of 3 failed inner calls.
+By tool: bash 2, write 1.
+Scope: 1 session; harness pi.
+<end>

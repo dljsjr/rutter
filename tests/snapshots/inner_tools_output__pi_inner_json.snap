@@ -1,0 +1,66 @@
+---
+source: tests/inner_tools_output.rs
+expression: marked_end(failed_script_calls(format))
+---
+{
+  "schema_version": 1,
+  "calls": [
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000130",
+      "record_id": "s13",
+      "call_id": "toolu_pi_script_large/2",
+      "timestamp": "2026-01-02T09:00:13.000Z",
+      "tool": "write",
+      "outcome": "error",
+      "parent": {
+        "call_id": "toolu_pi_script_large",
+        "entry_id": "s13",
+        "attribution": "recorded"
+      },
+      "arguments": null,
+      "arguments_bytes": 9240,
+      "result": null,
+      "failure": "EACCES: permission denied, open 'manifest.txt'"
+    },
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000130",
+      "record_id": "s07",
+      "call_id": "toolu_pi_script_two/2",
+      "timestamp": "2026-01-02T09:00:07.000Z",
+      "tool": "bash",
+      "outcome": "error",
+      "parent": {
+        "call_id": "toolu_pi_script_two",
+        "entry_id": "s07",
+        "attribution": "recorded"
+      },
+      "arguments": "{\"command\":\"wc -l ropes.txt\"}",
+      "arguments_bytes": null,
+      "result": null,
+      "failure": "wc: ropes.txt: open: No such file or directory Command exited with code 1"
+    }
+  ],
+  "total": 3,
+  "by_tool": [
+    {
+      "tool": "bash",
+      "count": 2
+    },
+    {
+      "tool": "write",
+      "count": 1
+    }
+  ],
+  "scope": {
+    "sessions": 1,
+    "harness": "pi",
+    "project": null,
+    "exclude_projects": [],
+    "session": null,
+    "since": null,
+    "until": null,
+    "nested": false,
+    "active_excluded": false
+  }
+}
+<end>

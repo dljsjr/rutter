@@ -1,0 +1,31 @@
+---
+source: tests/inner_tools_output.rs
+expression: "marked_end(render(&report(vec![call, silent], 2,\n&[(\"bash\", 1), (\"exec_command\", 1)]), false, true))"
+---
+1. 2026-01-02T09:00:05.000Z  bash  error  session aaaaaaaa-0000-4000-8000-000000000130  record s05  call toolu_pi_script_bash/2
+    parent call toolu_pi_script_bash  entry s05  recorded
+    arguments:
+        {
+          "command": "grep free berths.txt"
+        }
+    result:
+        first line
+
+        failure: only part of the output
+    failure:
+        grep: berths.txt: No such file or directory
+
+
+        Command exited with code 2
+
+2. 2026-01-02T09:00:05.000Z  exec_command  ok  session aaaaaaaa-0000-4000-8000-000000000130  record 42  call exec-garden
+    parent call call_garden_cat  entry 21  inferred
+    arguments:
+        {"command":"grep free berths.txt"}
+    empty result
+    empty failure
+
+2 inner calls.
+By tool: bash 1, exec_command 1.
+Scope: 1 session; harness pi.
+<end>

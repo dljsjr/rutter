@@ -1,0 +1,29 @@
+---
+source: tests/inner_tools_output.rs
+expression: "marked_end(render(&rows, false, false))"
+---
+1. 2026-01-02T09:00:05.000Z  write  error  session aaaaaaaa-0000-4000-8000-000000000130  record s13  call toolu_pi_script_large/2
+    parent call toolu_pi_script_large  entry s13  recorded
+    arguments omitted: 9240 bytes
+    no result recorded
+
+2. 2026-01-02T09:00:05.000Z  exec_command  ok  session aaaaaaaa-0000-4000-8000-000000000130  record 42  call exec-garden
+    parent call call_garden_cat  entry 21  inferred
+    arguments: {"command":"grep free berths.txt"}
+    empty result
+    empty failure
+
+3. 2026-01-02T09:00:05.000Z  web.search  unknown  session aaaaaaaa-0000-4000-8000-000000000130  record 57  call exec-search
+    no parent link
+    no arguments recorded
+    result: two results
+
+4. 2026-01-02T09:00:05.000Z  bash  unfinished  session aaaaaaaa-0000-4000-8000-000000000130  record s05  call toolu_pi_script_bash/2
+    parent call toolu_pi_script_bash  entry s05  recorded
+    arguments: {"command":"grep free berths.txt"}
+    no result recorded
+
+4 inner calls.
+By tool: bash 1, exec_command 1, web.search 1, write 1.
+Scope: 1 session; harness pi.
+<end>

@@ -67,10 +67,10 @@ fn tool_label(name: &str) -> &str {
     if name.is_empty() { "\"\"" } else { name }
 }
 
-fn write_indented(output: &mut String, text: &str) {
+fn write_indented(output: &mut String, indent: &str, text: &str) {
     for line in text.split_inclusive('\n') {
         if line != "\n" && line != "\r\n" {
-            output.push_str("    ");
+            output.push_str(indent);
         }
         output.push_str(line);
     }
@@ -94,14 +94,14 @@ pub fn render(report: &Report, errors: bool, full: bool) -> String {
             call.call_id,
         );
         if full {
-            write_indented(&mut output, &call.arguments);
+            write_indented(&mut output, "    ", &call.arguments);
         } else {
             let _ = writeln!(output, "    {}", call.arguments);
         }
         if let (Some(entry), Some(text)) = (&call.result_entry_id, &call.result) {
             if full {
                 let _ = writeln!(output, "    result {entry}:");
-                write_indented(&mut output, text);
+                write_indented(&mut output, "    ", text);
             } else {
                 let _ = writeln!(output, "    result {entry}: {text}");
             }
@@ -111,8 +111,24 @@ pub fn render(report: &Report, errors: bool, full: bool) -> String {
         output.push('\n');
     }
     let call = if errors { "failed call" } else { "call" };
-    let total = report.total;
-    let shown = report.calls.len();
+    write_summary(
+        &mut output,
+        call,
+        report.calls.len(),
+        report.total,
+        &report.by_tool,
+    );
+    output.push_str(&crate::output::scope_line(&report.scope));
+    output
+}
+
+fn write_summary(
+    output: &mut String,
+    call: &str,
+    shown: usize,
+    total: usize,
+    by_tool: &[ToolCount],
+) {
     if total == 0 {
         let _ = writeln!(output, "No {call}s.");
     } else if shown < total {
@@ -122,15 +138,12 @@ pub fn render(report: &Report, errors: bool, full: bool) -> String {
     } else {
         let _ = writeln!(output, "{total} {call}s.");
     }
-    if !report.by_tool.is_empty() {
-        let counts = report
-            .by_tool
+    if !by_tool.is_empty() {
+        let counts = by_tool
             .iter()
             .map(|row| format!("{} {}", tool_label(&row.tool), row.count))
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(output, "By tool: {counts}.");
     }
-    output.push_str(&crate::output::scope_line(&report.scope));
-    output
 }

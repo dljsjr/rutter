@@ -1,0 +1,23 @@
+---
+source: tests/inner_tools_output.rs
+expression: marked_end(failed_script_calls(format))
+---
+schema_version: 1
+calls[2]{session_id,record_id,call_id,timestamp,tool,outcome,parent{call_id,entry_id,attribution},arguments,arguments_bytes,result,failure}:
+  aaaaaaaa-0000-4000-8000-000000000130,s13,toolu_pi_script_large/2,"2026-01-02T09:00:13.000Z",write,error,toolu_pi_script_large,s13,recorded,null,9240,null,"EACCES: permission denied, open 'manifest.txt'"
+  aaaaaaaa-0000-4000-8000-000000000130,s07,toolu_pi_script_two/2,"2026-01-02T09:00:07.000Z",bash,error,toolu_pi_script_two,s07,recorded,"{\"command\":\"wc -l ropes.txt\"}",null,null,"wc: ropes.txt: open: No such file or directory Command exited with code 1"
+total: 3
+by_tool[2]{tool,count}:
+  bash,2
+  write,1
+scope:
+  sessions: 1
+  harness: pi
+  project: null
+  exclude_projects: []
+  session: null
+  since: null
+  until: null
+  nested: false
+  active_excluded: false
+<end>

@@ -8,7 +8,7 @@ use crate::harness::{Harness, InnerArguments, InnerCall, InnerOutcome};
 use crate::output;
 use crate::scope::{Scope, SessionFile, Source};
 use crate::time::TimeRange;
-use crate::tools_output::inner::{CallRow, ParentRow, Report};
+use crate::tools_output::inner::{self, CallRow, ParentRow, Report};
 
 /// The first read keeps only what orders, counts and finds a call again.
 struct Coordinate {
@@ -148,5 +148,7 @@ pub fn inner_tools(
         by_tool,
         scope: output::selection_scope(source.harness, &selection, scope, range),
     };
-    format::render(format, 1, &report, |_| String::new())
+    format::render(format, 1, &report, |report| {
+        inner::render(report, filters.errors, full)
+    })
 }

@@ -1,0 +1,7 @@
+---
+source: tests/inner_tools_output.rs
+expression: "marked_end(render(&empty, false, false))"
+---
+No inner calls.
+Scope: 1 session; harness pi.
+<end>
