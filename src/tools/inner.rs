@@ -11,7 +11,7 @@ use crate::time::TimeRange;
 use crate::tools_output::inner::{self, CallRow, ParentRow, Report};
 
 /// The first read keeps only what orders, counts and finds a call again.
-struct Coordinate {
+struct Found {
     record_id: String,
     call_id: String,
     timestamp: String,
@@ -46,13 +46,13 @@ fn scan_file(
     file: &SessionFile,
     range: &TimeRange,
     filters: &Filters<'_>,
-) -> Result<Vec<Coordinate>, Error> {
+) -> Result<Vec<Found>, Error> {
     let mut calls = Vec::new();
     harness.read_inner(&file.path, |call| {
         if !matches(&call, range, filters) {
             return;
         }
-        calls.push(Coordinate {
+        calls.push(Found {
             record_id: call.record_id.to_owned(),
             call_id: call.call_id.to_owned(),
             timestamp: call.timestamp.to_owned(),
@@ -100,7 +100,7 @@ pub fn call_row(
 fn read_file_rows(
     harness: Harness,
     file: &SessionFile,
-    calls: Vec<(usize, &Coordinate)>,
+    calls: Vec<(usize, &Found)>,
     filters: &Filters<'_>,
     full: bool,
 ) -> Result<Vec<(usize, CallRow)>, Error> {
