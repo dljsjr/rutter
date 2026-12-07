@@ -2,6 +2,20 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.13.0] - 2026-12-07
+
+### Added
+
+- Add verified acquisition of the pinned Blink-8M model
+- Add bounded semantic ranking to the shared scanner
+- Add semantic search and document recall from original sessions
+
+### Fixed
+
+- Fix first-use downloads and tighten recall guidance
+- Fix musl builds by supplying the target C compiler
+- Fix musl debug test linking with the Zig compiler
+
 ## [0.12.0] - 2026-12-07
 
 ### Added
@@ -305,6 +319,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.13.0]: https://github.com/dljsjr/rutter/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dljsjr/rutter/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/dljsjr/rutter/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dljsjr/rutter/compare/v0.9.0...v0.10.0
