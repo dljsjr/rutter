@@ -40,6 +40,18 @@ struct Candidate {
     ordinal: u32,
 }
 
+impl Candidate {
+    fn new(file_index: usize, block: &Block<'_>) -> Self {
+        Self {
+            file_index,
+            entry_id: block.entry_id.to_owned(),
+            timestamp: block.timestamp.to_owned(),
+            kind: block.kind,
+            ordinal: block.ordinal,
+        }
+    }
+}
+
 type KindCounts = [usize; Kind::ALL.len()];
 
 struct Kinds<'a> {
@@ -76,6 +88,41 @@ impl<'a> Kinds<'a> {
 }
 type Match = (Option<f64>, Candidate);
 
+fn compare(files: &[SessionFile], (score_a, a): &Match, (score_b, b): &Match) -> Ordering {
+    score_a
+        .zip(*score_b)
+        .map_or(Ordering::Equal, |(a, b)| b.total_cmp(&a))
+        .then_with(|| b.timestamp.cmp(&a.timestamp))
+        .then_with(|| {
+            files[a.file_index]
+                .session_id
+                .cmp(&files[b.file_index].session_id)
+        })
+        .then_with(|| a.entry_id.cmp(&b.entry_id))
+        .then_with(|| a.file_index.cmp(&b.file_index))
+        .then_with(|| a.ordinal.cmp(&b.ordinal))
+}
+
+#[derive(Default)]
+struct TopScores {
+    results: Vec<Match>,
+    total: usize,
+}
+
+impl TopScores {
+    fn keep(&mut self, files: &[SessionFile], limit: usize, result: Match) {
+        let index = self
+            .results
+            .partition_point(|other| compare(files, other, &result).is_le());
+        if index < limit {
+            if self.results.len() == limit {
+                self.results.pop();
+            }
+            self.results.insert(index, result);
+        }
+    }
+}
+
 struct Scan<S, C> {
     stats: S,
     not_searched: KindCounts,
@@ -84,16 +131,8 @@ struct Scan<S, C> {
 
 impl<S, C> Scan<S, C> {
     fn keep(&mut self, file_index: usize, block: &Block<'_>, counts: C) {
-        self.candidates.push((
-            Candidate {
-                file_index,
-                entry_id: block.entry_id.to_owned(),
-                timestamp: block.timestamp.to_owned(),
-                kind: block.kind,
-                ordinal: block.ordinal,
-            },
-            counts,
-        ));
+        self.candidates
+            .push((Candidate::new(file_index, block), counts));
     }
 }
 
@@ -140,6 +179,7 @@ fn scan<S: Send, C: Send>(
 enum Matcher<'a> {
     Keyword(&'a rank::Terms, rank::Matcher<'a>),
     Regex(&'a regex::Regex),
+    Semantic(&'a (dyn Fn(&str) -> f64 + Sync)),
 }
 
 impl Matcher<'_> {
@@ -149,7 +189,8 @@ impl Matcher<'_> {
         files: &[SessionFile],
         kinds: &Kinds<'_>,
         range: &TimeRange,
-    ) -> Result<(Vec<Match>, KindCounts), Error> {
+        limit: usize,
+    ) -> Result<(Vec<Match>, KindCounts, usize), Error> {
         match self {
             Self::Keyword(terms, matcher) => {
                 let scan = scan(
@@ -173,12 +214,13 @@ impl Matcher<'_> {
                     },
                 )?;
                 let scorer = scan.stats.scorer();
-                let matches = scan
+                let matches: Vec<_> = scan
                     .candidates
                     .into_iter()
                     .filter_map(|(block, counts)| Some((Some(scorer.score(&counts)?), block)))
                     .collect();
-                Ok((matches, scan.not_searched))
+                let total = matches.len();
+                Ok((matches, scan.not_searched, total))
             }
             Self::Regex(regex) => {
                 let scan = scan(
@@ -198,12 +240,34 @@ impl Matcher<'_> {
                         }
                     },
                 )?;
-                let matches = scan
+                let matches: Vec<_> = scan
                     .candidates
                     .into_iter()
                     .map(|(block, ())| (None, block))
                     .collect();
-                Ok((matches, scan.not_searched))
+                let total = matches.len();
+                Ok((matches, scan.not_searched, total))
+            }
+            Self::Semantic(score) => {
+                let scan = scan::<_, ()>(
+                    harness,
+                    files,
+                    kinds,
+                    range,
+                    TopScores::default,
+                    |top, other| {
+                        top.total += other.total;
+                        for result in other.results {
+                            top.keep(files, limit, result);
+                        }
+                    },
+                    |scan, file_index, block, _| {
+                        scan.stats.total += 1;
+                        let result = (Some(score(block.text)), Candidate::new(file_index, block));
+                        scan.stats.keep(files, limit, result);
+                    },
+                )?;
+                Ok((scan.stats.results, scan.not_searched, scan.stats.total))
             }
         }
     }
@@ -212,6 +276,7 @@ impl Matcher<'_> {
         match self {
             Self::Keyword(_, matcher) => rank::first_match(matcher, text),
             Self::Regex(regex) => query::first_match(regex, text),
+            Self::Semantic(_) => None,
         }
     }
 }
@@ -264,9 +329,45 @@ fn read_hits(
     Ok(hits.into_iter().flatten().collect())
 }
 
+pub fn search_semantic(
+    source: &scope::Source,
+    score: &(dyn Fn(&str) -> f64 + Sync),
+    searched: &[Kind],
+    limit: usize,
+    scope: &scope::Scope,
+    range: &TimeRange,
+    format: format::Format,
+) -> Result<String, Error> {
+    run(
+        source,
+        Matcher::Semantic(score),
+        searched,
+        limit,
+        scope,
+        range,
+        format,
+    )
+}
+
 pub fn search(
     source: &scope::Source,
     query: &Query,
+    searched: &[Kind],
+    limit: usize,
+    scope: &scope::Scope,
+    range: &TimeRange,
+    format: format::Format,
+) -> Result<String, Error> {
+    let matcher = match query {
+        Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),
+        Query::Regex(regex) => Matcher::Regex(regex),
+    };
+    run(source, matcher, searched, limit, scope, range, format)
+}
+
+fn run(
+    source: &scope::Source,
+    matcher: Matcher<'_>,
     searched: &[Kind],
     limit: usize,
     scope: &scope::Scope,
@@ -280,12 +381,15 @@ pub fn search(
     };
     let selection = scope::select(source.harness, files, scope)?;
     let files = &selection.files;
-    let matcher = match query {
-        Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),
-        Query::Regex(regex) => Matcher::Regex(regex),
+    let kinds = if matches!(matcher, Matcher::Semantic(_)) {
+        Kinds {
+            searched,
+            unsearched: Vec::new(),
+        }
+    } else {
+        Kinds::new(searched)
     };
-    let kinds = Kinds::new(searched);
-    let (mut matches, counts) = matcher.scan(source.harness, files, &kinds, range)?;
+    let (mut matches, counts, total) = matcher.scan(source.harness, files, &kinds, range, limit)?;
     let not_searched = kinds
         .unsearched
         .into_iter()
@@ -294,21 +398,7 @@ pub fn search(
             count: counts[kind as usize],
         })
         .collect();
-    matches.sort_unstable_by(|(score_a, a), (score_b, b)| {
-        score_a
-            .zip(*score_b)
-            .map_or(Ordering::Equal, |(a, b)| b.total_cmp(&a))
-            .then_with(|| b.timestamp.cmp(&a.timestamp))
-            .then_with(|| {
-                files[a.file_index]
-                    .session_id
-                    .cmp(&files[b.file_index].session_id)
-            })
-            .then_with(|| a.entry_id.cmp(&b.entry_id))
-            .then_with(|| a.file_index.cmp(&b.file_index))
-            .then_with(|| a.ordinal.cmp(&b.ordinal))
-    });
-    let total = matches.len();
+    matches.sort_unstable_by(|a, b| compare(files, a, b));
     matches.truncate(limit);
     let hits = read_hits(source.harness, files, &matcher, &matches)?;
     let report = Report {

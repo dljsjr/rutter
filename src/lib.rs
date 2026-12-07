@@ -11,6 +11,7 @@ pub mod query;
 pub mod rank;
 pub mod scope;
 pub mod search;
+pub mod semantic;
 pub mod session;
 pub mod sessions;
 pub mod sessions_output;

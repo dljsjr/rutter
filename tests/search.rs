@@ -792,6 +792,82 @@ fn search_filters_blocks_before_ranking() {
     assert_eq!(hit_kinds(&document), ["user", "user"]);
 }
 
+fn semantic_fixture(
+    score: &(dyn Fn(&str) -> f64 + Sync),
+    searched: &[rutter::block::Kind],
+    limit: usize,
+    target: rutter::scope::Target,
+    range: &rutter::time::TimeRange,
+) -> Value {
+    let source = rutter::scope::Source {
+        harness: rutter::harness::Harness::Pi,
+        location: rutter::scope::Location::Root("fixtures/sessions".into()),
+    };
+    let scope = rutter::scope::Scope {
+        nested: false,
+        target,
+        exclude_projects: vec![],
+        active: vec![],
+        active_file: None,
+    };
+    let output = rutter::search::search_semantic(
+        &source,
+        score,
+        searched,
+        limit,
+        &scope,
+        range,
+        rutter::format::Format::Json,
+    )
+    .unwrap();
+    serde_json::from_str(&output).unwrap()
+}
+
+#[test]
+fn semantic_search_keeps_the_top_scored_block_and_counts_all_candidates() {
+    use rutter::block::Kind;
+    let document = semantic_fixture(
+        &|text| match text {
+            "Golden garden leaves." => 1.0,
+            "Bright garden lantern." => 0.6,
+            _ => 0.0,
+        },
+        &[Kind::User, Kind::Assistant],
+        1,
+        rutter::scope::Target::All,
+        &rutter::time::TimeRange::default(),
+    );
+    assert_eq!(hit_entries(&document), [(SESSION_A, "a4")]);
+    assert_eq!(document["hits"][0]["snippet"], "Golden garden leaves.");
+    assert_eq!(document["hits"][0]["score"], 1.0);
+    assert_eq!(document["total"], 15);
+    assert_eq!(document["not_searched"], json!([]));
+}
+
+#[test]
+fn semantic_search_scores_only_blocks_in_the_requested_scope_and_kinds() {
+    use rutter::{block::Kind, scope::Target, time};
+    let range = time::TimeRange {
+        since: Some(time::since("2026-01-02T09:00:07Z", &jiff::tz::TimeZone::UTC).unwrap()),
+        until: Some(time::until("2026-01-02T09:00:08Z", &jiff::tz::TimeZone::UTC).unwrap()),
+    };
+    let document = semantic_fixture(
+        &|text| {
+            assert_eq!(text, "harbor beacon result.");
+            0.5
+        },
+        &[Kind::ToolResult],
+        2,
+        Target::Session(SESSION_B.into()),
+        &range,
+    );
+    assert_eq!(hit_entries(&document), [(SESSION_B, "b7")]);
+    assert_eq!(document["searched"], json!(["tool_result"]));
+    assert_eq!(document["scope"]["session"], SESSION_B);
+    assert_eq!(document["scope"]["sessions"], 1);
+    assert_eq!(document["total"], 1);
+}
+
 #[test]
 fn include_user_prints_only_user_garden_hits() {
     let document = search_with_options(&["--kinds", "user"]);

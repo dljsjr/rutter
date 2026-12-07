@@ -34,6 +34,8 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 sha2 = "0.10.9"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
+model2vec-rs = { version = "=0.6.0", default-features = false, features = ["fancy-regex", "local-only"] }
+
 [dev-dependencies]
 assert_cmd = "2.2.2"
 insta = { version = "1.49.0", default-features = false }
