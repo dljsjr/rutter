@@ -2,7 +2,38 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
-## [0.11.0] - 2026-12-05
+## [0.12.0] - 2026-12-07
+
+### Added
+
+- Add typed reads of Pi inner tool calls
+- Add a report of the calls inside tool scripts
+- Add excerpts and session order to the inner call report
+- Add inner call matching on recorded output
+- Add text, JSON and TOON output of the inner call report
+- Add typed reads of Codex inner commands
+- Add inferred parents to Codex inner commands
+- Add Codex inner file changes
+- Add Codex inner MCP calls
+- Add Codex inner web searches
+- Add a test for a Codex inner command without a turn
+- Add the tools --inner view
+
+### Changed
+
+- Cover the scope rules and outcomes of the inner call report
+- Rename the first-read record of the inner call report
+- Change the layout of the Codex inner reader
+
+### Fixed
+
+- Fix serde_json advisories in transcript parsing
+
+### Documentation
+
+- Revise the skill to distinguish unavailable inner output
+
+## [0.11.0] - 2026-12-04
 
 ### Added
 
@@ -274,6 +305,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.12.0]: https://github.com/dljsjr/rutter/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/dljsjr/rutter/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dljsjr/rutter/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dljsjr/rutter/compare/v0.8.0...v0.9.0
