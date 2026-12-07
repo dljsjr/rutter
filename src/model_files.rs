@@ -2,10 +2,11 @@ use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use ureq::http::StatusCode;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,12 @@ pub enum ModelFilesError {
         name: &'static str,
         #[source]
         source: ureq::Error,
+    },
+    #[error("cannot read download for Blink model file {name}: {source}; {OFFLINE_HELP}")]
+    DownloadBody {
+        name: &'static str,
+        #[source]
+        source: io::Error,
     },
     #[error("Blink model file {path} has the wrong SHA-256 checksum; {OFFLINE_HELP}")]
     Checksum { path: PathBuf },
@@ -137,13 +144,19 @@ fn cache_directory() -> Option<PathBuf> {
 }
 
 fn download_agent() -> ureq::Agent {
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .unversioned_rustls_crypto_provider(rustls::crypto::ring::default_provider().into())
+        .build();
     ureq::Agent::config_builder()
+        .tls_config(tls)
         .https_only(true)
         .max_redirects(5)
         .max_response_header_size(32 * 1024)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_per_read(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(Duration::from_secs(20 * 60)))
         .build()
         .into()
 }
@@ -215,11 +228,25 @@ fn download<R: Read>(
     mut fetch: impl FnMut(&'static str) -> Result<R, ModelFilesError>,
 ) -> Result<(), ModelFilesError> {
     for file in files {
-        let mut input = fetch(file.name)?.take(file.size + 1);
+        let limit = file.size + 1;
+        let mut input = BufReader::with_capacity(16 * 1024, fetch(file.name)?.take(limit));
         let path = directory.join(file.name);
         let mut output = File::create(&path).map_err(write_error(&path))?;
-        let size = io::copy(&mut input, &mut output).map_err(write_error(&path))?;
-        file.check_size(&path, size)?;
+        loop {
+            let bytes = input
+                .fill_buf()
+                .map_err(|source| ModelFilesError::DownloadBody {
+                    name: file.name,
+                    source,
+                })?;
+            if bytes.is_empty() {
+                break;
+            }
+            output.write_all(bytes).map_err(write_error(&path))?;
+            let count = bytes.len();
+            input.consume(count);
+        }
+        file.check_size(&path, limit - input.get_ref().limit())?;
     }
     Ok(())
 }
@@ -258,4 +285,23 @@ fn verify(directory: &Path, files: &[ModelFile]) -> Result<(), ModelFilesError> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn downloader_uses_platform_trust_with_a_client_scoped_crypto_provider() {
+    let agent = download_agent();
+    let tls = agent.config().tls_config();
+    assert!(matches!(tls.root_certs(), RootCerts::PlatformVerifier));
+    assert!(tls.unversioned_rustls_crypto_provider().is_some());
+}
+
+#[cfg(test)]
+#[test]
+fn downloader_allows_slow_transfers_but_limits_stalls() {
+    let agent = download_agent();
+    let config = agent.config();
+    assert_eq!(config.timeouts().global, Some(Duration::from_secs(20 * 60)));
+    assert_eq!(config.timeouts().connect, Some(Duration::from_secs(10)));
+    assert_eq!(config.timeout_per_read(), Some(Duration::from_secs(20)));
 }

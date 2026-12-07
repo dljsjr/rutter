@@ -77,7 +77,7 @@ To try changes to the skill without a build after each one, link the checkout's 
 cargo deny check
 ```
 
-cargo-deny makes these checks:
+cargo-deny checks the dependencies for all eight [release targets](releasing.md#release-archives):
 
 | Check        | Rule                                                                                                           |
 | ------------ | -------------------------------------------------------------------------------------------------------------- |

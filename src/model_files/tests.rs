@@ -169,8 +169,10 @@ fn interrupted_download_leaves_no_revision_and_can_be_retried() {
     )
     .unwrap_err();
 
-    assert!(matches!(error, ModelFilesError::Write { source, .. }
-        if source.kind() == io::ErrorKind::ConnectionReset));
+    assert!(
+        matches!(error, ModelFilesError::DownloadBody { name: "model.safetensors", source }
+        if source.kind() == io::ErrorKind::ConnectionReset)
+    );
     assert!(!directory.exists());
     assert_eq!(
         prepare_in(cache.path(), TEST_FILES, |name| Ok(test_body(name))).unwrap(),
@@ -231,6 +233,22 @@ fn download_stops_reading_when_a_body_exceeds_the_pinned_size() {
         matches!(result, Err(ModelFilesError::Size { path, expected: 3 })
         if path.ends_with("config.json"))
     );
+}
+
+#[test]
+fn short_download_stops_before_requesting_any_later_model_files() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut requested = Vec::new();
+    let result = prepare_in(cache.path(), TEST_FILES, |name| {
+        requested.push(name);
+        Ok(&b"ab"[..])
+    });
+
+    assert!(
+        matches!(result, Err(ModelFilesError::Size { path, expected: 3 })
+        if path.ends_with("config.json"))
+    );
+    assert_eq!(requested, ["config.json"]);
 }
 
 #[test]

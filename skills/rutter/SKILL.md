@@ -5,7 +5,7 @@ description: Helps agents recall earlier conversations, decisions, and unfinishe
 
 # rutter
 
-Use rutter to recall what the user said, what they decided, or where the work stopped. Read the project's notes, tasks, and docs first, such as a journal, a task board, or the records that `AGENTS.md` names. If those records agree and answer the question, stop there. Do not search for facts that are already in your context. If you need the conversation itself, search the available sessions and open the evidence.
+Use rutter to recall what the user said, what they decided, or where the work stopped. If the user asks for the conversation itself, search the available sessions and open the evidence. Otherwise, use the project's notes, tasks, and docs first. If those records agree and answer the question, stop there. Do not search for facts already in your context.
 
 For inspection, go straight to the session that holds the evidence, including your active session. Use the transcript to find what ran, what failed, or when a notification arrived.
 
@@ -34,7 +34,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
 - **Values with `=`.** Write `--semantic='QUERY'`, `--keyword='WORDS'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
 - **Formats.** Use `--format toon` for lists that you read and `--format json` for scripts. For `show`, plain text is the smallest form when you read it yourself.
-- **Totals.** Every list reports `total`, the count before `--limit`. When it is larger than the rows printed, raise `--limit`. When you need only the count, `--limit 1` keeps the output to one row.
+- **Totals.** Every list reports `total`, the count before `--limit`. For semantic search, this counts every scored block, including unrelated ones. Do not raise the limit just to match that total. When you only need the count, `--limit 1` keeps the output to one row.
 - **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
 - **Time.** `--since` and `--until` take a local day, `YYYY-MM-DD`, or a timestamp with an offset, and the same day in both covers that day. There is no relative form such as `7d`: compute the day with `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux. Output times are UTC, so convert them before you compare them with local times, and say which range you used for words such as "last week". `show` has no time range: filter its entries by `timestamp` when the window must stay inside a period.
 - **Long output.** Write large output to a file and search it there, rather than printing it into your context: `--full`, wide `show` windows, a period's sessions.
