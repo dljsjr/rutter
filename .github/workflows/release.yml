@@ -79,6 +79,9 @@ jobs:
         with:
           tool: cargo-auditable,cargo-nextest
           fallback: none
+      - name: Install the musl C compiler
+        if: endsWith(matrix.target, '-linux-musl')
+        run: sh .github/scripts/install-musl-compiler.sh
       - run: cargo auditable build --locked --release --target "$TARGET"
       - run: cargo nextest run --locked --target "$TARGET"
         if: ${{ !matrix.cross }}
