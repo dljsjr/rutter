@@ -9,4 +9,5 @@ for arg; do
 	*) set -- "$@" "$arg" ;;
 	esac
 done
-exec zig cc -target "$RUTTER_ZIG_TARGET" "$@"
+# Match Clang's default for C objects that Rust links without Zig's UBSan runtime.
+exec zig cc -target "$RUTTER_ZIG_TARGET" -fno-sanitize=undefined "$@"
