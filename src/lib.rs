@@ -4,6 +4,7 @@ pub mod context;
 pub mod error;
 pub mod format;
 pub mod harness;
+pub mod model_files;
 pub mod normalize;
 pub mod output;
 pub mod query;
