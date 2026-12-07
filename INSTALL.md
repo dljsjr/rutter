@@ -13,7 +13,7 @@ Read https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md and set up 
 - Do the steps in order, and do each check.
 - Show the user each command before you run it. Ask before you install software, change a startup file of the shell, or write anything else outside the current project.
 - A command that is not found in steps 1 and 2 is an answer, not a failure: it selects the way to install. A failure is a checksum or an attestation that does not match, an install command that fails, or a binary that does not run afterwards. If one happens, stop and tell the user what failed. Never skip a checksum that does not match.
-- Use only the sources in this guide: crates.io and the releases of `github.com/dljsjr/rutter`.
+- Use only the sources in these steps to install the binary: crates.io and the releases of `github.com/dljsjr/rutter`.
 
 ## Steps
 
@@ -139,6 +139,30 @@ cargo binstall rutter --targets x86_64-unknown-linux-musl
 
 If no archive matches the platform, cargo-binstall builds rutter from source. rutter turns off QuickInstall, the third-party binaries that cargo-binstall can also use.
 
+## Use semantic search
+
+Keyword and regex searches, `tools`, and other commands need no model setup. rutter does not ship the model weights.
+
+By default, the first `search --semantic` downloads [the pinned minishlab/blink-8M revision](https://huggingface.co/minishlab/blink-8M/tree/54c84674b9493639220a4762db2ce261a61daa4d) over HTTPS. rutter downloads only `config.json`, `tokenizer.json`, and `model.safetensors`, about 31.4 MB in total. It prints download status on standard error. It checks each file against the SHA-256 checksum in the binary before it caches the model.
+
+Later searches reuse the verified model offline. If a valid copy is already in the cache, rutter does not download it again. rutter never sends queries or session text over the network.
+
+The cache path ends in `rutter/blink-8M/54c84674b9493639220a4762db2ce261a61daa4d`. The base directory depends on your system:
+
+| System | Cache base directory                                              |
+| ------ | ----------------------------------------------------------------- |
+| macOS  | `~/Library/Caches`                                                |
+| Linux  | `$XDG_CACHE_HOME` if it is an absolute path, otherwise `~/.cache` |
+
+To use a local copy without any network access, put the three files from that revision in one directory. You can copy them from a verified cache on another machine. Set `RUTTER_BLINK_MODEL_DIR` to the directory when you run the search:
+
+```sh
+RUTTER_BLINK_MODEL_DIR=/path/to/blink-8M rutter search \
+  --semantic 'What retry limit did we settle on for webhooks?' --project .
+```
+
+When you set this variable, rutter uses only that directory and checks the same checksums. If a download fails or the files do not pass verification, the semantic search stops with an error. It does not switch to keyword or regex search.
+
 ## Update rutter
 
 Install the new version with the method that you used, then copy its skill again:
@@ -153,6 +177,7 @@ rutter replaces a copy of the skill that nobody changed and reports `updated`. I
 
 1. Remove the binary: `cargo uninstall rutter` for the cargo methods, or delete the file that you copied for an archive.
 2. Delete the skill folders, such as `~/.agents/skills/rutter/` and `~/.claude/skills/rutter/`.
+3. To remove cached models, delete `rutter/blink-8M` under the [cache base directory](#use-semantic-search).
 
 ## Install from a clone
 

@@ -7,7 +7,7 @@ A maintainer's checkout can also hold `.sandpiper/`, which is not part of the re
 ## Invariants
 
 - rutter never modifies session files. They are the source of truth.
-- rutter keeps no cache. It reads the session files on every query, one file at a time per thread, and never holds the text of the whole history.
+- rutter caches the verified model files for semantic search, not session data. It reads the session files on every query, one file at a time per thread, and never holds the text of the whole history.
 - rutter searches raw history. It does not write memory facts, and it does not copy transcripts into a memory store.
 - Knowledge of a harness's file format lives only in the `harness` module (`src/harness.rs` and `src/harness/`). Commands read only typed rows from the harness readers.
 - rutter carries no code specific to an extension that is not public.

@@ -19,14 +19,17 @@ struct Report<'a> {
     searched: &'a [Kind],
     not_searched: Vec<output::NotSearched>,
     scope: output::ScopeLine,
+    #[serde(skip)]
+    result_kind: output::ResultKind,
 }
 
 fn render_text(report: &Report) -> String {
-    let mut rendered = output::render(
+    let mut rendered = output::render_results(
         &report.hits,
         report.total,
         report.searched,
         &report.not_searched,
+        report.result_kind,
     );
     rendered.push_str(&output::scope_line(&report.scope));
     rendered
@@ -381,7 +384,8 @@ fn run(
     };
     let selection = scope::select(source.harness, files, scope)?;
     let files = &selection.files;
-    let kinds = if matches!(matcher, Matcher::Semantic(_)) {
+    let semantic = matches!(matcher, Matcher::Semantic(_));
+    let kinds = if semantic {
         Kinds {
             searched,
             unsearched: Vec::new(),
@@ -407,6 +411,11 @@ fn run(
         searched,
         not_searched,
         scope: output::selection_scope(source.harness, &selection, scope, range),
+        result_kind: if semantic {
+            output::ResultKind::ScoredCandidate
+        } else {
+            output::ResultKind::Match
+        },
     };
     format::render(format, 1, &report, render_text)
 }

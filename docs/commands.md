@@ -6,7 +6,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 
 | Command    | Purpose                                                                      |
 | ---------- | ---------------------------------------------------------------------------- |
-| `search`   | Find the blocks of text that contain every keyword term or match a regex     |
+| `search`   | Find blocks of text by meaning, keywords, or a pattern                       |
 | `show`     | Print the complete conversation around one entry of a session                |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
 | `tools`    | List the tool calls in scope, newest first, with the outcome of each call    |
@@ -31,30 +31,44 @@ Global options can come before or after the command.
 ## search
 
 ```text
-rutter search (--keyword <WORDS> | --regex <PATTERN>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
+rutter search (--keyword <WORDS> | --regex <PATTERN> | --semantic <QUERY>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
 ```
 
-| Option              | Effect                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--keyword <WORDS>` | Whitespace-separated terms that must all occur in one block                                             |
-| `--regex <PATTERN>` | A regular expression that the text of a block must match                                                |
-| `--kinds <KINDS>`   | The kinds to search, in place of the default `user,assistant`. `all` selects the six conversation kinds |
-| `--exclude <KINDS>` | Kinds to remove from the selection                                                                      |
-| `--limit <N>`       | The maximum number of hits to print. Default 20. Must be positive                                       |
+| Option               | Effect                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--keyword <WORDS>`  | Whitespace-separated terms that must all occur in one block                                             |
+| `--regex <PATTERN>`  | A regular expression that the text of a block must match                                                |
+| `--semantic <QUERY>` | A question or description in natural language                                                           |
+| `--kinds <KINDS>`    | The kinds to search, in place of the default `user,assistant`. `all` selects the six conversation kinds |
+| `--exclude <KINDS>`  | Kinds to remove from the selection                                                                      |
+| `--limit <N>`        | The maximum number of hits to print. Default 20. Must be positive                                       |
 
-Give `--keyword` or `--regex`, but not both. `search` also takes the [scope options](#scope-options).
+Give exactly one of `--keyword`, `--regex`, and `--semantic`. All three take the same [scope options](#scope-options), kind filters, `--limit`, and output formats.
 
 `--kinds` and `--exclude` take comma-separated lists. You can give each of the two options more than one time.
 
 ### Matching and ranking
 
-A block is one part of an entry, such as the text of a message or one tool call. Each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. So a search ignores case, and it treats compatible forms of a character as the same character. A term also matches in a longer word. rutter does not do phrase searches.
+A block is one part of an entry, such as the text of a message or one tool call. With `--keyword`, each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. So keyword search ignores case and treats compatible forms of a character as the same character. A term also matches in a longer word.
 
 BM25, a standard ranking method for text search, ranks keyword hits. It weighs how often the terms occur against the length of the block.
 
 With `--regex`, a block matches when the pattern matches its text. The pattern ignores case. To make it match case, start it with `(?-i)`. rutter does not normalize the text for a regex, so the pattern sees the text as the session file holds it. The syntax is that of the Rust `regex` crate. A pattern that can match empty text, such as `x*` or `^`, is an error. Use `x+` instead of `x*`. A regex search takes time in proportion to the size of the text, whatever the pattern.
 
 Regex hits are not ranked. They come newest first, and they have no score.
+
+With `--semantic`, the model turns the query and each selected block into a vector, a list of numbers. rutter scores each selected block by cosine similarity to the query. Cosine similarity measures how closely the two vectors point in the same direction. The highest scores come first. A score does not establish that a block answers the question.
+
+Only `--semantic` needs the Blink-8M model. By default, rutter downloads and verifies the pinned files only when the cache has no verified model. It prints download status on standard error. It never sends query or session text over the network. It does not switch modes if the model cannot load. `RUTTER_BLINK_MODEL_DIR` selects a verified local copy with no network access. See [Use semantic search](../INSTALL.md#use-semantic-search) for cache paths and setup.
+
+This example searches the sample pi sessions in the repository. Open entry `b5` in the results to read about the lighthouse:
+
+```sh
+rutter --harness pi --root fixtures/sessions search \
+  --semantic 'Which landmark can the keeper climb to look out over the coast?' --limit 3
+rutter --harness pi --root fixtures/sessions show \
+  bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 0 --after 0
+```
 
 ### Content kinds
 
@@ -69,7 +83,7 @@ A kind is a type of text in a session. There are six conversation kinds:
 | `tool_result`    | Tool result text                                   | No      |
 | `custom_message` | Messages that extensions put into the conversation | No      |
 
-One more kind, `error`, holds the error message of a failed request that stopped the agent. A search reads it only when you name it, for example with `--kinds error` or `--kinds all,error`. `all` does not include it, and the `Not searched` line does not count it. A search of `error` alone prints no `Not searched` line, because it does not ask about the conversation. `--regex='.'` matches every block, so this command lists the failed requests of a period, newest first:
+One more kind, `error`, holds the error message of a failed request that stopped the agent. A search reads it only when you name it, for example with `--kinds error` or `--kinds all,error`. `all` does not include it, and the `Not searched` line of an exact search does not count it. An exact search of `error` alone prints no `Not searched` line, because it does not ask about the conversation. `--regex='.'` matches every block, so this command lists the failed requests of a period, newest first:
 
 ```sh
 rutter search --regex='.' --kinds error --since 2026-11-13
@@ -81,7 +95,7 @@ rutter does not search stored extension state, system prompts, compaction summar
 
 ### Text output
 
-Each hit gives its rank, timestamp, kind, session id, entry id and score, and a snippet on the next line. A regex hit has no score. After the hits come three lines:
+Each hit gives its rank, timestamp, kind, session id, entry id, and score, followed by a snippet. A regex hit has no score. Give the session id and entry id to `show` to open the source entry. After the hits, an exact search can print these lines:
 
 ```text
 3 matches in user, assistant.
@@ -92,6 +106,8 @@ Scope: 2 sessions; harness pi.
 - The first line counts the matches. If `--limit` makes the list shorter, the line starts with `Showing <N> of`.
 - `Not searched` counts the matching blocks in the conversation kinds that are not in the selection. If the search includes all six, rutter does not print this line.
 - `Scope` tells you what rutter read. See [The Scope line](#the-scope-line).
+
+Semantic search prints `scored candidates` instead of `matches`. That count includes every scored block, before `--limit`. rutter does not print a `Not searched` line because it does not score blocks outside the selected kinds.
 
 ## show
 
@@ -354,10 +370,10 @@ A document holds the same facts as the text. Each document contains all the keys
 | `tools --inner` | `schema_version`, `calls` (`session_id`, `record_id`, `call_id`, `timestamp`, `tool`, `outcome`, `parent` (`call_id`, `entry_id`, `attribution`), `arguments`, `arguments_bytes`, `result`, `failure`), `total`, `by_tool` (`tool`, `count`), `scope` |
 | `skill install` | `schema_version`, `installations` (`destination`, `outcome`)                                                                                                                                                                                          |
 
-`total` counts the hits, sessions or calls before `--limit`. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`. A `kind` in a hit or a block can also be `error`, and a `show` document lists it in `kinds` by default. A `show` entry's `boundary` is `null`, or for a mark an object with `kind`, `compaction` or `branch_summary`, and `entry_id`, the entry that a compaction mark names. `entry_id` is `null` for a branch summary and for a compaction that kept no entry.
+`total` counts the hits, sessions or calls before `--limit`. For semantic search, `total` counts all selected blocks that rutter scored, and `not_searched` is an empty list. `by_tool` counts the calls for each tool before `--limit`, most first. For a call with the outcome `none`, `result_entry_id` and `result` are `null`. With `--full`, `arguments` and `result` hold the complete text, not snippets. The `scope` object holds the facts of the `Scope` line: `sessions`, `harness`, `project`, `exclude_projects`, `session`, `since`, `until`, `nested` and `active_excluded`. `exclude_projects` is a list, empty when you give no `--exclude-project`. A `kind` in a hit or a block can also be `error`, and a `show` document lists it in `kinds` by default. A `show` entry's `boundary` is `null`, or for a mark an object with `kind`, `compaction` or `branch_summary`, and `entry_id`, the entry that a compaction mark names. `entry_id` is `null` for a branch summary and for a compaction that kept no entry.
 
 ```text
-$ rutter --root fixtures/sessions --format toon search --keyword harbor --limit 2
+$ rutter --harness pi --root fixtures/sessions --format toon search --keyword harbor --limit 2
 schema_version: 1
 hits[2]{session_id,entry_id,timestamp,kind,score,snippet}:
   aaaaaaaa-0000-4000-8000-000000000001,a13,"2026-01-02T09:00:03.000Z",user,2.08,Twin harbor signal.
@@ -393,7 +409,7 @@ For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-pr
 
 ## Limits
 
-- Search has no phrase search.
+- Keyword search does not match phrases. Use a regex to look for words in a specific order.
 - Times must be absolute. There is no relative form such as `7d`.
 - One command reads one harness.
 - If someone changed the parent links in a session file by hand, rutter does not repair them.

@@ -1,36 +1,42 @@
 # Search past sessions
 
-Each section answers one common question about past agent sessions, with the commands that answer it. The [command reference](commands.md) gives every option.
+Use the original session files to recall a decision, resume work, or inspect what happened. The [command reference](commands.md) lists every option.
 
-Run the examples in the project directory that the sessions belong to. A harness is the agent program that writes the sessions, such as pi or Claude Code. Its store is the directory where it keeps its session files. If you give neither `--root` nor `--session-dir`, rutter reads the store of the harness that runs it. [Session stores](harnesses.md) tells you which store that is.
+Run the examples in the project directory that the sessions belong to. A harness is the agent program that writes the sessions, such as pi or Claude Code. Its store is the directory where it keeps its session files. By default, rutter reads the store of the harness that runs it. Choose another harness with `--harness`. [Session stores](harnesses.md) tells you which store that is.
 
 ## Recall a discussion
 
-Use this procedure when you want to know what someone said or decided about a topic.
+1. Read the project's notes, tasks, or docs first. If they answer the question, use them. Search the sessions if you need the original wording or the reason for a decision.
+2. If you do not know the original words, ask about one thing with `--semantic`:
 
-1. Choose one to three rare words from the topic. A hit is one block of text that contains each word, in any order, as a substring. The search ignores case. A word also matches in longer words, so `ask` matches `task`.
-2. Search the current project:
+   ```sh
+   rutter search --semantic='How long can a conversation get before we start summarizing it?' --project .
+   ```
+
+   If you remember distinctive terms, use `--keyword` instead:
 
    ```sh
    rutter search --keyword='compaction threshold' --project .
    ```
 
-   Keep the `=` in `--keyword=`. Without it, rutter reads a word that starts with `-` as an option. If the topic can belong to another project, leave out `--project .`.
+   A keyword hit is one block of text that contains every term, in any order and in any case. A term also matches inside a longer word, so `ask` matches `task`. Keep the `=` in `--keyword=`. Without it, rutter reads a term that starts with `-` as an option. If the topic can belong to another project, leave out `--project .`.
 
-3. Read the hits, best first. Each hit gives a session id and an entry id. An entry is one item of a session, such as a message or a tool result. If the summary line starts with `Showing 20 of`, there are more matches than rutter printed. To see them, increase `--limit`.
-4. Open the conversation around the best hit:
+3. Read the hits. Each hit gives a session id and an entry id. An entry is one item of a session, such as a message or a tool result. A semantic score measures similarity, not whether the entry answers the question. If you need more candidates, increase `--limit`.
+4. Open the conversation around a promising hit. Replace `SESSION_ID` and `ENTRY_ID` with the ids from that hit:
 
    ```sh
-   rutter show <SESSION_ID> --around <ENTRY_ID> --before 3 --after 3
+   rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   If the hit is a question, increase `--after` to show the entries up to the answer.
+   If the hit is a question, increase `--after` to reach the answer. Look for later corrections before you report a decision. Cite the entry that confirms the decision, not an earlier proposal.
 
-If no hit fits, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts the matches in the kinds of text that the search did not include, such as thinking and tool output. To search them too, add `--kinds all`. You can also try other words, or remove `--project`.
+If a keyword or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
+
+For first use or offline setup, see [Use semantic search](../INSTALL.md#use-semantic-search). Keyword and regex searches do not need that setup.
 
 ## Find where a session ended
 
-Use this procedure when you want to continue work from the point where a session stopped.
+If the project's notes or tasks do not show where work stopped, open the end of the last session.
 
 1. List the latest sessions of the project:
 
@@ -43,7 +49,7 @@ Use this procedure when you want to continue work from the point where a session
 2. Open the end of the session that you chose:
 
    ```sh
-   rutter show <SESSION_ID> --around <LAST_ENTRY_ID> --before 10 --after 0 --kinds user,assistant
+   rutter show SESSION_ID --around LAST_ENTRY_ID --before 10 --after 0 --kinds user,assistant
    ```
 
    The last entries of a session are often tool calls and results. `--kinds user,assistant` leaves them out and counts only the turns of the conversation, so ten entries reach back to the last messages from the user.

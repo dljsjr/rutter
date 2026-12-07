@@ -1,5 +1,6 @@
 use std::fmt;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -25,6 +26,12 @@ impl From<UsageError> for Failure {
 impl From<rutter::error::Error> for Failure {
     fn from(error: rutter::error::Error) -> Self {
         Self::Runtime(error.into())
+    }
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(error: anyhow::Error) -> Self {
+        Self::Runtime(error)
     }
 }
 
@@ -111,17 +118,35 @@ fn run(cli: Cli) -> Result<String, Failure> {
         Command::Search {
             keyword,
             regex,
+            semantic,
             limit,
             kinds,
             exclude,
             scope,
         } => {
-            let query = keyword.or(regex).ok_or(UsageError::MissingQuery)?;
             let searched = rutter::cli::searched_kinds(&kinds, &exclude)?;
             let (scope, range) = scope_options(harness, scope, &env)?;
-            rutter::search::search(
-                &source, &query, &searched, limit, &scope, &range, cli.format,
-            )?
+            if let Some(query) = semantic {
+                let override_dir = env("RUTTER_BLINK_MODEL_DIR").map(PathBuf::from);
+                let path = rutter::model_files::prepare(override_dir.as_deref())
+                    .map_err(anyhow::Error::new)?;
+                let scorer = rutter::semantic::Scorer::load(&path, query.as_str())
+                    .map_err(anyhow::Error::new)?;
+                rutter::search::search_semantic(
+                    &source,
+                    &|text| scorer.score(text),
+                    &searched,
+                    limit,
+                    &scope,
+                    &range,
+                    cli.format,
+                )?
+            } else {
+                let query = keyword.or(regex).ok_or(UsageError::MissingQuery)?;
+                rutter::search::search(
+                    &source, &query, &searched, limit, &scope, &range, cli.format,
+                )?
+            }
         }
         Command::Show {
             session_id,

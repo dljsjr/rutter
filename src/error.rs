@@ -109,7 +109,9 @@ pub enum UsageError {
     EmptyId { value: String },
     #[error("limit must be at least 1")]
     InvalidLimit { value: String },
-    #[error("search requires --keyword or --regex")]
+    #[error("semantic query must not be empty or whitespace")]
+    BlankSemanticQuery,
+    #[error("search requires --keyword, --regex, or --semantic")]
     MissingQuery,
     #[error("the subcommand 'install' cannot be used with '--reference'")]
     InstallWithReference,

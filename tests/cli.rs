@@ -1040,20 +1040,24 @@ fn search_accepts_a_regex_without_a_keyword() {
 }
 
 #[test]
-fn search_rejects_keyword_and_regex_together_in_either_order() {
-    for options in [
-        ["--keyword", "harbor", "--regex", "harb[ou]r"],
-        ["--regex", "harb[ou]r", "--keyword", "harbor"],
-    ] {
-        assert_parse_error(
-            &[
-                ["--root", "fixtures/sessions", "search"].as_slice(),
-                &options,
-            ]
-            .concat(),
-            ErrorKind::ArgumentConflict,
-        );
+fn search_rejects_any_combination_of_query_options() {
+    let selectors = [
+        ["--keyword", "harbor"],
+        ["--regex", "harb[ou]r"],
+        ["--semantic", "What was at the coast?"],
+    ];
+    for first in selectors {
+        for second in selectors.into_iter().filter(|second| *second != first) {
+            assert_parse_error(
+                &[&["search"][..], &first, &second].concat(),
+                ErrorKind::ArgumentConflict,
+            );
+        }
     }
+    assert_parse_error(
+        &[&["search"][..], &selectors.concat()].concat(),
+        ErrorKind::ArgumentConflict,
+    );
 }
 
 #[test]
@@ -1121,6 +1125,47 @@ fn search_rejects_empty_and_whitespace_keywords() {
                 keyword: keyword.into(),
             },
         );
+    }
+}
+
+#[test]
+fn search_rejects_blank_semantic_queries_before_model_setup() {
+    for query in ["", "  \t  ", "\u{2003}"] {
+        assert_parse_error(&["search", "--semantic", query], ErrorKind::ValueValidation);
+    }
+}
+
+#[test]
+fn semantic_search_reports_unavailable_local_model_as_a_runtime_error() {
+    let directory = tempfile::tempdir().unwrap();
+    assert_runtime_error(
+        scrubbed_command()
+            .env("RUTTER_BLINK_MODEL_DIR", directory.path())
+            .args([
+                "--root",
+                "fixtures/sessions",
+                "search",
+                "--semantic",
+                "Where was the harbor?",
+            ]),
+    );
+}
+
+#[test]
+fn exact_search_and_tool_filters_ignore_the_model_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    for args in [
+        &["search", "--keyword", "harbor"][..],
+        &["search", "--regex", "harb[ou]r"],
+        &["tools", "--call", "read"],
+    ] {
+        let document = json_document(
+            scrubbed_command()
+                .env("RUTTER_BLINK_MODEL_DIR", directory.path())
+                .args(["--harness", "pi", "--root", "fixtures/sessions"])
+                .args(args),
+        );
+        assert!(document["total"].as_u64().unwrap() > 0);
     }
 }
 

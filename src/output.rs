@@ -78,11 +78,27 @@ pub struct NotSearched {
     pub count: usize,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ResultKind {
+    Match,
+    ScoredCandidate,
+}
+
 pub fn render(
     hits: &[Hit],
     total: usize,
     searched: &[Kind],
     not_searched: &[NotSearched],
+) -> String {
+    render_results(hits, total, searched, not_searched, ResultKind::Match)
+}
+
+pub(crate) fn render_results(
+    hits: &[Hit],
+    total: usize,
+    searched: &[Kind],
+    not_searched: &[NotSearched],
+    result_kind: ResultKind,
 ) -> String {
     let mut output = String::new();
     for (index, hit) in hits.iter().enumerate() {
@@ -105,19 +121,22 @@ pub fn render(
         .map(|kind| kind.to_string())
         .collect::<Vec<_>>()
         .join(", ");
+    let (singular, plural) = match result_kind {
+        ResultKind::Match => ("match", "matches"),
+        ResultKind::ScoredCandidate => ("scored candidate", "scored candidates"),
+    };
     if total == 0 {
-        let _ = writeln!(output, "No matches in {kinds}.");
+        let _ = writeln!(output, "No {plural} in {kinds}.");
     } else if hits.len() < total {
         let _ = writeln!(
             output,
-            "Showing {} of {} matches in {kinds}.",
-            hits.len(),
-            total
+            "Showing {} of {total} {plural} in {kinds}.",
+            hits.len()
         );
     } else if total == 1 {
-        let _ = writeln!(output, "1 match in {kinds}.");
+        let _ = writeln!(output, "1 {singular} in {kinds}.");
     } else {
-        let _ = writeln!(output, "{} matches in {kinds}.", total);
+        let _ = writeln!(output, "{total} {plural} in {kinds}.");
     }
     if !not_searched.is_empty() {
         let entries = not_searched

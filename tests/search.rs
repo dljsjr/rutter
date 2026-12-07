@@ -798,7 +798,8 @@ fn semantic_fixture(
     limit: usize,
     target: rutter::scope::Target,
     range: &rutter::time::TimeRange,
-) -> Value {
+    format: rutter::format::Format,
+) -> String {
     let source = rutter::scope::Source {
         harness: rutter::harness::Harness::Pi,
         location: rutter::scope::Location::Root("fixtures/sessions".into()),
@@ -810,23 +811,13 @@ fn semantic_fixture(
         active: vec![],
         active_file: None,
     };
-    let output = rutter::search::search_semantic(
-        &source,
-        score,
-        searched,
-        limit,
-        &scope,
-        range,
-        rutter::format::Format::Json,
-    )
-    .unwrap();
-    serde_json::from_str(&output).unwrap()
+    rutter::search::search_semantic(&source, score, searched, limit, &scope, range, format).unwrap()
 }
 
 #[test]
 fn semantic_search_keeps_the_top_scored_block_and_counts_all_candidates() {
     use rutter::block::Kind;
-    let document = semantic_fixture(
+    let output = semantic_fixture(
         &|text| match text {
             "Golden garden leaves." => 1.0,
             "Bright garden lantern." => 0.6,
@@ -836,7 +827,9 @@ fn semantic_search_keeps_the_top_scored_block_and_counts_all_candidates() {
         1,
         rutter::scope::Target::All,
         &rutter::time::TimeRange::default(),
+        rutter::format::Format::Json,
     );
+    let document: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(hit_entries(&document), [(SESSION_A, "a4")]);
     assert_eq!(document["hits"][0]["snippet"], "Golden garden leaves.");
     assert_eq!(document["hits"][0]["score"], 1.0);
@@ -851,7 +844,7 @@ fn semantic_search_scores_only_blocks_in_the_requested_scope_and_kinds() {
         since: Some(time::since("2026-01-02T09:00:07Z", &jiff::tz::TimeZone::UTC).unwrap()),
         until: Some(time::until("2026-01-02T09:00:08Z", &jiff::tz::TimeZone::UTC).unwrap()),
     };
-    let document = semantic_fixture(
+    let output = semantic_fixture(
         &|text| {
             assert_eq!(text, "harbor beacon result.");
             0.5
@@ -860,12 +853,40 @@ fn semantic_search_scores_only_blocks_in_the_requested_scope_and_kinds() {
         2,
         Target::Session(SESSION_B.into()),
         &range,
+        rutter::format::Format::Json,
     );
+    let document: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(hit_entries(&document), [(SESSION_B, "b7")]);
     assert_eq!(document["searched"], json!(["tool_result"]));
     assert_eq!(document["scope"]["session"], SESSION_B);
     assert_eq!(document["scope"]["sessions"], 1);
     assert_eq!(document["total"], 1);
+}
+
+#[test]
+fn semantic_text_distinguishes_scored_candidates_from_exact_matches() {
+    use rutter::{block::Kind, format::Format, scope::Target, time::TimeRange};
+    let output = semantic_fixture(
+        &|text| {
+            if text == "Golden garden leaves." {
+                1.0
+            } else {
+                0.0
+            }
+        },
+        &[Kind::User, Kind::Assistant],
+        1,
+        Target::All,
+        &TimeRange::default(),
+        Format::Text,
+    );
+    insta::assert_snapshot!(output, @r"
+    1. 2026-01-01T09:00:04.000Z  assistant  session aaaaaaaa-0000-4000-8000-000000000001  entry a4  score 1.00
+        Golden garden leaves.
+
+    Showing 1 of 15 scored candidates in user, assistant.
+    Scope: 2 sessions; harness pi.
+    ");
 }
 
 #[test]

@@ -6,7 +6,7 @@ use regex::Regex;
 use crate::block::Kind;
 use crate::error::{Error, UsageError};
 use crate::harness::{ActiveCaller, Environment, Harness};
-use crate::query::{Query, parse_regex};
+use crate::query::{Query, SemanticQuery, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
 use crate::skill::Agent;
 use crate::tools::ToolPattern;
@@ -18,7 +18,7 @@ const EXCLUDE_HELP: &str =
 #[derive(Parser)]
 #[command(
     version,
-    about = "Search and read the session history of coding agents"
+    about = "Recall past decisions and work from coding-agent sessions"
 )]
 pub struct Cli {
     #[arg(
@@ -165,8 +165,8 @@ pub enum Command {
         scope: ScopeArgs,
     },
     #[command(
-        about = "Find blocks by keyword or regular expression",
-        group(ArgGroup::new("query").required(true).args(["keyword", "regex"]))
+        about = "Find blocks by keyword, regular expression, or meaning",
+        group(ArgGroup::new("query").required(true).args(["keyword", "regex", "semantic"]))
     )]
     Search {
         #[arg(
@@ -183,6 +183,13 @@ pub enum Command {
             help = "Match the original block text, ignoring case unless the pattern uses (?-i)"
         )]
         regex: Option<Query>,
+        #[arg(
+            long,
+            value_name = "QUERY",
+            value_parser = SemanticQuery::parse,
+            help = "Rank blocks by similarity to a natural-language question or description"
+        )]
+        semantic: Option<SemanticQuery>,
         #[arg(
             long,
             value_delimiter = ',',

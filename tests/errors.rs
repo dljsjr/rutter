@@ -58,6 +58,7 @@ fn usage_name(error: &UsageError) -> &'static str {
         UsageError::NoKeywordTerm { .. } => "NoKeywordTerm",
         UsageError::EmptyId { .. } => "EmptyId",
         UsageError::InvalidLimit { .. } => "InvalidLimit",
+        UsageError::BlankSemanticQuery => "BlankSemanticQuery",
         UsageError::MissingQuery => "MissingQuery",
         UsageError::InstallWithReference => "InstallWithReference",
     }
@@ -158,6 +159,7 @@ fn each_error_variant_keeps_its_message() {
         },
         UsageError::EmptyId { value: " ".into() },
         UsageError::InvalidLimit { value: "0".into() },
+        UsageError::BlankSemanticQuery,
         UsageError::MissingQuery,
         UsageError::InstallWithReference,
     ];

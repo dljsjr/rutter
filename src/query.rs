@@ -9,6 +9,22 @@ pub enum Query {
     Regex(Regex),
 }
 
+#[derive(Clone, Debug)]
+pub struct SemanticQuery(String);
+
+impl SemanticQuery {
+    pub fn parse(query: &str) -> Result<Self, UsageError> {
+        if query.trim().is_empty() {
+            return Err(UsageError::BlankSemanticQuery);
+        }
+        Ok(Self(query.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 pub fn parse_regex(pattern: &str) -> Result<Regex, UsageError> {
     let case_insensitive = true;
     let regex = RegexBuilder::new(pattern)

@@ -1,16 +1,15 @@
 ---
 name: rutter
-description: Searches and reads coding-agent session transcripts (pi, Claude Code and Codex JSONL files) with the rutter CLI, to recall earlier discussions, decisions and unfinished work, and to inspect what happened in a session, the current one included, such as the commands that ran, their output and errors, and the messages that a harness or an extension injected. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what have I been working on" or "find the session where", refers to a conversation that is not in the current context, when the project's notes lack the rationale you need, when the evidence for a question or a bug is in a session transcript, or before you write a script that parses session JSONL. Not for writing memories, or for reading project notes or a task board.
+description: Helps agents recall earlier conversations, decisions, and unfinished work from original pi, Claude Code, and Codex session files with the rutter CLI. Use when the user asks "do you remember", "what did we decide", "where did we leave off", "what have I been working on", or "find the session where", or when the project records lack the original wording or rationale. Also use to inspect a session, including this one, for commands, results, failures, or injected messages, or before writing a script to parse session JSONL. Not for writing memory facts or reading project notes and task boards.
 ---
 
 # rutter
 
-rutter searches the session files of coding agents on every query and never changes them. The user installs the `rutter` command, and `rutter skill install` copies this skill from it. If `rutter` is not on `PATH`, tell the user, and offer to set it up by following https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md. Install nothing until the user agrees. If `rutter` rejects an option that this skill shows, this skill does not match the `rutter` on `PATH`: run `rutter skill` to read the skill that matches the installed binary, and follow it, and tell the user that `rutter skill install` updates the installed copy. If `rutter skill` fails too, tell the user, and do not work around it.
+Use rutter to recall what the user said, what they decided, or where the work stopped. Read the project's notes, tasks, and docs first, such as a journal, a task board, or the records that `AGENTS.md` names. If those records agree and answer the question, stop there. Do not search for facts that are already in your context. If you need the conversation itself, search the available sessions and open the evidence.
 
-rutter has two uses:
+For inspection, go straight to the session that holds the evidence, including your active session. Use the transcript to find what ran, what failed, or when a notification arrived.
 
-- **Recall**: what was said, decided or left unfinished. Use the project's notes, tasks and docs first, such as a journal, a task board or what its `AGENTS.md` points to. When they answer the question and agree, answer from them and stop. Use rutter for what they lack, such as the user's own words, the rationale or a rejected option, or when the user asks for the past conversation itself. Do not search for what is already in your context.
-- **Inspection**: what happened in a session, such as the commands that ran and their results, errors, or when an injected message arrived. Notes rarely record these, so go straight to rutter, also for the session you are running in.
+rutter reads the original session files on every query and never changes them. It does not save memory facts, keep a separate archive, recover deleted logs, or sync sessions between machines.
 
 Harness details, such as stores, session ids, file formats and copies, are in [pi](references/pi.md), which covers Sandpiper, [Claude Code](references/claude-code.md) and [Codex](references/codex.md). When a step points to the harness reference, read the one for each harness involved.
 
@@ -25,9 +24,15 @@ Harness details, such as stores, session ids, file formats and copies, are in [p
 | "What failed", a failed command, "how often did this error happen"                 | [Find what failed](#find-what-failed)                     |
 | "What have I been working on", yesterday across projects, "how often did X happen" | [Summarize a period](#summarize-a-period)                 |
 
+## Use the installed skill
+
+`rutter skill install` copies the skill from the binary. If `rutter` is not on `PATH`, tell the user and offer to follow the [install guide](https://raw.githubusercontent.com/dljsjr/rutter/main/INSTALL.md). Install nothing until the user agrees.
+
+If `rutter` rejects an option in this skill, run `rutter skill` to read the skill that matches the installed binary. Follow that skill and tell the user that `rutter skill install` updates the installed copy. If `rutter skill` fails too, tell the user and do not work around it.
+
 ## Rules for every command
 
-- **Values with `=`.** Write `--keyword='WORDS'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
+- **Values with `=`.** Write `--semantic='QUERY'`, `--keyword='WORDS'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
 - **Formats.** Use `--format toon` for lists that you read and `--format json` for scripts. For `show`, plain text is the smallest form when you read it yourself.
 - **Totals.** Every list reports `total`, the count before `--limit`. When it is larger than the rows printed, raise `--limit`. When you need only the count, `--limit 1` keeps the output to one row.
 - **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
@@ -39,24 +44,33 @@ Harness details, such as stores, session ids, file formats and copies, are in [p
 
 ## Recall a discussion
 
-1. Choose one to three rare, distinctive words from the request. A hit is one block that contains every word, in any order, as a case-insensitive substring. It is not a phrase search: a long block can hold common words far apart, and a word matches inside longer words, so `ask` matches `task`.
-2. Search:
+1. Choose one search mode. If you do not know the original words, use `--semantic` with a question about one fact:
 
    ```sh
-   rutter --format toon search --keyword='WORDS' --project .
+   rutter --format toon search --semantic='What retry limit did we settle on for webhooks?' --project .
    ```
 
-   `.` is the current directory: when you are not in the project, give its path. Leave out `--project` when the topic may belong to another project.
+   Only semantic search needs a model. By default, rutter downloads and checks the pinned Blink-8M files only when the cache has no verified copy. Download status goes to standard error. Queries and session text stay local. If `RUTTER_BLINK_MODEL_DIR` is set, rutter uses only the verified files there and never connects to the network. If the model step fails, tell the user. rutter does not switch modes on its own.
 
-3. Read `hits`, best first. Each hit has a `session_id`, an `entry_id`, a timestamp and a snippet.
-4. If no hit fits, read `not_searched`: the matches in the kinds that the search left out, `thinking`, `tool_call`, `tool_result` and `custom_message`. `--kinds` sets the whole list, such as `--kinds all` or `--kinds user,assistant,tool_call`, and `--exclude` removes kinds from it. Otherwise try other words, or look further as the rules say.
-5. Open the context of the best hit:
+   If you know the terms, use one to three distinctive ones with `--keyword` instead:
+
+   ```sh
+   rutter --format toon search --keyword='retry limit backoff' --project .
+   ```
+
+   A keyword hit is one block that contains every term, in any order and in any case. A term can match inside a longer word, so `ask` matches `task`. For a known pattern, [use regex](#find-a-pattern). Neither exact mode needs a model. Give the project path if you are outside it. If the topic can belong to another project, leave out `--project`.
+
+2. Read `hits`. Each hit gives a `session_id`, an `entry_id`, a timestamp, and a snippet. A semantic score measures similarity, not whether the entry answers the question. For semantic search, `total` counts all scored blocks and `not_searched` is empty.
+3. If no hit fits, try other words or widen the scope. Keyword and regex also report matches outside the kind selection in `not_searched`. Search selects `user,assistant` by default. To replace that selection, use `--kinds`, such as `--kinds all` or `--kinds user,assistant,tool_call`. Use `--exclude` to remove kinds from the selection.
+4. Open promising hits with `show` before you answer. Replace `SESSION_ID` and `ENTRY_ID` with the ids from a hit:
 
    ```sh
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   Widen the side that matters: a hit on a question needs more `--after` to reach the answer. Add `--kinds user,assistant` when only the discussion matters: the window then counts only those turns, so tool output does not fill it.
+   If the hit is a question, increase `--after` to reach the answer. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window.
+
+5. Look for later corrections when you find a proposal or conflicting reports. Prefer the latest confirmed decision over an earlier proposal or an unconfirmed change. Then [answer from what you found](#answer-from-what-you-found).
 
 ## Find a pattern
 
@@ -66,7 +80,7 @@ When you know the form of the text but not its words, such as an error code, a t
 rutter --format toon search --regex='error\[E\d{4}\]' --kinds tool_result --project . --nested
 ```
 
-Implementers' tool output lives in their transcripts, so `--nested` matters for work that sub-agents did. Open a hit as in step 5 of [Recall a discussion](#recall-a-discussion); `--before 0 --after 0` prints only its entry, in full. For tool calls that failed, follow [Find what failed](#find-what-failed).
+Implementers' tool output lives in their transcripts, so `--nested` matters for work that sub-agents did. Open a hit as in step 4 of [Recall a discussion](#recall-a-discussion); `--before 0 --after 0` prints only its entry, in full. For tool calls that failed, follow [Find what failed](#find-what-failed).
 
 ## Find what failed
 
@@ -132,7 +146,7 @@ Use this when the evidence for a question or a bug is in a transcript.
    rutter --format toon sessions --project . --limit 5
    ```
 
-   Rows are newest first. Each has `started`, `last_activity`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet` and `last_entry_id`. Compare the project's notes with the newest `last_activity`: when the notes are later, answer from them and stop. When they are older, read the end of the session too, and keep the notes for the wider picture.
+   Rows are newest first. Each has `started`, `last_activity`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet` and `last_entry_id`. If the notes are newer than `last_activity` and tell you where to resume, answer from them. Otherwise, read the end of the session.
 
 2. Open the end of the chosen session as conversation only:
 
@@ -188,12 +202,12 @@ The global options `--format`, `--harness`, `--root` and `--session-dir` can com
 
 ## Limits
 
-- No phrase search.
+- Keyword search does not look for phrases. Use a regex to look for words in a specific order.
 - At a fork, `show` stops and prints `Stopped at fork ENTRY. Continuations: ID, ID.` To follow one branch, run `show` again with `--around` set to a continuation id.
 - rutter shows text only: see step 5 of [Inspect a session](#inspect-a-session).
 
 ## Answer from what you found
 
-- Say which session the information came from, and give its date when that matters.
-- Say what you searched, such as this project only or all sessions, when it affects confidence.
+- Cite the session and entry that support your answer. Give its date when that matters.
+- Say what you searched, such as this project only or all sessions, when it affects confidence. If the available sessions do not settle the question, say so.
 - Summarize decisions, user corrections, open questions and next actions. Quote only short passages, and paste raw transcript only when the user asks for it.

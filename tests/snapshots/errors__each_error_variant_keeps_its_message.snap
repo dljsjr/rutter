@@ -36,5 +36,6 @@ UsageError::UnknownReference: unknown reference 'nowhere'; valid names: claude-c
 UsageError::NoKeywordTerm: keyword must contain a term
 UsageError::EmptyId: id must not be empty or whitespace
 UsageError::InvalidLimit: limit must be at least 1
-UsageError::MissingQuery: search requires --keyword or --regex
+UsageError::BlankSemanticQuery: semantic query must not be empty or whitespace
+UsageError::MissingQuery: search requires --keyword, --regex, or --semantic
 UsageError::InstallWithReference: the subcommand 'install' cannot be used with '--reference'

@@ -1,40 +1,34 @@
 # How rutter works
 
-rutter answers one kind of question: what happened in a past agent session? This page explains why it's built the way it is. The [command reference](commands.md) describes what it does.
+rutter helps agents recall earlier decisions and resume work from the original session files. The same files also show what happened in a session, such as why a tool call failed. The [command reference](commands.md) describes what rutter can find.
 
-## Between memory files and RAG
+## Project records and session evidence
 
-Agents already have ways to remember. Memory files such as Claude Code's `MEMORY.md`, and notes such as an [Agent Journal](https://github.com/dljsjr/agent-journal), are useful and worth reading first. But they hold only what someone decided to write down, and they often miss the context that turns out to matter later: the user's exact words, the option that was rejected and why, the error that a command printed.
+Notes, tasks, and docs are a good first stop. They record facts that someone chose to keep. Session files can fill in missing context: the user's exact words, the reason someone rejected an option, or the error a command printed.
 
-The full record is already on disk. Each harness, the agent program such as pi, Claude Code or Codex, writes every session to a JSONL file: one JSON object for each message, tool call, tool result and piece of harness state.
+A harness is the agent program, such as pi, Claude Code, or Codex. Each harness writes session files in JSONL. A JSONL file holds one JSON object per line. The objects record messages, tool calls, results, and harness state.
 
-You can grep those files, and for a quick look that works. It gets clumsy once you need to narrow the search. Each line mixes the text with the JSON around it, so a grep cannot tell something the user said from a tool result or a later message that quotes it. Following a failure across one tool's calls means pairing each call with its result, and those are separate lines that grep cannot join.
-
-At the other end, retrieval-augmented generation (RAG) can find a passage by its meaning instead of its words. It also needs an embedding model, a chunking strategy that suits session transcripts, and an index to keep in step with files that agents are still writing.
-
-rutter sits between the two. It knows the structure of each harness's files, so it can search only what the user said, or list only the failed calls of one tool, and it needs nothing but the files themselves.
+A tool such as `grep` can find text in those files, but each line mixes that text with unrelated fields. A tool call and its result can be on separate lines. rutter reads the structure of the files, so it can limit a search to user messages or pair tool calls with their results.
 
 ## The session files are the record
 
-rutter treats the session files as the only source of truth. It reads them and never writes to them. It doesn't copy them into a database, and it doesn't decide which parts to keep. A memory store that keeps selected facts does a different job, and the two work well together: rutter finds the evidence, and the memory store keeps what matters.
+rutter reads the session files as the record of what happened. It never writes to them. It does not make a separate archive, recover deleted logs, or sync history between machines. It also does not keep memory facts. It points to evidence in the session, and the reader decides what that evidence means.
 
-## No cache
+## No session cache
 
-rutter reads the session files again for every command. A reader for each harness goes through each file line by line, takes only the fields that rutter needs, and extracts the text. rutter then normalizes, matches and ranks that text.
+rutter reads the session files again for every query. A reader for each harness goes through each file line by line and extracts only the fields rutter needs. rutter ranks results as it scans and keeps no index or cached session text.
 
-That turns out to be fast enough that a cache would cost more than it saves. On a 16 GB M4 MacBook Air, rutter searches about 700 MB of session files in about a third of a second. A cache would bring:
+A keyword search of about 700 MB took about a third of a second on a 16 GB M4 MacBook Air. A session cache would add:
 
 - Results that lag behind a session while an agent writes it.
 - Agents that search at the same time and wait on the lock of one database file.
 - Schema versions and rebuilds.
 
-Without a cache there's no saved search index either, so rutter ranks the matches while it scans. The same measurements showed that this is affordable.
-
 ## A reader, not a database engine
 
-The first version of rutter used the DuckDB command-line program to read the session files with SQL. It was the wrong tool for the job. A search sends out every block of text, because it also counts the matches in the kinds that it doesn't search, and most of the time went to printing that text and parsing it again.
+The first version used the DuckDB command-line program to read the session files with SQL. A keyword search needed blocks from every kind, including those it counted but did not report as hits. Most of the time went to printing that text and parsing it again.
 
-rutter now has its own reader for each harness. The reader goes through one file at a time, line by line, and holds a block of text only while it checks it for a match. A search of about 700 MB went from 1.6 s to 0.31 s, and its memory use from more than 2 GB to less than 70 MB. rutter starts no other program and makes no network connections, so the binary is all it needs.
+rutter now has its own reader for each harness and starts no other program. A keyword search of about 700 MB went from 1.6 s to 0.31 s. Its memory use dropped from more than 2 GB to less than 70 MB.
 
 ## Ranking without an index
 
@@ -44,11 +38,19 @@ Without an index, the match itself is cheap. Each term must occur in a block as 
 
 rutter doesn't rank by trigrams, the three-character sequences that let a search match words with small spelling differences. In the measurements, trigram ranking was slower, and in long tool output its best hit for one query didn't clearly contain either word of the query.
 
+### Ranking by meaning
+
+Semantic search scores the blocks that pass the same scope and kind filters as exact search. The Blink-8M model turns the query and each selected block into vectors, which are lists of numbers. rutter ranks the blocks by cosine similarity, a measure of how closely two vectors point in the same direction. It keeps a bounded list of results and saves no vectors or transcript text. A high score can still point to an earlier proposal rather than the final decision.
+
+### Caching the model, not the sessions
+
+Only semantic search loads Blink-8M. By default, rutter downloads the pinned files over HTTPS only when the cache has no verified model. It checks their checksums before it makes the complete model available to other searches. It processes queries and session text on the machine and never sends either over the network. For the cache paths and a local-only model, see [Use semantic search](../INSTALL.md#use-semantic-search).
+
 ## Filters, not classification
 
 The first plan was to classify session content once, keep the valuable parts and drop the rest. A study of real sessions ended that plan: the type of an entry doesn't predict its value. Most tool output is noise, but some of it is exactly what a later search needs, and nothing in the file says which part.
 
-So rutter keeps everything, and the caller selects with filters at query time. A search for a past decision looks at user and assistant text, which is the default. A search for an old compiler error looks at tool results. Every search also counts the matches in the kinds of text that it skipped, so an empty result doesn't look like "never discussed".
+The original files stay as they are, and the caller selects kinds at query time. A search for a past decision looks at user and assistant text, which is the default. A search for an old compiler error looks at tool results. Keyword and regex searches also count matches in the kinds they skip. Semantic search scores only the selected kinds.
 
 ## Leaving out the active session
 
