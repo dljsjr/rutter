@@ -1,0 +1,14 @@
+---
+source: tests/errors.rs
+expression: messages
+---
+InvalidBoolean ExpectedOperand: invalid Boolean query at byte 10: expected a term, phrase, NOT, or '('
+InvalidBoolean ExpectedOperator: invalid Boolean query at byte 10: expected AND or OR between expressions
+InvalidBoolean MissingClose { opening: 3 }: invalid Boolean query at byte 10: missing ')' to close '(' at byte 3
+InvalidBoolean UnexpectedClose: invalid Boolean query at byte 10: unexpected ')'
+InvalidBoolean UnclosedPhrase: invalid Boolean query at byte 10: unterminated quoted phrase
+InvalidBoolean EmptyPhrase: invalid Boolean query at byte 10: quoted phrase is empty
+InvalidBoolean InvalidEscape { found: 'x' }: invalid Boolean query at byte 10: unsupported quoted escape for 'x'; use \" or \\
+InvalidBoolean IncompleteEscape: invalid Boolean query at byte 10: incomplete escape in quoted phrase
+InvalidBoolean TooDeep { limit: 32 }: invalid Boolean query at byte 10: expression exceeds 32 levels of parentheses and NOT
+InvalidBoolean TooManyTokens { limit: 256 }: invalid Boolean query at byte 10: expression exceeds 256 tokens

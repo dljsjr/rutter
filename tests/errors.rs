@@ -1,7 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use rutter::error::{Error, UsageError};
+use rutter::error::{BooleanError, Error, UsageError};
 
 fn reason() -> io::Error {
     io::Error::new(
@@ -56,6 +56,7 @@ fn usage_name(error: &UsageError) -> &'static str {
         UsageError::InvalidToolPattern { .. } => "InvalidToolPattern",
         UsageError::UnknownReference { .. } => "UnknownReference",
         UsageError::NoKeywordTerm { .. } => "NoKeywordTerm",
+        UsageError::InvalidBoolean { .. } => "InvalidBoolean",
         UsageError::EmptyId { .. } => "EmptyId",
         UsageError::InvalidLimit { .. } => "InvalidLimit",
         UsageError::BlankSemanticQuery => "BlankSemanticQuery",
@@ -169,6 +170,32 @@ fn each_error_variant_keeps_its_message() {
     }
     for error in &usage {
         messages.push_str(&format!("UsageError::{}: {error}\n", usage_name(error)));
+    }
+    insta::assert_snapshot!(messages);
+}
+
+#[test]
+fn each_boolean_error_keeps_its_message() {
+    let reasons = [
+        BooleanError::ExpectedOperand,
+        BooleanError::ExpectedOperator,
+        BooleanError::MissingClose { opening: 3 },
+        BooleanError::UnexpectedClose,
+        BooleanError::UnclosedPhrase,
+        BooleanError::EmptyPhrase,
+        BooleanError::InvalidEscape { found: 'x' },
+        BooleanError::IncompleteEscape,
+        BooleanError::TooDeep { limit: 32 },
+        BooleanError::TooManyTokens { limit: 256 },
+    ];
+    let mut messages = String::new();
+    for reason in reasons {
+        let name = format!("{reason:?}");
+        let error = UsageError::InvalidBoolean {
+            position: 10,
+            reason,
+        };
+        messages.push_str(&format!("{} {name}: {error}\n", usage_name(&error)));
     }
     insta::assert_snapshot!(messages);
 }

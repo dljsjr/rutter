@@ -105,6 +105,12 @@ pub enum UsageError {
     UnknownReference { name: String, valid: Vec<String> },
     #[error("keyword must contain a term")]
     NoKeywordTerm { keyword: String },
+    #[error("invalid Boolean query at byte {position}: {reason}")]
+    InvalidBoolean {
+        position: usize,
+        #[source]
+        reason: BooleanError,
+    },
     #[error("id must not be empty or whitespace")]
     EmptyId { value: String },
     #[error("limit must be at least 1")]
@@ -115,6 +121,30 @@ pub enum UsageError {
     MissingQuery,
     #[error("the subcommand 'install' cannot be used with '--reference'")]
     InstallWithReference,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BooleanError {
+    #[error("expected a term, phrase, NOT, or '('")]
+    ExpectedOperand,
+    #[error("expected AND or OR between expressions")]
+    ExpectedOperator,
+    #[error("missing ')' to close '(' at byte {opening}")]
+    MissingClose { opening: usize },
+    #[error("unexpected ')'")]
+    UnexpectedClose,
+    #[error("unterminated quoted phrase")]
+    UnclosedPhrase,
+    #[error("quoted phrase is empty")]
+    EmptyPhrase,
+    #[error("unsupported quoted escape for {found:?}; use \\\" or \\\\")]
+    InvalidEscape { found: char },
+    #[error("incomplete escape in quoted phrase")]
+    IncompleteEscape,
+    #[error("expression exceeds {limit} levels of parentheses and NOT")]
+    TooDeep { limit: usize },
+    #[error("expression exceeds {limit} tokens")]
+    TooManyTokens { limit: usize },
 }
 
 fn joined_paths(paths: &[PathBuf]) -> String {
