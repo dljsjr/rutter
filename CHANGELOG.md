@@ -2,6 +2,24 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.14.0] - 2026-12-08
+
+### Added
+
+- Add a bounded parser for Boolean keyword queries
+- Add Boolean evaluation and ranking to the shared search scanner
+- Add the Boolean search selector and document its use
+
+### Changed
+
+- Use compiled atom ordinals directly in Boolean matching
+- Name the Boolean keyword option --keyword-expr
+
+### Documentation
+
+- Document how to verify remembered command results
+- Revise the skill and docs for quoted Boolean terms
+
 ## [0.13.0] - 2026-12-07
 
 ### Added
@@ -319,6 +337,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.14.0]: https://github.com/dljsjr/rutter/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dljsjr/rutter/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dljsjr/rutter/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/dljsjr/rutter/compare/v0.10.0...v0.11.0
