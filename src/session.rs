@@ -51,10 +51,9 @@ fn selected_file<'a>(
     files: &'a [SessionFile],
     session_id: &str,
 ) -> Result<&'a SessionFile, Error> {
-    let nested = needs_nested(session_id);
     let matching: Vec<_> = files
         .iter()
-        .filter(|file| file.session_id == session_id && (nested || file.parent.is_none()))
+        .filter(|file| file.session_id == session_id)
         .collect();
     match matching.as_slice() {
         [] => Err(session_not_found(source, session_id)),

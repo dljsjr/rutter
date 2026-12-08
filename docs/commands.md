@@ -171,7 +171,7 @@ If the session id names files in more than one folder, for example because the h
 
 A batch reads one harness and one session store. The same `--before`, `--after`, `--kinds`, and `--exclude` apply to every window. In a batch, each count accepts 0 to 20 and defaults to 5. To print only the named entries, use `--before 0 --after 0`. These limits do not change the single-window form.
 
-The report keeps the order of the pairs, including repeats. Overlapping windows stay separate, and rutter does not set a byte limit. Text output gives each window its usual labels, with a blank line between windows. JSON and TOON put the windows in one list, `windows`. If a session or entry is missing, a session is ambiguous, or a session file cannot be read, `show` reports the error and prints no windows.
+The report keeps the order of the pairs, including repeats. Overlapping windows stay separate, and rutter does not set a byte limit. Text output gives each window its usual labels, with a blank line between windows. JSON and TOON put the windows in one list, `windows`. If a session or entry is missing, a session is ambiguous, or a session file cannot be read, `show` reports one error and prints no windows. If several pairs fail, the error may be for a later pair.
 
 ## sessions
 
