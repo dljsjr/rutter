@@ -78,7 +78,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   If the hit is a question, increase `--after` to reach the answer. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window.
+   If the hit is a question, increase `--after` to reach the answer. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window. If the answer depends on what a command reported, search that session with `--session SESSION_ID --kinds tool_result` and open the result. Distinguish the recorded output from what the assistant reported or the user confirmed.
 
 5. Look for later corrections when you find a proposal or conflicting reports. Prefer the latest confirmed decision over an earlier proposal or an unconfirmed change. Then [answer from what you found](#answer-from-what-you-found).
 
