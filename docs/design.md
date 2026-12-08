@@ -32,7 +32,7 @@ rutter now has its own reader for each harness and starts no other program. A ke
 
 ## Ranking without an index
 
-rutter ranks keyword and Boolean hits with BM25 while it reads the files. A full-text index ranks faster, but rutter keeps no index, so it would have to build one for every search. For user, assistant and tool-result text, that build took 53 s in one measurement.
+rutter ranks keyword hits with BM25 while it reads the files. This applies to both `--keyword` and `--keyword-expr`. A full-text index ranks faster, but rutter keeps no index, so it would have to build one for every search. For user, assistant and tool-result text, that build took 53 s in one measurement.
 
 Without an index, the match itself is cheap. rutter finds each term or phrase by searching for a substring in the block. It counts occurrences in the same pass as it matches. Unicode NFKC normalization and lowercasing take more time, so rutter spreads that work across all processor cores.
 

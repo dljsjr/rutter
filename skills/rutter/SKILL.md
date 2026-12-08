@@ -32,7 +32,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
 ## Rules for every command
 
-- **Values with `=`.** Write `--semantic='QUERY'`, `--keyword='WORDS'`, `--boolean='EXPR'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
+- **Values with `=`.** Write `--semantic='QUERY'`, `--keyword='WORDS'`, `--keyword-expr='EXPR'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
 - **Formats.** Use `--format toon` for lists that you read and `--format json` for scripts. For `show`, plain text is the smallest form when you read it yourself.
 - **Totals.** Every list reports `total`, the count before `--limit`. For semantic search, this counts every scored block, including unrelated ones. Do not raise the limit just to match that total. When you only need the count, `--limit 1` keeps the output to one row.
 - **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
@@ -44,7 +44,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
 ## Recall a discussion
 
-1. Choose one search mode. If you do not know the original words, use `--semantic` with a question about one fact:
+1. Choose one query option. If you do not know the original words, use `--semantic` with a question about one fact:
 
    ```sh
    rutter --format toon search --semantic='What retry limit did we settle on for webhooks?' --project .
@@ -60,10 +60,10 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
    A keyword hit is one block that contains every term, in any order and in any case. A term can match inside a longer word, so `ask` matches `task`.
 
-   If you know alternate wordings or an exact phrase that needs context, use `--boolean`:
+   If you know alternate wordings or an exact phrase that needs context, use `--keyword-expr`:
 
    ```sh
-   rutter --format toon search --boolean='("retry limit" OR "retry budget") AND webhooks' --project .
+   rutter --format toon search --keyword-expr='("retry limit" OR "retry budget") AND webhooks' --project .
    ```
 
    Double quotes match contiguous text, with punctuation and spacing after normalization. Quote literal parentheses, as in `"parse()"`. Inside quotes, use `\"` for a literal quote. Write uppercase `AND`, `OR`, and `NOT`. Use unquoted parentheses to group alternatives and write `AND` explicitly. All conditions apply to one block.
@@ -71,7 +71,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
    For a known pattern, [use regex](#find-a-pattern). Give the project path if you are outside it. If the topic can belong to another project, leave out `--project`.
 
 2. Read `hits`. Each hit gives a `session_id`, an `entry_id`, a timestamp, and a snippet. A semantic score measures similarity, not whether the entry answers the question. For semantic search, `total` counts all scored blocks and `not_searched` is empty.
-3. If no hit fits, try other words or widen the scope. Keyword, Boolean, and regex also report matches outside the kind selection in `not_searched`. Search selects `user,assistant` by default. To replace that selection, use `--kinds`, such as `--kinds all` or `--kinds user,assistant,tool_call`. Use `--exclude` to remove kinds from the selection.
+3. If no hit fits, try other words or widen the scope. Keyword and regex searches also report matches outside the kind selection in `not_searched`. Search selects `user,assistant` by default. To replace that selection, use `--kinds`, such as `--kinds all` or `--kinds user,assistant,tool_call`. Use `--exclude` to remove kinds from the selection.
 4. Open promising hits with `show` before you answer. Replace `SESSION_ID` and `ENTRY_ID` with the ids from a hit:
 
    ```sh

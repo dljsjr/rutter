@@ -7,7 +7,7 @@ Run the examples in the project directory that the sessions belong to. A harness
 ## Recall a discussion
 
 1. Read the project's notes, tasks, or docs first. If they answer the question, use them. Search the sessions if you need the original wording or the reason for a decision.
-2. Choose one search mode. If you do not know the original words, ask about one thing with `--semantic`:
+2. Choose one query option. If you do not know the original words, ask about one thing with `--semantic`:
 
    ```sh
    rutter search --semantic='How long can a conversation get before we start summarizing it?' --project .
@@ -21,10 +21,10 @@ Run the examples in the project directory that the sessions belong to. A harness
 
    A keyword hit is one block of text that contains every term, in any order and in any case. A term also matches inside a longer word, so `ask` matches `task`.
 
-   If you know alternate wordings or need a phrase with context, use `--boolean`:
+   If you know alternate wordings or need a phrase with context, use `--keyword-expr`:
 
    ```sh
-   rutter search --boolean='("compaction threshold" OR "context limit") AND tokens' --project .
+   rutter search --keyword-expr='("compaction threshold" OR "context limit") AND tokens' --project .
    ```
 
    This finds either phrase with `tokens` in the same block. The words of a phrase must be next to each other, with the same spacing after normalization. To exclude matches that contain `fixture`, add `AND NOT fixture` inside the single quotes. See [Boolean expressions](commands.md#boolean-expressions) for the full syntax.
@@ -40,7 +40,7 @@ Run the examples in the project directory that the sessions belong to. A harness
 
    If the hit is a question, increase `--after` to reach the answer. Look for later corrections before you report a decision. Cite the entry that confirms the decision, not an earlier proposal.
 
-If a keyword, Boolean, or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
+If a keyword or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
 
 Only semantic search needs a model. For first use or offline setup, see [Use semantic search](../INSTALL.md#use-semantic-search).
 

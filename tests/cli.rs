@@ -1041,10 +1041,10 @@ fn search_accepts_a_regex_without_a_keyword() {
 
 #[test]
 fn search_parses_boolean_into_a_typed_query() {
-    let cli = parse(&["search", "--boolean", "GARDEN"]);
+    let cli = parse(&["search", "--keyword-expr", "GARDEN"]);
     let rutter::cli::Command::Search {
         keyword: None,
-        boolean: Some(rutter::query::Query::Boolean(query)),
+        keyword_expr: Some(rutter::query::Query::Boolean(query)),
         regex: None,
         semantic: None,
         ..
@@ -1064,7 +1064,7 @@ fn boolean_search_matches_a_normalized_phrase_in_a_group_and_excludes_a_phrase()
         "--root",
         "fixtures/sessions",
         "search",
-        r#"--boolean=(garden OR "ＱＵＩＥＴ PATH") AND NOT "GARDEN LANTERN""#,
+        r#"--keyword-expr=(garden OR "ＱＵＩＥＴ PATH") AND NOT "GARDEN LANTERN""#,
     ]));
     assert_eq!(document["total"], 4);
     let mut ids: Vec<_> = document["hits"]
@@ -1082,7 +1082,7 @@ fn search_rejects_any_combination_of_query_options() {
     let search = ["--root", "fixtures/sessions", "search"];
     let selectors = [
         ["--keyword", "harbor"],
-        ["--boolean", "harbor OR coast"],
+        ["--keyword-expr", "harbor OR coast"],
         ["--regex", "harb[ou]r"],
         ["--semantic", "What was at the coast?"],
     ];
@@ -1165,7 +1165,13 @@ fn search_rejects_malformed_boolean_queries_with_the_reason_and_byte_position() 
         ),
     ] {
         assert_value_error(
-            &["--root", "fixtures/sessions", "search", "--boolean", expr],
+            &[
+                "--root",
+                "fixtures/sessions",
+                "search",
+                "--keyword-expr",
+                expr,
+            ],
             &UsageError::InvalidBoolean { position, reason },
         );
     }
@@ -1217,7 +1223,7 @@ fn exact_search_and_tool_filters_ignore_the_model_directory() {
     let directory = tempfile::tempdir().unwrap();
     for args in [
         &["search", "--keyword", "harbor"][..],
-        &["search", "--boolean", "harbor OR coast"],
+        &["search", "--keyword-expr", "harbor OR coast"],
         &["search", "--regex", "harb[ou]r"],
         &["tools", "--call", "read"],
     ] {

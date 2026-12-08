@@ -78,7 +78,7 @@ Inside an agent, rutter reads that agent's sessions. From a plain shell, it read
 rutter search --keyword 'retry limit' --project .
 
 # Either phrase, with the topic in the same block
-rutter search --boolean='("retry limit" OR "retry budget") AND webhooks' --project .
+rutter search --keyword-expr='("retry limit" OR "retry budget") AND webhooks' --project .
 
 # Also search tool calls, tool results and thinking
 rutter search --keyword 'connection refused' --kinds all --project .
@@ -97,10 +97,10 @@ rutter tools --errors --since 2026-11-10 --full
 rutter --harness claude-code sessions --limit 5
 ```
 
-Choose exactly one search mode:
+Choose exactly one query option:
 
 - `--keyword` finds blocks that contain every term, in any order or case. A term also matches inside a longer word. Start with one to three distinctive terms.
-- `--boolean` combines alternatives, required terms, and exclusions. A quoted phrase matches contiguous text after the same normalization as `--keyword`.
+- `--keyword-expr` searches for keywords and phrases with alternatives, requirements, and exclusions. A quoted phrase matches contiguous text after the same normalization as `--keyword`.
 - `--regex` matches a pattern against the original text. For example, `--regex='RUTTER-\d+'` finds task keys.
 - `--semantic` ranks blocks by similarity to a question or description. It is the only mode that needs a model.
 

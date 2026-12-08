@@ -166,8 +166,8 @@ pub enum Command {
         scope: ScopeArgs,
     },
     #[command(
-        about = "Find blocks by words, a Boolean query, a regular expression, or meaning",
-        group(ArgGroup::new("query").required(true).args(["keyword", "boolean", "regex", "semantic"]))
+        about = "Find blocks by keywords, a regular expression, or meaning",
+        group(ArgGroup::new("query").required(true).args(["keyword", "keyword_expr", "regex", "semantic"]))
     )]
     Search {
         #[arg(
@@ -183,7 +183,7 @@ pub enum Command {
             value_parser = parse_boolean_query,
             help = "Match terms and double-quoted phrases in one block with AND, OR, NOT, and parentheses"
         )]
-        boolean: Option<Query>,
+        keyword_expr: Option<Query>,
         #[arg(
             long,
             value_name = "PATTERN",

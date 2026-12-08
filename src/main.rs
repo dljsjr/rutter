@@ -117,7 +117,7 @@ fn run(cli: Cli) -> Result<String, Failure> {
         }
         Command::Search {
             keyword,
-            boolean,
+            keyword_expr,
             regex,
             semantic,
             limit,
@@ -144,7 +144,7 @@ fn run(cli: Cli) -> Result<String, Failure> {
                 )?
             } else {
                 let query = keyword
-                    .or(boolean)
+                    .or(keyword_expr)
                     .or(regex)
                     .ok_or(UsageError::MissingQuery)?;
                 rutter::search::search(

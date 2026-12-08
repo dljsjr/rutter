@@ -31,20 +31,20 @@ Global options can come before or after the command.
 ## search
 
 ```text
-rutter search (--keyword <WORDS> | --boolean <EXPR> | --regex <PATTERN> | --semantic <QUERY>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
+rutter search (--keyword <WORDS> | --keyword-expr <EXPR> | --regex <PATTERN> | --semantic <QUERY>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
 ```
 
-| Option               | Effect                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--keyword <WORDS>`  | Whitespace-separated terms that must all occur in one block                                             |
-| `--boolean <EXPR>`   | An expression of terms and phrases that each block must satisfy                                         |
-| `--regex <PATTERN>`  | A regular expression that the text of a block must match                                                |
-| `--semantic <QUERY>` | A question or description in natural language                                                           |
-| `--kinds <KINDS>`    | The kinds to search, in place of the default `user,assistant`. `all` selects the six conversation kinds |
-| `--exclude <KINDS>`  | Kinds to remove from the selection                                                                      |
-| `--limit <N>`        | The maximum number of hits to print. Default 20. Must be positive                                       |
+| Option                  | Effect                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--keyword <WORDS>`     | Whitespace-separated terms that must all occur in one block                                             |
+| `--keyword-expr <EXPR>` | A Boolean expression of terms and phrases that each block must satisfy                                  |
+| `--regex <PATTERN>`     | A regular expression that the text of a block must match                                                |
+| `--semantic <QUERY>`    | A question or description in natural language                                                           |
+| `--kinds <KINDS>`       | The kinds to search, in place of the default `user,assistant`. `all` selects the six conversation kinds |
+| `--exclude <KINDS>`     | Kinds to remove from the selection                                                                      |
+| `--limit <N>`           | The maximum number of hits to print. Default 20. Must be positive                                       |
 
-Give exactly one of `--keyword`, `--boolean`, `--regex`, or `--semantic`. All modes take the same [scope options](#scope-options), kind filters, `--limit`, and output formats.
+Give exactly one query option. Use `--keyword` or `--keyword-expr` for keyword search, `--regex` for a pattern, or `--semantic` for meaning. All options take the same [scope options](#scope-options), kind filters, `--limit`, and output formats.
 
 `--kinds` and `--exclude` take comma-separated lists. You can give each of the two options more than one time.
 
@@ -52,7 +52,7 @@ Give exactly one of `--keyword`, `--boolean`, `--regex`, or `--semantic`. All mo
 
 A block is one part of an entry, such as the text of a message or one tool call. With `--keyword`, all terms must occur in the same block, in any order. It treats `AND`, `OR`, and `NOT` as literal terms.
 
-With `--boolean`, a block must satisfy the full [Boolean expression](#boolean-expressions). It cannot match across messages or tool results. Both `--keyword` and `--boolean` compare substrings, so a term can match inside a longer word. Both apply Unicode NFKC normalization and lowercase the query literals and block text before comparing them. This makes compatible forms of a character match, regardless of case.
+With `--keyword-expr`, a block must satisfy the full [Boolean expression](#boolean-expressions). It cannot match across messages or tool results. Both keyword options compare substrings, so a term can match inside a longer word. Both apply Unicode NFKC normalization and lowercase the query literals and block text before comparing them. This makes compatible forms of a character match, regardless of case.
 
 BM25, a standard ranking method for text search, ranks both keyword and Boolean hits. It weighs how often the terms occur against the length of the block.
 
@@ -85,7 +85,7 @@ rutter --harness pi --root fixtures/sessions show \
 For example, the expression below matches a block that contains either `rate limit` as a phrase or `quota`, but does not contain `fixture`:
 
 ```sh
-rutter search --boolean='("rate limit" OR quota) AND NOT fixture'
+rutter search --keyword-expr='("rate limit" OR quota) AND NOT fixture'
 ```
 
 ### Content kinds
@@ -122,7 +122,7 @@ Scope: 2 sessions; harness pi.
 ```
 
 - The first line counts the matches. If `--limit` makes the list shorter, the line starts with `Showing <N> of`.
-- `Not searched` counts the matching blocks in the conversation kinds that are not in the selection. For `--boolean`, a block counts only if it satisfies the full expression. If the search includes all six kinds, rutter does not print this line.
+- `Not searched` counts the matching blocks in the conversation kinds that are not in the selection. For `--keyword-expr`, a block counts only if it satisfies the full expression. If the search includes all six kinds, rutter does not print this line.
 - `Scope` tells you what rutter read. See [The Scope line](#the-scope-line).
 
 Semantic search prints `scored candidates` instead of `matches`. That count includes every scored block, before `--limit`. rutter does not print a `Not searched` line because it does not score blocks outside the selected kinds.
