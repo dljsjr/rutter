@@ -33,7 +33,7 @@ A hit is a lead, not an answer. If one message proposes eight retries and a late
 
 | Command    | What it does                                                      |
 | ---------- | ----------------------------------------------------------------- |
-| `search`   | Finds text by meaning, keywords, or a pattern                     |
+| `search`   | Finds text by words, a Boolean expression, a pattern, or meaning  |
 | `show`     | Shows the messages around one entry of a session                  |
 | `sessions` | Lists the sessions, newest first, with the last entry of each one |
 | `tools`    | Lists the tool calls, newest first, and which of them failed      |
@@ -77,6 +77,9 @@ Inside an agent, rutter reads that agent's sessions. From a plain shell, it read
 # Sessions of this project that contain both keywords
 rutter search --keyword 'retry limit' --project .
 
+# Either phrase, with the topic in the same block
+rutter search --boolean='("retry limit" OR "retry budget") AND webhooks' --project .
+
 # Also search tool calls, tool results and thinking
 rutter search --keyword 'connection refused' --kinds all --project .
 
@@ -94,7 +97,14 @@ rutter tools --errors --since 2026-11-10 --full
 rutter --harness claude-code sessions --limit 5
 ```
 
-Use `--keyword` if you remember exact terms. A hit must contain every term, in any order and in any case. A term also matches inside a longer word. One to three rare terms work best. Use `--regex` for a pattern, such as `--regex='RUTTER-\d+'` for task keys. Neither mode needs a model. [Search past sessions](docs/search-history.md) has more examples.
+Choose exactly one search mode:
+
+- `--keyword` finds blocks that contain every term, in any order. A term also matches inside a longer word.
+- `--boolean` combines alternatives, required terms, and exclusions. A quoted phrase matches contiguous text after the same normalization as `--keyword`.
+- `--regex` matches a pattern against the original text. For example, `--regex='RUTTER-\d+'` finds task keys.
+- `--semantic` ranks blocks by similarity to a question or description. It is the only mode that needs a model.
+
+[Search past sessions](docs/search-history.md) has more examples.
 
 ## Output for scripts and agents
 
@@ -115,7 +125,6 @@ The [command reference](docs/commands.md) describes every key.
 ## Limits
 
 - rutter can only read the session files you still have. It does not keep a separate archive, recover deleted logs, sync history between machines, or save memory facts.
-- Keyword search does not look for phrases. Two common words can match far apart in a long block.
 - One command reads one harness. If you use pi and Claude Code, search each one.
 - rutter shows text only. It doesn't show token counts, model changes or images.
 - `show` prints full text, tool output included, so a wide window can be long.

@@ -32,9 +32,13 @@ rutter now has its own reader for each harness and starts no other program. A ke
 
 ## Ranking without an index
 
-rutter ranks keyword hits with BM25 while it reads the files. A full-text index ranks faster, but rutter keeps no index, so it would have to build one for every search. For user, assistant and tool-result text, that build took 53 s in one measurement.
+rutter ranks keyword and Boolean hits with BM25 while it reads the files. A full-text index ranks faster, but rutter keeps no index, so it would have to build one for every search. For user, assistant and tool-result text, that build took 53 s in one measurement.
 
-Without an index, the match itself is cheap. Each term must occur in a block as a substring, and rutter counts the terms for BM25 in the same pass. Normalizing the text to lowercase NFKC form costs more, so rutter spreads that work across all processor cores.
+Without an index, the match itself is cheap. rutter finds each term or phrase by searching for a substring in the block. It counts occurrences in the same pass as it matches. Unicode NFKC normalization and lowercasing take more time, so rutter spreads that work across all processor cores.
+
+For a Boolean query, the expression decides which blocks qualify. BM25 then scores each distinct positive term or phrase that occurs in a qualifying block. Positive means that the expression uses the term or phrase under an even number of `NOT` operators, including zero. It contributes even when another branch makes the block qualify. rutter uses all selected blocks to compute ranking statistics, just as it does for keyword search.
+
+The snippet starts near the first positive match. If a block matches without positive evidence, it gets a score of zero and its snippet starts at the beginning.
 
 rutter doesn't rank by trigrams, the three-character sequences that let a search match words with small spelling differences. In the measurements, trigram ranking was slower, and in long tool output its best hit for one query didn't clearly contain either word of the query.
 
@@ -50,7 +54,7 @@ Only semantic search loads Blink-8M. By default, rutter downloads the pinned fil
 
 The first plan was to classify session content once, keep the valuable parts and drop the rest. A study of real sessions ended that plan: the type of an entry doesn't predict its value. Most tool output is noise, but some of it is exactly what a later search needs, and nothing in the file says which part.
 
-The original files stay as they are, and the caller selects kinds at query time. A search for a past decision looks at user and assistant text, which is the default. A search for an old compiler error looks at tool results. Keyword and regex searches also count matches in the kinds they skip. Semantic search scores only the selected kinds.
+The original files stay as they are, and the caller selects kinds at query time. A search for a past decision looks at user and assistant text, which is the default. A search for an old compiler error looks at tool results. Keyword, Boolean, and regex searches also count matches in the kinds they skip. Semantic search scores only the selected kinds.
 
 ## Leaving out the active session
 

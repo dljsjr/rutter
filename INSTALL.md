@@ -141,7 +141,7 @@ If no archive matches the platform, cargo-binstall builds rutter from source. ru
 
 ## Use semantic search
 
-Keyword and regex searches, `tools`, and other commands need no model setup. rutter does not ship the model weights.
+Only semantic search needs model setup. rutter does not ship the model weights.
 
 By default, the first `search --semantic` downloads [the pinned minishlab/blink-8M revision](https://huggingface.co/minishlab/blink-8M/tree/54c84674b9493639220a4762db2ce261a61daa4d) over HTTPS. rutter downloads only `config.json`, `tokenizer.json`, and `model.safetensors`, about 31.4 MB in total. It prints download status on standard error. It checks each file against the SHA-256 checksum in the binary before it caches the model.
 
@@ -161,7 +161,7 @@ RUTTER_BLINK_MODEL_DIR=/path/to/blink-8M rutter search \
   --semantic 'What retry limit did we settle on for webhooks?' --project .
 ```
 
-When you set this variable, rutter uses only that directory and checks the same checksums. If a download fails or the files do not pass verification, the semantic search stops with an error. It does not switch to keyword or regex search.
+When you set this variable, rutter uses only that directory and checks the same checksums. If a download fails or the files do not pass verification, the semantic search stops with an error. It does not switch modes.
 
 ## Update rutter
 

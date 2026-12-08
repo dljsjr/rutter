@@ -6,7 +6,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 
 | Command    | Purpose                                                                      |
 | ---------- | ---------------------------------------------------------------------------- |
-| `search`   | Find blocks of text by meaning, keywords, or a pattern                       |
+| `search`   | Find blocks by words, a Boolean expression, a pattern, or meaning            |
 | `show`     | Print the complete conversation around one entry of a session                |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
 | `tools`    | List the tool calls in scope, newest first, with the outcome of each call    |
@@ -31,27 +31,32 @@ Global options can come before or after the command.
 ## search
 
 ```text
-rutter search (--keyword <WORDS> | --regex <PATTERN> | --semantic <QUERY>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
+rutter search (--keyword <WORDS> | --boolean <EXPR> | --regex <PATTERN> | --semantic <QUERY>) [--kinds <KINDS>] [--exclude <KINDS>] [--limit <N>] [SCOPE OPTIONS]
 ```
 
 | Option               | Effect                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------- |
 | `--keyword <WORDS>`  | Whitespace-separated terms that must all occur in one block                                             |
+| `--boolean <EXPR>`   | An expression of terms and phrases that each block must satisfy                                         |
 | `--regex <PATTERN>`  | A regular expression that the text of a block must match                                                |
 | `--semantic <QUERY>` | A question or description in natural language                                                           |
 | `--kinds <KINDS>`    | The kinds to search, in place of the default `user,assistant`. `all` selects the six conversation kinds |
 | `--exclude <KINDS>`  | Kinds to remove from the selection                                                                      |
 | `--limit <N>`        | The maximum number of hits to print. Default 20. Must be positive                                       |
 
-Give exactly one of `--keyword`, `--regex`, and `--semantic`. All three take the same [scope options](#scope-options), kind filters, `--limit`, and output formats.
+Give exactly one of `--keyword`, `--boolean`, `--regex`, or `--semantic`. All modes take the same [scope options](#scope-options), kind filters, `--limit`, and output formats.
 
 `--kinds` and `--exclude` take comma-separated lists. You can give each of the two options more than one time.
 
 ### Matching and ranking
 
-A block is one part of an entry, such as the text of a message or one tool call. With `--keyword`, each term must occur in the block as a substring. Before it compares text, rutter applies Unicode NFKC normalization and then changes the text to lowercase. So keyword search ignores case and treats compatible forms of a character as the same character. A term also matches in a longer word.
+A block is one part of an entry, such as the text of a message or one tool call. With `--keyword`, all terms must occur in the same block, in any order. It treats `AND`, `OR`, and `NOT` as literal terms.
 
-BM25, a standard ranking method for text search, ranks keyword hits. It weighs how often the terms occur against the length of the block.
+With `--boolean`, a block must satisfy the full [Boolean expression](#boolean-expressions). It cannot match across messages or tool results. Both `--keyword` and `--boolean` compare substrings, so a term can match inside a longer word. Both apply Unicode NFKC normalization and lowercase the query literals and block text before comparing them. This makes compatible forms of a character match, regardless of case.
+
+BM25, a standard ranking method for text search, ranks both keyword and Boolean hits. It weighs how often the terms occur against the length of the block.
+
+A Boolean term or phrase is positive if it occurs under zero or an even number of `NOT` operators. BM25 scores each distinct normalized positive term or phrase that the block contains. It contributes even if its branch is not needed for the block to match. A phrase counts as one term. If the block contains no positive term or phrase, the score is zero.
 
 With `--regex`, a block matches when the pattern matches its text. The pattern ignores case. To make it match case, start it with `(?-i)`. rutter does not normalize the text for a regex, so the pattern sees the text as the session file holds it. The syntax is that of the Rust `regex` crate. A pattern that can match empty text, such as `x*` or `^`, is an error. Use `x+` instead of `x*`. A regex search takes time in proportion to the size of the text, whatever the pattern.
 
@@ -68,6 +73,19 @@ rutter --harness pi --root fixtures/sessions search \
   --semantic 'Which landmark can the keeper climb to look out over the coast?' --limit 3
 rutter --harness pi --root fixtures/sessions show \
   bbbbbbbb-0000-4000-8000-000000000002 --around b5 --before 0 --after 0
+```
+
+### Boolean expressions
+
+- Use `NOT` for exclusion, `AND` to require both sides, and `OR` to accept either side. `NOT` binds first, then `AND`, then `OR`. Use parentheses to change the order. Write `AND` explicitly between conditions that must both match.
+- Only unquoted tokens spelled exactly `AND`, `OR`, and `NOT` are operators. rutter identifies them before it normalizes the text.
+- Use double quotes for a nonempty literal phrase or to search for an operator as text. Inside quotes, `\"` matches a literal quote and `\\` matches a literal backslash. No other escapes are supported. A phrase matches contiguous text, including its punctuation and whitespace after normalization.
+- An expression can have up to 256 tokens. Each term, quoted phrase, operator, and parenthesis counts as one token. Parentheses and `NOT` share a limit of 32 nested levels. An empty or invalid expression is a usage error with a byte position.
+
+For example, the expression below matches a block that contains either `rate limit` as a phrase or `quota`, but does not contain `fixture`:
+
+```sh
+rutter search --boolean='("rate limit" OR quota) AND NOT fixture'
 ```
 
 ### Content kinds
@@ -104,7 +122,7 @@ Scope: 2 sessions; harness pi.
 ```
 
 - The first line counts the matches. If `--limit` makes the list shorter, the line starts with `Showing <N> of`.
-- `Not searched` counts the matching blocks in the conversation kinds that are not in the selection. If the search includes all six, rutter does not print this line.
+- `Not searched` counts the matching blocks in the conversation kinds that are not in the selection. For `--boolean`, a block counts only if it satisfies the full expression. If the search includes all six kinds, rutter does not print this line.
 - `Scope` tells you what rutter read. See [The Scope line](#the-scope-line).
 
 Semantic search prints `scored candidates` instead of `matches`. That count includes every scored block, before `--limit`. rutter does not print a `Not searched` line because it does not score blocks outside the selected kinds.
@@ -409,7 +427,6 @@ For `search` and `sessions`, TOON is a quarter to a third smaller than pretty-pr
 
 ## Limits
 
-- Keyword search does not match phrases. Use a regex to look for words in a specific order.
 - Times must be absolute. There is no relative form such as `7d`.
 - One command reads one harness.
 - If someone changed the parent links in a session file by hand, rutter does not repair them.

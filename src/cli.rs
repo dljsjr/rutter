@@ -4,6 +4,7 @@ use clap::{ArgGroup, Args, Parser, Subcommand};
 use regex::Regex;
 
 use crate::block::Kind;
+use crate::boolean::BooleanQuery;
 use crate::error::{Error, UsageError};
 use crate::harness::{ActiveCaller, Environment, Harness};
 use crate::query::{Query, SemanticQuery, parse_regex};
@@ -165,8 +166,8 @@ pub enum Command {
         scope: ScopeArgs,
     },
     #[command(
-        about = "Find blocks by keyword, regular expression, or meaning",
-        group(ArgGroup::new("query").required(true).args(["keyword", "regex", "semantic"]))
+        about = "Find blocks by words, a Boolean query, a regular expression, or meaning",
+        group(ArgGroup::new("query").required(true).args(["keyword", "boolean", "regex", "semantic"]))
     )]
     Search {
         #[arg(
@@ -176,6 +177,13 @@ pub enum Command {
             help = "Words that must all occur in one block, as case-insensitive substrings"
         )]
         keyword: Option<Query>,
+        #[arg(
+            long,
+            value_name = "EXPR",
+            value_parser = parse_boolean_query,
+            help = "Match terms and double-quoted phrases in one block with AND, OR, NOT, and parentheses"
+        )]
+        boolean: Option<Query>,
         #[arg(
             long,
             value_name = "PATTERN",
@@ -321,6 +329,10 @@ fn parse_limit(value: &str) -> Result<usize, UsageError> {
 
 fn parse_keyword(value: &str) -> Result<Query, UsageError> {
     crate::rank::terms(value).map(Query::Keyword)
+}
+
+fn parse_boolean_query(value: &str) -> Result<Query, UsageError> {
+    BooleanQuery::parse(value).map(Query::Boolean)
 }
 
 fn parse_regex_query(value: &str) -> Result<Query, UsageError> {

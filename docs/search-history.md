@@ -7,7 +7,7 @@ Run the examples in the project directory that the sessions belong to. A harness
 ## Recall a discussion
 
 1. Read the project's notes, tasks, or docs first. If they answer the question, use them. Search the sessions if you need the original wording or the reason for a decision.
-2. If you do not know the original words, ask about one thing with `--semantic`:
+2. Choose one search mode. If you do not know the original words, ask about one thing with `--semantic`:
 
    ```sh
    rutter search --semantic='How long can a conversation get before we start summarizing it?' --project .
@@ -19,7 +19,17 @@ Run the examples in the project directory that the sessions belong to. A harness
    rutter search --keyword='compaction threshold' --project .
    ```
 
-   A keyword hit is one block of text that contains every term, in any order and in any case. A term also matches inside a longer word, so `ask` matches `task`. Keep the `=` in `--keyword=`. Without it, rutter reads a term that starts with `-` as an option. If the topic can belong to another project, leave out `--project .`.
+   A keyword hit is one block of text that contains every term, in any order and in any case. A term also matches inside a longer word, so `ask` matches `task`.
+
+   If you know alternate wordings or need a phrase with context, use `--boolean`:
+
+   ```sh
+   rutter search --boolean='("compaction threshold" OR "context limit") AND tokens' --project .
+   ```
+
+   This finds either phrase with `tokens` in the same block. The words of a phrase must be next to each other, with the same spacing after normalization. To exclude matches that contain `fixture`, add `AND NOT fixture` inside the single quotes. See [Boolean expressions](commands.md#boolean-expressions) for the full syntax.
+
+   If you know a pattern rather than words, [use `--regex`](#find-a-pattern). Keep the `=` before each query so a value that starts with `-` does not become an option. If the topic can belong to another project, leave out `--project .`.
 
 3. Read the hits. Each hit gives a session id and an entry id. An entry is one item of a session, such as a message or a tool result. A semantic score measures similarity, not whether the entry answers the question. If you need more candidates, increase `--limit`.
 4. Open the conversation around a promising hit. Replace `SESSION_ID` and `ENTRY_ID` with the ids from that hit:
@@ -30,9 +40,9 @@ Run the examples in the project directory that the sessions belong to. A harness
 
    If the hit is a question, increase `--after` to reach the answer. Look for later corrections before you report a decision. Cite the entry that confirms the decision, not an earlier proposal.
 
-If a keyword or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
+If a keyword, Boolean, or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
 
-For first use or offline setup, see [Use semantic search](../INSTALL.md#use-semantic-search). Keyword and regex searches do not need that setup.
+Only semantic search needs a model. For first use or offline setup, see [Use semantic search](../INSTALL.md#use-semantic-search).
 
 ## Find where a session ended
 
@@ -87,14 +97,14 @@ To add a kind to the default, list the default kinds too, as in the second comma
 
 ## Find a pattern
 
-To find text that has a known form but not known words, such as an error code or a task key, use `--regex` in place of `--keyword`:
+If you know the form of an error code, task key, or other text, use `--regex` to match a pattern:
 
 ```sh
 rutter search --regex='error\[E\d{4}\]' --kinds tool_result
 rutter search --regex='RUTTER-\d+' --project . --limit 5
 ```
 
-The pattern ignores case. The newest match comes first, and the hits have no score. Keep the `=` in `--regex=`, as for `--keyword=`. A pattern that can match empty text, such as `x*`, is an error. Use `x+` instead.
+The pattern matches the original text and ignores case by default. The newest match comes first, and the hits have no score. A pattern that can match empty text, such as `x*`, is an error. Use `x+` instead.
 
 ## Find failed tool calls
 

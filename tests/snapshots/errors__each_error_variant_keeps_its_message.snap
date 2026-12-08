@@ -37,5 +37,5 @@ UsageError::NoKeywordTerm: keyword must contain a term
 UsageError::EmptyId: id must not be empty or whitespace
 UsageError::InvalidLimit: limit must be at least 1
 UsageError::BlankSemanticQuery: semantic query must not be empty or whitespace
-UsageError::MissingQuery: search requires --keyword, --regex, or --semantic
+UsageError::MissingQuery: search requires --keyword, --boolean, --regex, or --semantic
 UsageError::InstallWithReference: the subcommand 'install' cannot be used with '--reference'

@@ -1040,22 +1040,62 @@ fn search_accepts_a_regex_without_a_keyword() {
 }
 
 #[test]
+fn search_parses_boolean_into_a_typed_query() {
+    let cli = parse(&["search", "--boolean", "GARDEN"]);
+    let rutter::cli::Command::Search {
+        keyword: None,
+        boolean: Some(rutter::query::Query::Boolean(query)),
+        regex: None,
+        semantic: None,
+        ..
+    } = cli.command
+    else {
+        panic!("expected only a Boolean query");
+    };
+    assert_eq!(query.atoms().len(), 1);
+    assert_eq!(query.atoms()[0].text(), "garden");
+}
+
+#[test]
+fn boolean_search_matches_a_normalized_phrase_in_a_group_and_excludes_a_phrase() {
+    let document = json_document(scrubbed_command().args([
+        "--harness",
+        "pi",
+        "--root",
+        "fixtures/sessions",
+        "search",
+        r#"--boolean=(garden OR "ＱＵＩＥＴ PATH") AND NOT "GARDEN LANTERN""#,
+    ]));
+    assert_eq!(document["total"], 4);
+    let mut ids: Vec<_> = document["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["entry_id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["a1", "a2", "a4", "b5"]);
+}
+
+#[test]
 fn search_rejects_any_combination_of_query_options() {
+    let search = ["--root", "fixtures/sessions", "search"];
     let selectors = [
         ["--keyword", "harbor"],
+        ["--boolean", "harbor OR coast"],
         ["--regex", "harb[ou]r"],
         ["--semantic", "What was at the coast?"],
     ];
     for first in selectors {
         for second in selectors.into_iter().filter(|second| *second != first) {
             assert_parse_error(
-                &[&["search"][..], &first, &second].concat(),
+                &[&search[..], &first, &second].concat(),
                 ErrorKind::ArgumentConflict,
             );
         }
     }
     assert_parse_error(
-        &[&["search"][..], &selectors.concat()].concat(),
+        &[&search[..], &selectors.concat()].concat(),
         ErrorKind::ArgumentConflict,
     );
 }
@@ -1111,6 +1151,27 @@ fn search_requires_one_query_option() {
 }
 
 #[test]
+fn search_rejects_malformed_boolean_queries_with_the_reason_and_byte_position() {
+    use rutter::error::BooleanError;
+
+    for (expr, position, reason) in [
+        ("", 0, BooleanError::ExpectedOperand),
+        ("harbor coast", 7, BooleanError::ExpectedOperator),
+        ("harbor AND", 10, BooleanError::ExpectedOperand),
+        (
+            r#""harbor\q""#,
+            7,
+            BooleanError::InvalidEscape { found: 'q' },
+        ),
+    ] {
+        assert_value_error(
+            &["--root", "fixtures/sessions", "search", "--boolean", expr],
+            &UsageError::InvalidBoolean { position, reason },
+        );
+    }
+}
+
+#[test]
 fn search_rejects_empty_and_whitespace_keywords() {
     for keyword in ["", "  \t  ", "\u{2003}", "\u{3000}"] {
         assert_value_error(
@@ -1156,6 +1217,7 @@ fn exact_search_and_tool_filters_ignore_the_model_directory() {
     let directory = tempfile::tempdir().unwrap();
     for args in [
         &["search", "--keyword", "harbor"][..],
+        &["search", "--boolean", "harbor OR coast"],
         &["search", "--regex", "harb[ou]r"],
         &["tools", "--call", "read"],
     ] {
@@ -1189,6 +1251,19 @@ fn search_parses_keyword_into_normalized_deduplicated_terms() {
         panic!("expected search command");
     };
     assert_eq!(keyword.as_slice(), ["foo", "école"]);
+}
+
+#[test]
+fn search_parses_uppercase_boolean_operators_as_literal_keyword_terms() {
+    let cli = parse(&["search", "--keyword", "AND OR NOT"]);
+    let rutter::cli::Command::Search {
+        keyword: Some(rutter::query::Query::Keyword(keyword)),
+        ..
+    } = cli.command
+    else {
+        panic!("expected a keyword query");
+    };
+    assert_eq!(keyword.as_slice(), ["and", "or", "not"]);
 }
 
 #[test]
