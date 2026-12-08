@@ -38,7 +38,13 @@ Run the examples in the project directory that the sessions belong to. A harness
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
 
-   If the hit is a question, increase `--after` to reach the answer. Look for later corrections before you report a decision. Cite the entry that confirms the decision, not an earlier proposal.
+   If several hits from the same store look useful, open them together. Give one `--at` pair for each hit:
+
+   ```sh
+   rutter show --at SESSION_ID ENTRY_ID --at OTHER_SESSION_ID OTHER_ENTRY_ID --before 3 --after 3
+   ```
+
+   The context counts and kind filters apply to every window. If a hit is a question, increase `--after` to reach the answer. If the hits need different counts or filters, open them separately. Look for later corrections before you report a decision. Cite the entry that confirms the decision, not an earlier proposal.
 
 If a keyword or regex search finds no useful hit, read the `Not searched` line. A kind is a type of text, such as user text or assistant text. The line counts matches in kinds outside the selection, such as thinking and tool output. Semantic search does not score those kinds. To include all six conversation kinds, add `--kinds all`.
 

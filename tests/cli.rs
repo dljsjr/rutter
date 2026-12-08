@@ -434,8 +434,7 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
     ])
     .unwrap();
     let rutter::cli::Command::Show {
-        session_id,
-        around,
+        selection,
         before,
         after,
         ..
@@ -443,8 +442,11 @@ fn show_preserves_ids_and_defaults_to_five_entries_each_way() {
     else {
         panic!("expected show command");
     };
-    assert_eq!(session_id, "aaaaaaaa-0000-4000-8000-000000000001");
-    assert_eq!(around, "a5");
+    let rutter::cli::ShowTarget::Single(anchor) = selection.resolve(before, after).unwrap() else {
+        panic!("expected single window");
+    };
+    assert_eq!(anchor.session_id, "aaaaaaaa-0000-4000-8000-000000000001");
+    assert_eq!(anchor.entry_id, "a5");
     assert_eq!((before, after), (5, 5));
 }
 
@@ -483,6 +485,100 @@ fn show_requires_both_session_and_anchor_ids() {
         assert_parse_error(
             &[["--root", "fixtures/sessions"].as_slice(), &args].concat(),
             kind,
+        );
+    }
+}
+
+#[test]
+fn show_at_requires_two_values_in_each_occurrence() {
+    for (args, kind) in [
+        (vec!["show", "--at"], ErrorKind::InvalidValue),
+        (
+            vec!["show", "--at", "session"],
+            ErrorKind::WrongNumberOfValues,
+        ),
+        (
+            vec!["show", "--at", "first", "entry", "--at", "second"],
+            ErrorKind::WrongNumberOfValues,
+        ),
+        (
+            vec!["show", "--at", "first", "--at", "second"],
+            ErrorKind::WrongNumberOfValues,
+        ),
+    ] {
+        assert_parse_error(&args, kind);
+    }
+}
+
+#[test]
+fn show_at_rejects_blank_ids_in_either_position() {
+    for blank in ["", " \t\n", "\u{2003}"] {
+        for (session, entry) in [(blank, "entry"), ("session", blank)] {
+            assert_value_error(
+                &["show", "--at", "first", "entry", "--at", session, entry],
+                &UsageError::EmptyId {
+                    value: blank.into(),
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn show_at_conflicts_with_each_part_of_the_single_selector_in_both_orders() {
+    let pair = ["--at", "batch-session", "batch-entry"];
+    for single in [["session"].as_slice(), &["--around", "entry"]] {
+        for (first, second) in [(single, pair.as_slice()), (&pair, single)] {
+            assert_parse_error(
+                &[["show"].as_slice(), first, second].concat(),
+                ErrorKind::ArgumentConflict,
+            );
+        }
+    }
+}
+
+fn assert_show_limit_error(args: &[&str], expected: UsageError) {
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("missing");
+    let args = [
+        ["--root", missing.to_str().unwrap(), "show"].as_slice(),
+        args,
+    ]
+    .concat();
+    let rutter::cli::Command::Show {
+        selection,
+        before,
+        after,
+        ..
+    } = parse(&args).command
+    else {
+        panic!("expected show command");
+    };
+    assert_eq!(selection.resolve(before, after).err(), Some(expected));
+    assert_usage_error(scrubbed_command().args(args));
+}
+
+#[test]
+fn show_at_rejects_more_than_sixteen_pairs_before_session_reads() {
+    assert_show_limit_error(
+        &["--at", "session", "entry"].repeat(17),
+        UsageError::TooManyShowAnchors {
+            count: 17,
+            maximum: 16,
+        },
+    );
+}
+
+#[test]
+fn show_at_rejects_either_count_above_twenty_before_session_reads() {
+    for option in ["--before", "--after"] {
+        assert_show_limit_error(
+            &["--at", "session", "entry", option, "21"],
+            UsageError::ShowBatchCountTooHigh {
+                option,
+                count: 21,
+                maximum: 20,
+            },
         );
     }
 }

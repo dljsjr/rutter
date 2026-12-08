@@ -36,6 +36,9 @@ UsageError::UnknownReference: unknown reference 'nowhere'; valid names: claude-c
 UsageError::NoKeywordTerm: keyword must contain a term
 UsageError::EmptyId: id must not be empty or whitespace
 UsageError::InvalidLimit: limit must be at least 1
+UsageError::InvalidShowSelection: show requires a session id with --around, or a session and entry id with --at
+UsageError::TooManyShowAnchors: show accepts at most 16 --at pairs, but got 17
+UsageError::ShowBatchCountTooHigh: show with --at accepts --before up to 20, but got 21
 UsageError::BlankSemanticQuery: semantic query must not be empty or whitespace
 UsageError::MissingQuery: search requires --keyword, --keyword-expr, --regex, or --semantic
 UsageError::InstallWithReference: the subcommand 'install' cannot be used with '--reference'

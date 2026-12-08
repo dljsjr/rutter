@@ -7,7 +7,7 @@ rutter [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 | Command    | Purpose                                                                      |
 | ---------- | ---------------------------------------------------------------------------- |
 | `search`   | Find blocks by words, a Boolean expression, a pattern, or meaning            |
-| `show`     | Print the complete conversation around one entry of a session                |
+| `show`     | Print the complete conversation around one or more entries                   |
 | `sessions` | List the sessions in scope, newest first, with the entry where each one ends |
 | `tools`    | List the tool calls in scope, newest first, with the outcome of each call    |
 | `skill`    | Print the agent skill that matches the binary, or install it                 |
@@ -131,18 +131,20 @@ Semantic search prints `scored candidates` instead of `matches`. That count incl
 
 ```text
 rutter show <SESSION_ID> --around <ENTRY_ID> [--before <N>] [--after <N>] [--kinds <KINDS>] [--exclude <KINDS>]
+rutter show --at <SESSION_ID> <ENTRY_ID> [--at <SESSION_ID> <ENTRY_ID>]... [--before <N>] [--after <N>] [--kinds <KINDS>] [--exclude <KINDS>]
 ```
 
-| Option                | Effect                                                                                              |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `<SESSION_ID>`        | The complete session id, from a search hit or a session row                                         |
-| `--around <ENTRY_ID>` | Required. The entry to center the window on                                                         |
-| `--before <N>`        | Entries with a selected kind to print before the anchor. Default 5                                  |
-| `--after <N>`         | Entries with a selected kind to print after the anchor. Default 5                                   |
-| `--kinds <KINDS>`     | The kinds to print, in place of the default of every kind. `all` selects the six conversation kinds |
-| `--exclude <KINDS>`   | Kinds to remove from the selection                                                                  |
+| Option                         | Effect                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `<SESSION_ID>`                 | For one window, the complete session id from a search hit or a session row                                    |
+| `--around <ENTRY_ID>`          | For one window, the entry to center the window on. Requires the positional session id                         |
+| `--at <SESSION_ID> <ENTRY_ID>` | One pair per window in a batch. Give one to 16 pairs. Do not use with the positional session id or `--around` |
+| `--before <N>`                 | Entries with a selected kind to print before the anchor. Default 5                                            |
+| `--after <N>`                  | Entries with a selected kind to print after the anchor. Default 5                                             |
+| `--kinds <KINDS>`              | The kinds to print, in place of the default of every kind. `all` selects the six conversation kinds           |
+| `--exclude <KINDS>`            | Kinds to remove from the selection                                                                            |
 
-The window is the part of the session that `show` prints. The anchor is the entry that you give to `--around`. The two counts accept zero. `show` takes a top-level or a nested session id.
+A window is the part of a session that `show` prints. Its anchor is the entry that you give with `--around` or in an `--at` pair. Ids must not be blank. `show` takes a top-level or a nested session id. The two counts accept zero.
 
 The window follows the links from each entry to its parent. It skips metadata entries and the entries that have no block of a selected kind, except the marks that are described below, and it does not count them in `--before` and `--after`. So `--kinds user,assistant --before 10` prints the ten nearest turns of the conversation, whatever tool output comes between them. The anchor entry is always printed. If it is not a mark and none of its blocks has a selected kind, it prints `[No conversation text.]`. When the selection is not every kind, a second line names it, such as `Kinds: user, assistant.` `show` prints the full text of every kind, without truncation. By default it also prints the `error` of a failed request that stopped the agent, so the failed reply appears in the window even when it has no other text. With `--kinds all`, or with a list that leaves out `error`, it does not. A `>` marks the anchor entry. It does not print stored extension state, system text, summaries, images or encrypted thinking.
 
@@ -164,6 +166,12 @@ Stopped at fork <ENTRY_ID>. Continuations: <ID>, <ID>.
 To follow one branch, run `show` again with `--around` set to a continuation id.
 
 If the session id names files in more than one folder, for example because the history of a project was copied to another project, `show` stops and lists the files. To read one of them, give its folder with `--session-dir`.
+
+### Batch windows
+
+A batch reads one harness and one session store. The same `--before`, `--after`, `--kinds`, and `--exclude` apply to every window. In a batch, each count accepts 0 to 20 and defaults to 5. To print only the named entries, use `--before 0 --after 0`. These limits do not change the single-window form.
+
+The report keeps the order of the pairs, including repeats. Overlapping windows stay separate, and rutter does not set a byte limit. Text output gives each window its usual labels, with a blank line between windows. JSON and TOON put the windows in one list, `windows`. If a session or entry is missing, a session is ambiguous, or a session file cannot be read, `show` reports the error and prints no windows.
 
 ## sessions
 
@@ -384,6 +392,7 @@ A document holds the same facts as the text. Each document contains all the keys
 | `search`        | `schema_version`, `hits` (`session_id`, `entry_id`, `timestamp`, `kind`, `score`, `snippet`), `total`, `searched`, `not_searched` (`kind`, `count`), `scope`                                                                                          |
 | `sessions`      | `schema_version`, `sessions` (`session_id`, `last_activity`, `last_entry_id`, `started`, `cwd`, `name`, `user_messages`, `assistant_messages`, `first_user_snippet`), `total`, `scope`                                                                |
 | `show`          | `schema_version`, `session_id`, `anchor_id`, `kinds`, `entries` (`id`, `timestamp`, `boundary`, `blocks` of `kind` and `text`), `fork` (`entry_id`, `children`, or `null`)                                                                            |
+| `show --at`     | `schema_version`, `windows` (a list of single-window reports without their own `schema_version`)                                                                                                                                                      |
 | `tools`         | `schema_version`, `calls` (`session_id`, `entry_id`, `call_id`, `timestamp`, `tool`, `outcome`, `result_entry_id`, `arguments`, `result`), `total`, `by_tool` (`tool`, `count`), `scope`                                                              |
 | `tools --inner` | `schema_version`, `calls` (`session_id`, `record_id`, `call_id`, `timestamp`, `tool`, `outcome`, `parent` (`call_id`, `entry_id`, `attribution`), `arguments`, `arguments_bytes`, `result`, `failure`), `total`, `by_tool` (`tool`, `count`), `scope` |
 | `skill install` | `schema_version`, `installations` (`destination`, `outcome`)                                                                                                                                                                                          |

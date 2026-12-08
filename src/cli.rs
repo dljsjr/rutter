@@ -9,10 +9,13 @@ use crate::error::{Error, UsageError};
 use crate::harness::{ActiveCaller, Environment, Harness};
 use crate::query::{Query, SemanticQuery, parse_regex};
 use crate::scope::{Location, Project, Scope, Source, Target};
+use crate::session::ContextAnchor;
 use crate::skill::Agent;
 use crate::tools::ToolPattern;
 
 const DEFAULT_KINDS: [Kind; 2] = [Kind::User, Kind::Assistant];
+const MAX_SHOW_ANCHORS: usize = 16;
+const MAX_SHOW_BATCH_COUNT: usize = 20;
 const EXCLUDE_HELP: &str =
     "Kinds to remove from the selection, as in --kinds all --exclude thinking";
 
@@ -101,22 +104,20 @@ pub enum Command {
         #[command(flatten)]
         scope: ScopeArgs,
     },
-    #[command(about = "Print the complete conversation around one entry of a session")]
+    #[command(about = "Print the complete conversation around one or more entries")]
     Show {
-        #[arg(value_parser = parse_id, help = "Complete session id, from a search hit or a session row")]
-        session_id: String,
-        #[arg(long, value_parser = parse_id, help = "Entry id to center the window on")]
-        around: String,
+        #[command(flatten)]
+        selection: ShowSelection,
         #[arg(
             long,
             default_value_t = 5,
-            help = "Entries with a selected kind to print before the anchor"
+            help = format!("Entries with a selected kind before each anchor. At most {MAX_SHOW_BATCH_COUNT} with --at")
         )]
         before: usize,
         #[arg(
             long,
             default_value_t = 5,
-            help = "Entries with a selected kind to print after the anchor"
+            help = format!("Entries with a selected kind after each anchor. At most {MAX_SHOW_BATCH_COUNT} with --at")
         )]
         after: usize,
         #[arg(
@@ -228,6 +229,79 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<SkillCommand>,
     },
+}
+
+#[derive(Args)]
+pub struct ShowSelection {
+    #[arg(
+        required_unless_present = "at",
+        value_parser = parse_id,
+        help = "Complete session id, from a search hit or a session row"
+    )]
+    session_id: Option<String>,
+    #[arg(
+        long,
+        required_unless_present = "at",
+        value_parser = parse_id,
+        help = "Entry id to center the window on"
+    )]
+    around: Option<String>,
+    #[arg(
+        long,
+        num_args = 2,
+        conflicts_with_all = ["session_id", "around"],
+        value_names = ["SESSION_ID", "ENTRY_ID"],
+        value_parser = parse_id,
+        help = format!("Select a window by session id and entry id. Give up to {MAX_SHOW_ANCHORS} pairs")
+    )]
+    at: Vec<String>,
+}
+
+pub enum ShowTarget<'a> {
+    Single(ContextAnchor<'a>),
+    Batch(Vec<ContextAnchor<'a>>),
+}
+
+impl ShowSelection {
+    pub fn resolve(&self, before: usize, after: usize) -> Result<ShowTarget<'_>, UsageError> {
+        match (
+            self.session_id.as_deref(),
+            self.around.as_deref(),
+            self.at.as_chunks::<2>(),
+        ) {
+            (Some(session_id), Some(entry_id), ([], [])) => Ok(ShowTarget::Single(ContextAnchor {
+                session_id,
+                entry_id,
+            })),
+            (None, None, (pairs @ [_, ..], [])) => {
+                if pairs.len() > MAX_SHOW_ANCHORS {
+                    return Err(UsageError::TooManyShowAnchors {
+                        count: pairs.len(),
+                        maximum: MAX_SHOW_ANCHORS,
+                    });
+                }
+                for (option, count) in [("--before", before), ("--after", after)] {
+                    if count > MAX_SHOW_BATCH_COUNT {
+                        return Err(UsageError::ShowBatchCountTooHigh {
+                            option,
+                            count,
+                            maximum: MAX_SHOW_BATCH_COUNT,
+                        });
+                    }
+                }
+                Ok(ShowTarget::Batch(
+                    pairs
+                        .iter()
+                        .map(|[session_id, entry_id]| ContextAnchor {
+                            session_id,
+                            entry_id,
+                        })
+                        .collect(),
+                ))
+            }
+            _ => Err(UsageError::InvalidShowSelection),
+        }
+    }
 }
 
 #[derive(Subcommand)]

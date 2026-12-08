@@ -34,8 +34,8 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
 - **Values with `=`.** Write `--semantic='QUERY'`, `--keyword='WORDS'`, `--keyword-expr='EXPR'`, `--regex='PATTERN'`, `--result='PATTERN'`: without the `=`, a value that starts with `-` is read as an option.
 - **Formats.** Use `--format toon` for lists that you read and `--format json` for scripts. For `show`, plain text is the smallest form when you read it yourself.
-- **Totals.** Every list reports `total`, the count before `--limit`. For semantic search, this counts every scored block, including unrelated ones. Do not raise the limit just to match that total. When you only need the count, `--limit 1` keeps the output to one row.
-- **Where to look.** One command reads one store, and sub-agent transcripts only with `--nested`. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
+- **Totals.** Search, sessions, and tools report `total`, the count before `--limit`. For semantic search, this counts every scored block, including unrelated ones. Do not raise the limit just to match that total. When you only need the count, `--limit 1` keeps the output to one row.
+- **Where to look.** One command reads one store. To include sub-agent transcripts in a search or listing, add `--nested`. Give `show` the nested session id directly. When a search finds less than you expect, add `--nested`, repeat it with each other `--harness` that the user runs, and drop `--project`, in that order. In a sub-agent, add `--include-active`, or your parent's session is left out with your own.
 - **Time.** `--since` and `--until` take a local day, `YYYY-MM-DD`, or a timestamp with an offset, and the same day in both covers that day. There is no relative form such as `7d`: compute the day with `date -v-7d +%F` on macOS or `date -d '7 days ago' +%F` on Linux. Output times are UTC, so convert them before you compare them with local times, and say which range you used for words such as "last week". `show` has no time range: filter its entries by `timestamp` when the window must stay inside a period.
 - **Long output.** Write large output to a file and search it there, rather than printing it into your context: `--full`, wide `show` windows, a period's sessions.
 - **Read before you count.** A match is one block of text, and a block that only quotes the words, such as a note, a skill or an earlier search, yours included, matches too.
@@ -77,6 +77,14 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
    ```sh
    rutter show SESSION_ID --around ENTRY_ID --before 3 --after 3
    ```
+
+   If you have several promising hits in the same store, open them with one call instead of one call per hit:
+
+   ```sh
+   rutter show --at SESSION_ID ENTRY_ID --at OTHER_SESSION_ID OTHER_ENTRY_ID --before 3 --after 3
+   ```
+
+   Give one to 16 pairs. Do not mix `--at` with the single-window form. The counts and kind filters apply to every window. Each count accepts 0 to 20 and defaults to 5. Use separate commands for hits that need different counts or filters. Read the labeled windows in request order, or the `windows` list in JSON or TOON.
 
    If the hit is a question, increase `--after` to reach the answer. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window. If the answer depends on what a command reported, search that session with `--session SESSION_ID --kinds tool_result` and open the result. Distinguish the recorded output from what the assistant reported or the user confirmed.
 
@@ -144,6 +152,8 @@ Use this when the evidence for a question or a bug is in a transcript.
    ```sh
    rutter show SESSION_ID --around ENTRY_ID --before 2 --after 1 --kinds user,assistant,custom_message,error
    ```
+
+   To read several hits with the same counts and filters, use `--at` as in step 4 of [Recall a discussion](#recall-a-discussion).
 
 4. A `show` window marks each compaction and branch summary that it passes. From a compaction on, the model saw a summary in place of the entries before the entry that its mark names. When an agent seems to have lost something that it was told, look for a mark between the two. A failed request that stopped the agent shows as an `error` block when the selection includes `error`, as the default does.
 5. Otherwise rutter shows text only. It does not show the text of a summary, entries that are not messages, such as model changes and the state that extensions store, fields other than text, such as a reply's stop reason or token usage, or an entry without text, such as a reply that was aborted before it wrote anything, which a `show` window skips without a mark. When the question needs these, read the session file with a script, using the entry ids that rutter found. The harness reference describes the file.

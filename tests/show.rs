@@ -448,6 +448,47 @@ fn search_coordinates_show_complete_multiline_text_with_a_zero_window_without_ch
     assert_eq!(std::fs::read(file).unwrap(), original);
 }
 
+#[test]
+fn text_batch_labels_windows_and_separates_them_even_after_a_fork() {
+    let root = session(&[
+        json!({"type":"label", "id":"fork", "timestamp":"t0"}),
+        json!({"type":"message", "id":"left", "parentId":"fork", "timestamp":"t1", "message":{"role":"user", "content":"left"}}),
+        json!({"type":"message", "id":"right", "parentId":"fork", "timestamp":"t2", "message":{"role":"user", "content":"right"}}),
+    ]);
+    let output = command(root.path())
+        .args([
+            "show", "--at", "session", "fork", "--at", "session", "left", "--before", "0",
+            "--after", "1",
+        ])
+        .assert()
+        .success()
+        .stderr("");
+    let text = std::str::from_utf8(&output.get_output().stdout).unwrap();
+    insta::assert_snapshot!(format!("{text}<end>"));
+}
+
+#[test]
+fn a_single_window_can_read_more_than_twenty_entries_on_each_side() {
+    let entries: Vec<_> = (0..=42u32)
+        .map(|index| {
+            json!({
+                "type": "message",
+                "id": index.to_string(),
+                "parentId": index.checked_sub(1).map(|parent| parent.to_string()),
+                "timestamp": "2026-01-01T09:00:00.000Z",
+                "message": {"role": "user", "content": "text"}
+            })
+        })
+        .collect();
+    let root = session(&entries);
+    let high = usize::MAX.to_string();
+    let document = show_document(root.path(), "21", &["--before", &high, "--after", &high]);
+    let ids = entry_ids(&document);
+    assert_eq!(ids.len(), 43);
+    assert_eq!(ids.first(), Some(&"0"));
+    assert_eq!(ids.last(), Some(&"42"));
+}
+
 fn show_document(root: &Path, anchor: &str, options: &[&str]) -> Value {
     json_document(
         command(root)

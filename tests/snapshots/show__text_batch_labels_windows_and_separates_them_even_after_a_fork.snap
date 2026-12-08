@@ -1,0 +1,16 @@
+---
+source: tests/show.rs
+expression: "format!(\"{text}<end>\")"
+---
+Session session around entry fork
+> t0  entry fork
+    [No conversation text.]
+
+Stopped at fork fork. Continuations: left, right.
+
+Session session around entry left
+> t1  entry left
+    user
+    left
+
+<end>

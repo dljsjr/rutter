@@ -66,6 +66,12 @@ When an agent's context gets too long, the harness can replace older messages wi
 
 A summary does change what the model saw. After a compaction, the model saw the summary instead of the older messages, and when an agent seems to forget something, that can be why. So `show` marks each compaction and branch summary that it passes. The mark of a compaction names the first entry that the model still saw in full.
 
+## Separate windows in one read
+
+When a search points to several entries, a batch can open them in one command. rutter discovers the session files once and builds one graph for each requested session. The graph records the links between entries. rutter uses the graph for every requested window in that session, then discards it.
+
+Each window follows the same links and stops at the same forks as a single read. Merging two windows would hide which entries belong to each request, so even overlapping windows stay separate. The limits bound the number of windows and the selected entries, not the size of an entry.
+
 ## Errors for failed requests that stopped the agent
 
 A request to the model can fail, for example because of a rate limit or a network error. A harness often tries the request again, and the second attempt often succeeds. pi records each failed attempt as a reply, so most failed replies in a pi file are attempts that a retry repaired.

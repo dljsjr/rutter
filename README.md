@@ -18,6 +18,8 @@ The first semantic search can [download the search model](INSTALL.md#use-semanti
 rutter show SESSION_ID --around ENTRY_ID --before 2 --after 2 --kinds user,assistant
 ```
 
+If several hits look useful, give `show` one `--at SESSION_ID ENTRY_ID` pair per hit. It prints a separate window for each hit. See the [command reference](docs/commands.md#show) for the batch limits.
+
 A hit is a lead, not an answer. If one message proposes eight retries and a later one confirms five, report five and point to that entry. To pick up unfinished work, use `sessions` to find where the last session ended, then open that entry with `show`.
 
 ## What sets rutter apart
@@ -34,7 +36,7 @@ A hit is a lead, not an answer. If one message proposes eight retries and a late
 | Command    | What it does                                                      |
 | ---------- | ----------------------------------------------------------------- |
 | `search`   | Finds text by words, a Boolean expression, a pattern, or meaning  |
-| `show`     | Shows the messages around one entry of a session                  |
+| `show`     | Shows the conversation around one or more entries                 |
 | `sessions` | Lists the sessions, newest first, with the last entry of each one |
 | `tools`    | Lists the tool calls, newest first, and which of them failed      |
 | `skill`    | Prints the agent skill that matches the binary, or installs it    |

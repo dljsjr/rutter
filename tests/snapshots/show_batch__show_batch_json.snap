@@ -1,0 +1,50 @@
+---
+source: tests/show_batch.rs
+expression: "format!(\"{text}<end>\")"
+---
+{
+  "schema_version": 1,
+  "windows": [
+    {
+      "session_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "anchor_id": "a12",
+      "kinds": [
+        "user"
+      ],
+      "entries": [
+        {
+          "id": "a12",
+          "timestamp": "2026-01-01T09:00:12.000Z",
+          "boundary": {
+            "kind": "branch_summary",
+            "entry_id": null
+          },
+          "blocks": []
+        }
+      ],
+      "fork": null
+    },
+    {
+      "session_id": "bbbbbbbb-0000-4000-8000-000000000002",
+      "anchor_id": "b6",
+      "kinds": [
+        "user"
+      ],
+      "entries": [
+        {
+          "id": "b6",
+          "timestamp": "2026-01-02T09:00:06.000Z",
+          "boundary": null,
+          "blocks": [
+            {
+              "kind": "user",
+              "text": "Visit the ÉCOLE today."
+            }
+          ]
+        }
+      ],
+      "fork": null
+    }
+  ]
+}
+<end>

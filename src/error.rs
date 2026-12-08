@@ -115,6 +115,16 @@ pub enum UsageError {
     EmptyId { value: String },
     #[error("limit must be at least 1")]
     InvalidLimit { value: String },
+    #[error("show requires a session id with --around, or a session and entry id with --at")]
+    InvalidShowSelection,
+    #[error("show accepts at most {maximum} --at pairs, but got {count}")]
+    TooManyShowAnchors { count: usize, maximum: usize },
+    #[error("show with --at accepts {option} up to {maximum}, but got {count}")]
+    ShowBatchCountTooHigh {
+        option: &'static str,
+        count: usize,
+        maximum: usize,
+    },
     #[error("semantic query must not be empty or whitespace")]
     BlankSemanticQuery,
     #[error("search requires --keyword, --keyword-expr, --regex, or --semantic")]

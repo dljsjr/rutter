@@ -3,8 +3,26 @@ use crate::context::{Boundary, ContextWindow};
 use std::fmt::Write;
 
 pub fn render(window: &ContextWindow) -> String {
-    let mut output = format!(
-        "Session {} around entry {}\n",
+    let mut output = String::new();
+    render_window(&mut output, window);
+    output
+}
+
+pub fn render_batch(windows: &[ContextWindow]) -> String {
+    let mut output = String::new();
+    for window in windows {
+        if !output.is_empty() && !output.ends_with("\n\n") {
+            output.push('\n');
+        }
+        render_window(&mut output, window);
+    }
+    output
+}
+
+fn render_window(output: &mut String, window: &ContextWindow) {
+    let _ = writeln!(
+        output,
+        "Session {} around entry {}",
         window.session_id, window.anchor_id
     );
     if window.kinds != Kind::SHOWN {
@@ -50,7 +68,6 @@ pub fn render(window: &ContextWindow) -> String {
             fork.children.join(", ")
         );
     }
-    output
 }
 
 fn mark(boundary: &Boundary) -> String {

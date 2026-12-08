@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use rutter::cli::{Cli, Command, ScopeArgs, SkillCommand};
+use rutter::cli::{Cli, Command, ScopeArgs, ShowTarget, SkillCommand};
 use rutter::error::UsageError;
 use rutter::harness::{Environment, Harness};
 use rutter::scope::Scope;
@@ -153,23 +153,28 @@ fn run(cli: Cli) -> Result<String, Failure> {
             }
         }
         Command::Show {
-            session_id,
-            around,
+            selection,
             before,
             after,
             kinds,
             exclude,
         } => {
+            let target = selection.resolve(before, after)?;
             let shown = rutter::cli::shown_kinds(&kinds, &exclude)?;
-            rutter::show::show(
-                &source,
-                &session_id,
-                &around,
-                before,
-                after,
-                &shown,
-                cli.format,
-            )?
+            match target {
+                ShowTarget::Single(anchor) => rutter::show::show(
+                    &source,
+                    anchor.session_id,
+                    anchor.entry_id,
+                    before,
+                    after,
+                    &shown,
+                    cli.format,
+                )?,
+                ShowTarget::Batch(anchors) => {
+                    rutter::show::show_batch(&source, &anchors, before, after, &shown, cli.format)?
+                }
+            }
         }
         Command::Skill { reference, action } => match (action, reference) {
             (Some(SkillCommand::Install(_)), Some(_)) => {
