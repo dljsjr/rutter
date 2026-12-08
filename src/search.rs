@@ -180,7 +180,7 @@ fn scan<S: Send, C: Send>(
 }
 
 enum Matcher<'a> {
-    Keyword(&'a rank::Terms, rank::Matcher<'a>),
+    Ranked(rank::Matcher<'a>),
     Regex(&'a regex::Regex),
     Semantic(&'a (dyn Fn(&str) -> f64 + Sync)),
 }
@@ -195,23 +195,23 @@ impl Matcher<'_> {
         limit: usize,
     ) -> Result<(Vec<Match>, KindCounts, usize), Error> {
         match self {
-            Self::Keyword(terms, matcher) => {
+            Self::Ranked(matcher) => {
                 let scan = scan(
                     harness,
                     files,
                     kinds,
                     range,
-                    || rank::Stats::new(terms),
+                    || matcher.stats(),
                     rank::Stats::merge,
                     |scan, file_index, block, searched| {
                         let normalized = normalize::normalize(block.text);
                         if searched {
                             let counts = matcher.count_block(&normalized);
                             scan.stats.add(&counts);
-                            if counts.holds_every_term() {
+                            if matcher.matches_block(&counts) {
                                 scan.keep(file_index, block, counts);
                             }
-                        } else if matcher.holds_every_term(&normalized) {
+                        } else if matcher.matches_text(&normalized) {
                             scan.not_searched[block.kind as usize] += 1;
                         }
                     },
@@ -220,7 +220,7 @@ impl Matcher<'_> {
                 let matches: Vec<_> = scan
                     .candidates
                     .into_iter()
-                    .filter_map(|(block, counts)| Some((Some(scorer.score(&counts)?), block)))
+                    .map(|(block, counts)| (Some(matcher.score_matched(&scorer, &counts)), block))
                     .collect();
                 let total = matches.len();
                 Ok((matches, scan.not_searched, total))
@@ -277,7 +277,7 @@ impl Matcher<'_> {
 
     fn first_match(&self, text: &str) -> Option<usize> {
         match self {
-            Self::Keyword(_, matcher) => rank::first_match(matcher, text),
+            Self::Ranked(matcher) => rank::first_match(matcher, text),
             Self::Regex(regex) => query::first_match(regex, text),
             Self::Semantic(_) => None,
         }
@@ -362,7 +362,8 @@ pub fn search(
     format: format::Format,
 ) -> Result<String, Error> {
     let matcher = match query {
-        Query::Keyword(terms) => Matcher::Keyword(terms, rank::Matcher::new(terms)),
+        Query::Keyword(terms) => Matcher::Ranked(rank::Matcher::new(terms)),
+        Query::Boolean(query) => Matcher::Ranked(rank::Matcher::boolean(query)),
         Query::Regex(regex) => Matcher::Regex(regex),
     };
     run(source, matcher, searched, limit, scope, range, format)

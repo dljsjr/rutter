@@ -1,11 +1,13 @@
 use regex::{Regex, RegexBuilder};
 
+use crate::boolean::BooleanQuery;
 use crate::error::UsageError;
 use crate::rank;
 
 #[derive(Clone, Debug)]
 pub enum Query {
     Keyword(rank::Terms),
+    Boolean(BooleanQuery),
     Regex(Regex),
 }
 

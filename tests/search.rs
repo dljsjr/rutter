@@ -1,4 +1,13 @@
 use assert_cmd::Command;
+use rutter::{
+    block::Kind,
+    boolean::BooleanQuery,
+    format::Format,
+    harness::Harness,
+    query::Query,
+    scope::{Location, Scope, Source, Target},
+    time::TimeRange,
+};
 use serde_json::{Value, json};
 
 mod common;
@@ -765,31 +774,223 @@ fn garden_hits_are_ordered_by_score_then_newest_timestamp() {
 
 #[test]
 fn search_filters_blocks_before_ranking() {
-    use rutter::block::Kind;
-    let root = rutter::scope::Source {
-        harness: rutter::harness::Harness::Pi,
-        location: rutter::scope::Location::Root("fixtures/sessions".into()),
+    let document = fixture_query(
+        Query::Keyword(rutter::rank::terms("garden").unwrap()),
+        &[Kind::User],
+        20,
+        Target::All,
+        &TimeRange::default(),
+    );
+    assert_eq!(hit_kinds(&document), ["user", "user"]);
+}
+
+fn fixture_query(
+    query: Query,
+    searched: &[Kind],
+    limit: usize,
+    target: Target,
+    range: &TimeRange,
+) -> Value {
+    let source = Source {
+        harness: Harness::Pi,
+        location: Location::Root("fixtures/sessions".into()),
     };
-    let query = rutter::query::Query::Keyword(rutter::rank::terms("garden").unwrap());
-    let scope = rutter::scope::Scope {
+    let scope = Scope {
         nested: false,
-        target: rutter::scope::Target::All,
+        target,
         exclude_projects: vec![],
         active: vec![],
         active_file: None,
     };
     let output = rutter::search::search(
-        &root,
+        &source,
         &query,
-        &[Kind::User],
-        20,
+        searched,
+        limit,
         &scope,
-        &rutter::time::TimeRange::default(),
-        rutter::format::Format::Json,
+        range,
+        Format::Json,
     )
     .unwrap();
-    let document: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(hit_kinds(&document), ["user", "user"]);
+    serde_json::from_str(&output).unwrap()
+}
+
+fn boolean_fixture(expression: &str) -> Value {
+    fixture_query(
+        Query::Boolean(BooleanQuery::parse(expression).unwrap()),
+        &[Kind::User, Kind::Assistant],
+        20,
+        Target::All,
+        &TimeRange::default(),
+    )
+}
+
+#[test]
+fn a_boolean_conjunction_reports_the_same_hits_and_statistics_as_keyword() {
+    let report = boolean_fixture("twin AND harbor");
+    assert_eq!(
+        hit_entries(&report),
+        [(SESSION_A, "a13"), (SESSION_B, "b3")]
+    );
+    assert_eq!(report, search("twin harbor"));
+}
+
+#[test]
+fn boolean_demo_matches_either_branch_and_excludes_the_negated_phrase() {
+    let report = boolean_fixture(r#"(garden OR "quiet path") AND NOT "garden lantern""#);
+    assert_summary(
+        &report,
+        4,
+        &DEFAULT_KINDS,
+        &ZERO_COUNTS,
+        pi_scope(2, json!({})),
+    );
+    let mut coordinates = hit_entries(&report);
+    coordinates.sort_unstable();
+    assert_eq!(
+        coordinates,
+        [
+            (SESSION_A, "a1"),
+            (SESSION_A, "a2"),
+            (SESSION_A, "a4"),
+            (SESSION_B, "b5")
+        ]
+    );
+}
+
+fn hit_at<'a>(report: &'a Value, entry_id: &str) -> &'a Value {
+    hits(report)
+        .iter()
+        .find(|hit| hit["entry_id"] == entry_id)
+        .unwrap()
+}
+
+#[test]
+fn a_positive_atom_scores_even_when_its_branch_does_not_qualify() {
+    let report = boolean_fixture("harbor OR (lighthouse AND missing)");
+    assert_eq!(
+        hit_at(&report, "b5")["score"],
+        hit_at(&search("harbor lighthouse"), "b5")["score"]
+    );
+}
+
+#[test]
+fn an_atom_present_only_under_negation_does_not_score() {
+    let report = boolean_fixture("lighthouse OR NOT quiet");
+    assert_eq!(
+        hit_at(&report, "b5")["score"],
+        hit_at(&search("lighthouse"), "b5")["score"]
+    );
+}
+
+#[test]
+fn an_earlier_negated_atom_does_not_anchor_a_boolean_snippet() {
+    let report = boolean_fixture("lighthouse OR NOT quiet");
+    assert_eq!(
+        hit_at(&report, "b5")["snippet"],
+        hit_at(&search("lighthouse"), "b5")["snippet"]
+    );
+}
+
+#[test]
+fn a_negative_only_query_scores_zero_and_uses_the_existing_ties_and_snippet_start() {
+    let report =
+        boolean_fixture(r#"NOT (orchard OR "garden lantern" OR (lighthouse AND missing))"#);
+    assert_eq!(report["total"], 12);
+    assert_eq!(
+        hit_entries(&report),
+        [
+            (SESSION_A, "a15"),
+            (SESSION_A, "a14"),
+            (SESSION_B, "b6"),
+            (SESSION_B, "b5"),
+            (SESSION_A, "a13"),
+            (SESSION_B, "b3"),
+            (SESSION_B, "b2"),
+            (SESSION_A, "a4"),
+            (SESSION_A, "a4"),
+            (SESSION_A, "a2"),
+            (SESSION_A, "a1"),
+            (SESSION_A, "a1"),
+        ]
+    );
+    assert!(hits(&report).iter().all(|hit| hit["score"] == 0.0));
+    assert!(
+        report["hits"][3]["snippet"]
+            .as_str()
+            .unwrap()
+            .starts_with("A quiet path follows the coast above the water.")
+    );
+    assert_eq!(report["hits"][7]["snippet"], "Silver river stones.");
+    assert_eq!(report["hits"][8]["snippet"], "Golden garden leaves.");
+}
+
+#[test]
+fn a_boolean_phrase_is_normalized_and_cannot_join_adjacent_blocks() {
+    let report = boolean_fixture(r#""plans grow. shared" OR "ＯＲＣＨＡＲＤ ＦＵＬＬＷＩＤＴＨ.""#);
+    assert_eq!(hit_entries(&report), [(SESSION_A, "a5")]);
+    assert_eq!(report["total"], 1);
+}
+
+#[test]
+fn double_negation_scores_each_repeated_normalized_atom_once() {
+    let report =
+        boolean_fixture("NOT (harbor AND missing) AND (NOT NOT ＨＡＲＢＯＲ OR NOT NOT Harbor)");
+    assert_eq!(report, search("harbor"));
+}
+
+#[test]
+fn boolean_counts_use_the_whole_expression_inside_the_requested_scope() {
+    let since = "2026-01-02T09:00:03Z";
+    let until = "2026-01-02T09:00:12Z";
+    let utc = &jiff::tz::TimeZone::UTC;
+    let report = fixture_query(
+        Query::Boolean(
+            BooleanQuery::parse(r#"(harbor OR beacon) AND NOT "harbor beacon""#).unwrap(),
+        ),
+        &[Kind::User, Kind::Assistant],
+        1,
+        Target::Session(SESSION_B.into()),
+        &TimeRange {
+            since: Some(rutter::time::since(since, utc).unwrap()),
+            until: Some(rutter::time::until(until, utc).unwrap()),
+        },
+    );
+    assert_eq!(report["total"], 2);
+    assert_eq!(hit_entries(&report), [(SESSION_B, "b3")]);
+    assert_eq!(report["hits"][0]["timestamp"], "2026-01-02T09:00:03.000Z");
+    assert_eq!(hit_kinds(&report), ["user"]);
+    assert_eq!(report["searched"], json!(DEFAULT_KINDS));
+    assert_eq!(
+        report["not_searched"],
+        counts(&[
+            ("thinking", 0),
+            ("tool_call", 0),
+            ("tool_result", 1),
+            ("custom_message", 1),
+        ])
+    );
+    assert_eq!(
+        report["scope"],
+        pi_scope(
+            1,
+            json!({
+                "session": SESSION_B,
+                "since": "2026-01-02T09:00:03.000Z",
+                "until": "2026-01-02T09:00:12.000Z",
+            })
+        )
+    );
+}
+
+#[test]
+fn a_matching_phrase_contributes_as_one_scoring_term() {
+    let report = boolean_fixture(r#""quiet path""#);
+    assert_eq!(hit_entries(&report), [(SESSION_B, "b5")]);
+    assert_eq!(
+        report["hits"][0]["score"],
+        search("lighthouse")["hits"][0]["score"]
+    );
 }
 
 fn semantic_fixture(

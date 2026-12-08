@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use memchr::memmem::Finder;
 
+use crate::boolean::{BooleanAtom, BooleanQuery};
 use crate::error::UsageError;
 use crate::normalize::normalize;
 
@@ -33,13 +34,63 @@ pub fn terms(keyword: &str) -> Result<Terms, UsageError> {
 
 pub struct Matcher<'a> {
     finders: Vec<Finder<'a>>,
+    boolean: Option<&'a BooleanQuery>,
 }
 
 impl<'a> Matcher<'a> {
     pub fn new(terms: &'a Terms) -> Self {
         Self {
             finders: terms.as_slice().iter().map(Finder::new).collect(),
+            boolean: None,
         }
+    }
+
+    pub(crate) fn boolean(query: &'a BooleanQuery) -> Self {
+        Self {
+            finders: query
+                .atoms()
+                .iter()
+                .map(|atom| Finder::new(atom.text()))
+                .collect(),
+            boolean: Some(query),
+        }
+    }
+
+    pub(crate) fn stats(&self) -> Stats {
+        Stats::with_term_count(self.finders.len())
+    }
+
+    pub(crate) fn matches_block(&self, counts: &BlockCounts) -> bool {
+        match self.boolean {
+            Some(query) => {
+                query.matches(|index| counts.counts.get(index).is_some_and(|&count| count > 0))
+            }
+            None => counts.holds_every_term(),
+        }
+    }
+
+    pub(crate) fn matches_text(&self, normalized: &str) -> bool {
+        match self.boolean {
+            Some(query) => query.matches(|index| {
+                self.finders
+                    .get(index)
+                    .is_some_and(|finder| finder.find(normalized.as_bytes()).is_some())
+            }),
+            None => self.holds_every_term(normalized),
+        }
+    }
+
+    fn is_positive(&self, index: usize) -> bool {
+        self.boolean.is_none_or(|query| {
+            query
+                .atoms()
+                .get(index)
+                .is_some_and(BooleanAtom::is_positive)
+        })
+    }
+
+    pub(crate) fn score_matched(&self, scorer: &Scorer, counts: &BlockCounts) -> f64 {
+        scorer.score_present(counts, |index| self.is_positive(index))
     }
 
     pub fn count_block(&self, normalized: &str) -> BlockCounts {
@@ -65,7 +116,9 @@ pub fn first_match(matcher: &Matcher<'_>, text: &str) -> Option<usize> {
     let first = matcher
         .finders
         .iter()
-        .filter_map(|finder| finder.find(normalized.as_bytes()))
+        .enumerate()
+        .filter(|(index, _)| matcher.is_positive(*index))
+        .filter_map(|(_, finder)| finder.find(normalized.as_bytes()))
         .min()?;
     if text.is_ascii() {
         return Some(first);
@@ -113,10 +166,14 @@ pub struct Stats {
 
 impl Stats {
     pub fn new(terms: &Terms) -> Self {
-        Stats {
+        Self::with_term_count(terms.as_slice().len())
+    }
+
+    fn with_term_count(term_count: usize) -> Self {
+        Self {
             blocks: 0,
             length: 0,
-            document_counts: vec![0; terms.as_slice().len()],
+            document_counts: vec![0; term_count],
         }
     }
 
@@ -161,16 +218,21 @@ pub struct Scorer {
 
 impl Scorer {
     pub fn score(&self, block: &BlockCounts) -> Option<f64> {
-        if !block.holds_every_term() {
-            return None;
-        }
+        block
+            .holds_every_term()
+            .then(|| self.score_present(block, |_| true))
+    }
+
+    fn score_present(&self, block: &BlockCounts, is_positive: impl Fn(usize) -> bool) -> f64 {
         let length_ratio = block.length as f64 / self.avgdl;
         let norm = 1.2 * (0.25 + 0.75 * length_ratio);
         let mut score = 0.0;
-        for (&idf, &count) in self.idf.iter().zip(&block.counts) {
-            let tf = count as f64;
-            score += idf * tf * 2.2 / (tf + norm);
+        for (index, (&idf, &count)) in self.idf.iter().zip(&block.counts).enumerate() {
+            if count > 0 && is_positive(index) {
+                let tf = count as f64;
+                score += idf * tf * 2.2 / (tf + norm);
+            }
         }
-        Some(score)
+        score
     }
 }
