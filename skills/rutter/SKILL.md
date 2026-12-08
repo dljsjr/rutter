@@ -66,9 +66,9 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
    rutter --format toon search --boolean='("retry limit" OR "retry budget") AND webhooks' --project .
    ```
 
-   Double quotes match contiguous text, with punctuation and spacing after normalization. Write uppercase `AND`, `OR`, and `NOT`. Use parentheses to group alternatives and write `AND` explicitly, as in the example. All conditions apply to one block.
+   Double quotes match contiguous text, with punctuation and spacing after normalization. Quote literal parentheses, as in `"parse()"`. Inside quotes, use `\"` for a literal quote. Write uppercase `AND`, `OR`, and `NOT`. Use unquoted parentheses to group alternatives and write `AND` explicitly. All conditions apply to one block.
 
-   For a known pattern, [use regex](#find-a-pattern). Only semantic search needs a model. Give the project path if you are outside it. If the topic can belong to another project, leave out `--project`.
+   For a known pattern, [use regex](#find-a-pattern). Give the project path if you are outside it. If the topic can belong to another project, leave out `--project`.
 
 2. Read `hits`. Each hit gives a `session_id`, an `entry_id`, a timestamp, and a snippet. A semantic score measures similarity, not whether the entry answers the question. For semantic search, `total` counts all scored blocks and `not_searched` is empty.
 3. If no hit fits, try other words or widen the scope. Keyword, Boolean, and regex also report matches outside the kind selection in `not_searched`. Search selects `user,assistant` by default. To replace that selection, use `--kinds`, such as `--kinds all` or `--kinds user,assistant,tool_call`. Use `--exclude` to remove kinds from the selection.

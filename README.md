@@ -99,7 +99,7 @@ rutter --harness claude-code sessions --limit 5
 
 Choose exactly one search mode:
 
-- `--keyword` finds blocks that contain every term, in any order. A term also matches inside a longer word.
+- `--keyword` finds blocks that contain every term, in any order or case. A term also matches inside a longer word. Start with one to three distinctive terms.
 - `--boolean` combines alternatives, required terms, and exclusions. A quoted phrase matches contiguous text after the same normalization as `--keyword`.
 - `--regex` matches a pattern against the original text. For example, `--regex='RUTTER-\d+'` finds task keys.
 - `--semantic` ranks blocks by similarity to a question or description. It is the only mode that needs a model.

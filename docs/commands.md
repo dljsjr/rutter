@@ -78,8 +78,8 @@ rutter --harness pi --root fixtures/sessions show \
 ### Boolean expressions
 
 - Use `NOT` for exclusion, `AND` to require both sides, and `OR` to accept either side. `NOT` binds first, then `AND`, then `OR`. Use parentheses to change the order. Write `AND` explicitly between conditions that must both match.
-- Only unquoted tokens spelled exactly `AND`, `OR`, and `NOT` are operators. rutter identifies them before it normalizes the text.
-- Use double quotes for a nonempty literal phrase or to search for an operator as text. Inside quotes, `\"` matches a literal quote and `\\` matches a literal backslash. No other escapes are supported. A phrase matches contiguous text, including its punctuation and whitespace after normalization.
+- rutter splits a Boolean expression into tokens before it normalizes the text. Outside quotes, whitespace, parentheses, and double quotes end a term. Only unquoted tokens spelled exactly `AND`, `OR`, and `NOT` are operators.
+- Use double quotes for a nonempty phrase, for an operator as text, or for text with literal parentheses, such as `"parse()"`. Inside quotes, `\"` matches a literal quote and `\\` matches a literal backslash. No other escapes are supported. A phrase matches contiguous text, including its punctuation and whitespace after normalization.
 - An expression can have up to 256 tokens. Each term, quoted phrase, operator, and parenthesis counts as one token. Parentheses and `NOT` share a limit of 32 nested levels. An empty or invalid expression is a usage error with a byte position.
 
 For example, the expression below matches a block that contains either `rate limit` as a phrase or `quota`, but does not contain `fixture`:
