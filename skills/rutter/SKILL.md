@@ -44,7 +44,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
 ## Recall a discussion
 
-1. Choose one query option. If you do not know the original words, use `--semantic` with a question about one fact:
+1. If you already have the session and entry IDs, open them as in step 4. Search only for missing evidence or later corrections. Otherwise, choose one query option. If you do not know the original words, use `--semantic` with a question about one fact:
 
    ```sh
    rutter --format toon search --semantic='What retry limit did we settle on for webhooks?' --project .
@@ -86,7 +86,7 @@ If `rutter` rejects an option in this skill, run `rutter skill` to read the skil
 
    Give one to 16 pairs. Do not mix `--at` with the single-window form. The counts and kind filters apply to every window. Each count accepts 0 to 20 and defaults to 5. Use separate commands for hits that need different counts or filters. Read the labeled windows in request order, or the `windows` list in JSON or TOON.
 
-   If the hit is a question, increase `--after` to reach the answer. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window. If the answer depends on what a command reported, search that session with `--session SESSION_ID --kinds tool_result` and open the result. Distinguish the recorded output from what the assistant reported or the user confirmed.
+   If the hit is the user's question, read forward to the answer before you search for more words. Use `--before 0` if you only need what followed. If you only need the discussion, add `--kinds user,assistant` so tool output does not fill the window. If the answer depends on what a command reported, search that session with `--session SESSION_ID --kinds tool_result` and open the result. Distinguish the recorded output from what the assistant reported or the user confirmed.
 
 5. Look for later corrections when you find a proposal or conflicting reports. Prefer the latest confirmed decision over an earlier proposal or an unconfirmed change. Then [answer from what you found](#answer-from-what-you-found).
 
