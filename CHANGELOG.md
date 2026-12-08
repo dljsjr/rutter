@@ -2,6 +2,21 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
+## [0.15.0] - 2026-12-09
+
+### Added
+
+- Add a shared reader for batch context windows
+- Add bounded show batches for evidence windows
+
+### Changed
+
+- Resolve exact session ids without a second nested filter
+
+### Documentation
+
+- Revise the skill to open known evidence first
+
 ## [0.14.0] - 2026-12-08
 
 ### Added
@@ -337,6 +352,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.15.0]: https://github.com/dljsjr/rutter/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/dljsjr/rutter/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dljsjr/rutter/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dljsjr/rutter/compare/v0.11.0...v0.12.0
