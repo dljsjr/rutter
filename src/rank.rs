@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use memchr::memmem::Finder;
 
-use crate::boolean::{BooleanAtom, BooleanQuery};
+use crate::boolean::BooleanQuery;
 use crate::error::UsageError;
 use crate::normalize::normalize;
 
@@ -61,32 +61,25 @@ impl<'a> Matcher<'a> {
     }
 
     pub(crate) fn matches_block(&self, counts: &BlockCounts) -> bool {
+        // The finders and count_block's counts are in the query's atom order.
         match self.boolean {
-            Some(query) => {
-                query.matches(|index| counts.counts.get(index).is_some_and(|&count| count > 0))
-            }
+            Some(query) => query.matches(|index| counts.counts[index] > 0),
             None => counts.holds_every_term(),
         }
     }
 
     pub(crate) fn matches_text(&self, normalized: &str) -> bool {
         match self.boolean {
-            Some(query) => query.matches(|index| {
-                self.finders
-                    .get(index)
-                    .is_some_and(|finder| finder.find(normalized.as_bytes()).is_some())
-            }),
+            Some(query) => {
+                query.matches(|index| self.finders[index].find(normalized.as_bytes()).is_some())
+            }
             None => self.holds_every_term(normalized),
         }
     }
 
     fn is_positive(&self, index: usize) -> bool {
-        self.boolean.is_none_or(|query| {
-            query
-                .atoms()
-                .get(index)
-                .is_some_and(BooleanAtom::is_positive)
-        })
+        self.boolean
+            .is_none_or(|query| query.atoms()[index].is_positive())
     }
 
     pub(crate) fn score_matched(&self, scorer: &Scorer, counts: &BlockCounts) -> f64 {
