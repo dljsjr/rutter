@@ -2,7 +2,13 @@
 
 This file lists the changes in each release of rutter. [git-cliff](https://git-cliff.org) makes it from the commit messages. Do not edit it by hand.
 
-## [0.15.0] - 2026-12-09
+## [0.15.1] - 2026-12-09
+
+### Fixed
+
+- Fix yanked Serde dependencies
+
+## [0.15.0] - 2026-12-08
 
 ### Added
 
@@ -352,6 +358,7 @@ This file lists the changes in each release of rutter. [git-cliff](https://git-c
 - Revise the skill from the third round of field tests
 - Say in the skill that a cwd is not always the project
 
+[0.15.1]: https://github.com/dljsjr/rutter/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/dljsjr/rutter/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/dljsjr/rutter/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dljsjr/rutter/compare/v0.12.0...v0.13.0

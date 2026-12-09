@@ -1,6 +1,6 @@
 [package]
 name = "rutter"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2024"
 rust-version = "1.100"
 description = "Recall past decisions and work from coding-agent sessions"
